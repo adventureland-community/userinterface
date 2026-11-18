@@ -118,6 +118,22 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.19.5",
+    title: "0.19.5",
+    date: "2026-11-18",
+    summary:
+      "Cosmetic emote visibility in Settings — Off / Own / On globally and per skill, with Preview on the watched character.",
+    highlights: [
+      {
+        label: "Emote visibility",
+        detail:
+          "Settings → Drawings → Emotes: Off, Own (watched/self), or On for everyone — as a default and per skill. Preview plays the real FX on who you are watching. Viewer-only; casting still works.",
+        kind: "feature",
+      },
+    ],
+    items: [],
+  },
+  {
     id: "0.19.4",
     title: "0.19.4",
     date: "2026-11-12",

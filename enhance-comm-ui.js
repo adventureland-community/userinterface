@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.19.4
+// @version      0.19.5
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -5357,8 +5357,8 @@ var EnhanceCommUI = (() => {
   var WORLD_FOV_DEFAULT_MAX_TEXTURE = 4096;
   function readMaxTextureSize() {
     try {
-      const host4 = window;
-      const gl = host4.renderer && host4.renderer.gl || host4.renderer && host4.renderer.context && host4.renderer.context.gl || null;
+      const host5 = window;
+      const gl = host5.renderer && host5.renderer.gl || host5.renderer && host5.renderer.context && host5.renderer.context.gl || null;
       if (gl && typeof gl.getParameter === "function") {
         const n = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         if (typeof n === "number" && Number.isFinite(n) && n >= 256) {
@@ -5582,33 +5582,33 @@ var EnhanceCommUI = (() => {
     const maxTex = readMaxTextureSize();
     const fov = clampWorldFovForDisplay(next, cssW, cssH, maxTex);
     const logical = logicalSizeForFov(cssW, cssH, fov, maxTex);
-    const host4 = window;
-    const prevW = typeof host4.width === "number" ? host4.width : 0;
-    const prevH = typeof host4.height === "number" ? host4.height : 0;
+    const host5 = window;
+    const prevW = typeof host5.width === "number" ? host5.width : 0;
+    const prevH = typeof host5.height === "number" ? host5.height : 0;
     const fovChanged = appliedFov !== fov;
-    const changed = fovChanged || host4.width !== logical.w || host4.height !== logical.h;
+    const changed = fovChanged || host5.width !== logical.w || host5.height !== logical.h;
     appliedFov = fov;
-    host4.width = logical.w;
-    host4.height = logical.h;
+    host5.width = logical.w;
+    host5.height = logical.h;
     let scrubbedTiling = false;
-    if (host4.mdraw_tiling_sprites) {
-      host4.mdraw_tiling_sprites = false;
+    if (host5.mdraw_tiling_sprites) {
+      host5.mdraw_tiling_sprites = false;
       scrubbedTiling = true;
     }
-    if (host4.renderer && typeof host4.renderer.resize === "function") {
-      host4.renderer.resize(logical.w, logical.h);
+    if (host5.renderer && typeof host5.renderer.resize === "function") {
+      host5.renderer.resize(logical.w, logical.h);
     }
-    if (host4.renderer) {
-      const aw = typeof host4.renderer.width === "number" && host4.renderer.width > 0 ? Math.round(host4.renderer.width) : 0;
-      const ah = typeof host4.renderer.height === "number" && host4.renderer.height > 0 ? Math.round(host4.renderer.height) : 0;
+    if (host5.renderer) {
+      const aw = typeof host5.renderer.width === "number" && host5.renderer.width > 0 ? Math.round(host5.renderer.width) : 0;
+      const ah = typeof host5.renderer.height === "number" && host5.renderer.height > 0 ? Math.round(host5.renderer.height) : 0;
       if (aw > 0 && ah > 0) {
-        host4.width = aw;
-        host4.height = ah;
+        host5.width = aw;
+        host5.height = ah;
       }
     }
-    const sizeDelta = Math.abs((host4.width || 0) - prevW) + Math.abs((host4.height || 0) - prevH);
-    if (host4.map && (scrubbedTiling || changed && (fovChanged || sizeDelta >= 8))) {
-      host4.map.last_max_y = void 0;
+    const sizeDelta = Math.abs((host5.width || 0) - prevW) + Math.abs((host5.height || 0) - prevH);
+    if (host5.map && (scrubbedTiling || changed && (fovChanged || sizeDelta >= 8))) {
+      host5.map.last_max_y = void 0;
     }
     if (fov === WORLD_FOV_DEFAULT) {
       clearRendererViewFit();
@@ -5618,9 +5618,9 @@ var EnhanceCommUI = (() => {
       fitRendererView(cssW, cssH, fov);
       if (!(fov < 1)) applyRendererPixelSnap();
     }
-    if (typeof host4.position_map === "function") {
+    if (typeof host5.position_map === "function") {
       try {
-        host4.position_map();
+        host5.position_map();
       } catch (e2) {
       }
     }
@@ -9660,6 +9660,20 @@ ${fightHoverTip(src)}`
   ];
   var CHANGELOG = [
     {
+      id: "0.19.5",
+      title: "0.19.5",
+      date: "2026-11-18",
+      summary: "Cosmetic emote visibility in Settings \u2014 Off / Own / On globally and per skill, with Preview on the watched character.",
+      highlights: [
+        {
+          label: "Emote visibility",
+          detail: "Settings \u2192 Drawings \u2192 Emotes: Off, Own (watched/self), or On for everyone \u2014 as a default and per skill. Preview plays the real FX on who you are watching. Viewer-only; casting still works.",
+          kind: "feature"
+        }
+      ],
+      items: []
+    },
+    {
       id: "0.19.4",
       title: "0.19.4",
       date: "2026-11-12",
@@ -12715,6 +12729,180 @@ ${fightHoverTip(src)}`
     return parts.join(" \u2192 ");
   }
 
+  // src/lib/emoteFxPrefs.ts
+  var EMOTE_FX_CATALOG = [
+    { id: "drop_egg", label: "Drop Egg", skin: "whiteegg" },
+    { id: "hearts_single", label: "Rising Hearts", skin: "emptyheart" },
+    { id: "fart", label: "Fart", skin: "emote_fart" },
+    { id: "wiggle", label: "Wiggle", skin: "emote_wiggle" },
+    { id: "headwiggle", label: "Head Wiggle", skin: "emote_headwiggle" },
+    { id: "joy", label: "Joy", skin: "emote_joy" },
+    { id: "jump", label: "Jump", skin: "emote_jump" },
+    { id: "superjump", label: "Super Jump", skin: "emote_superjump" },
+    { id: "highfive", label: "High Five", skin: "emote_highfive" },
+    { id: "boop", label: "Boop", skin: "emote_boop" },
+    { id: "spotlight", label: "Spotlight", skin: "emote_spotlight" },
+    { id: "pocketstorm", label: "Pocket Storm", skin: "emote_pocketstorm" },
+    { id: "mirrordance", label: "Mirror Disco", skin: "emote_mirrordance" }
+  ];
+  var EMOTE_VIS_MODES = ["off", "own", "on"];
+  var DEFAULT_EMOTE_FX_PREFS = {
+    mode: "on",
+    byId: {}
+  };
+  function emoteVisModeLabel(mode) {
+    if (mode === "off") return "Off";
+    if (mode === "own") return "Own";
+    return "On";
+  }
+  function normalizeEmoteVisMode(raw) {
+    if (raw === "off" || raw === "own" || raw === "on") return raw;
+    return null;
+  }
+  function normalizeById(raw) {
+    if (!raw || typeof raw !== "object") return {};
+    const out = {};
+    const keys = Object.keys(raw);
+    for (let i = 0; i < keys.length; i++) {
+      const id = keys[i];
+      if (!id) continue;
+      const mode = normalizeEmoteVisMode(raw[id]);
+      if (mode) out[id] = mode;
+    }
+    return out;
+  }
+  function migrateLegacyEmoteFx(raw) {
+    if (normalizeEmoteVisMode(raw.mode)) return null;
+    const hasLegacyFlags = typeof raw.enabled === "boolean" || typeof raw.showOwn === "boolean" || typeof raw.showOthers === "boolean" || raw.muted != null && typeof raw.muted === "object";
+    if (!hasLegacyFlags) return null;
+    let mode = "on";
+    if (raw.enabled === false) mode = "off";
+    else if (raw.showOthers === false && raw.showOwn !== false) mode = "own";
+    else if (raw.showOwn === false && raw.showOthers === false) mode = "off";
+    const byId = {};
+    const muted = raw.muted;
+    if (muted && typeof muted === "object") {
+      const keys = Object.keys(muted);
+      for (let i = 0; i < keys.length; i++) {
+        const id = keys[i];
+        if (muted[id] === true) byId[id] = "off";
+      }
+    }
+    return { mode, byId };
+  }
+  function normalizeEmoteFxPrefs(raw) {
+    if (!raw || typeof raw !== "object") {
+      return { mode: "on", byId: {} };
+    }
+    const row3 = raw;
+    const migrated = migrateLegacyEmoteFx(row3);
+    if (migrated) {
+      return {
+        mode: migrated.mode,
+        byId: {
+          ...migrated.byId,
+          ...normalizeById(row3.byId)
+        }
+      };
+    }
+    return {
+      mode: normalizeEmoteVisMode(row3.mode) || "on",
+      byId: normalizeById(row3.byId)
+    };
+  }
+  function mergeEmoteFxById(current, patch) {
+    const out = { ...current };
+    const keys = Object.keys(patch);
+    for (let i = 0; i < keys.length; i++) {
+      const id = keys[i];
+      const next = patch[id];
+      if (next == null) {
+        delete out[id];
+        continue;
+      }
+      const mode = normalizeEmoteVisMode(next);
+      if (mode) out[id] = mode;
+    }
+    return out;
+  }
+  function resolveEmoteVisMode(prefs, emoteId) {
+    if (emoteId && prefs.byId[emoteId]) return prefs.byId[emoteId];
+    return prefs.mode;
+  }
+  function shouldPlayCosmeticEmote(prefs, opts) {
+    const mode = resolveEmoteVisMode(prefs, opts.emoteId);
+    if (mode === "off") return false;
+    if (mode === "own") return opts.isOwn;
+    return true;
+  }
+  function emotePlayerMatchesSelf(player, self) {
+    if (!player || !self) return false;
+    if (player.id != null && self.id != null && String(player.id) === String(self.id)) {
+      return true;
+    }
+    if (player.name != null && self.name != null && String(player.name) === String(self.name)) {
+      return true;
+    }
+    return false;
+  }
+  function catalogLabel(id) {
+    for (let i = 0; i < EMOTE_FX_CATALOG.length; i++) {
+      if (EMOTE_FX_CATALOG[i].id === id) return EMOTE_FX_CATALOG[i].label;
+    }
+    return null;
+  }
+  function catalogSkin(id) {
+    for (let i = 0; i < EMOTE_FX_CATALOG.length; i++) {
+      if (EMOTE_FX_CATALOG[i].id === id) return EMOTE_FX_CATALOG[i].skin;
+    }
+    return void 0;
+  }
+  function skillEmoteMeta(id, skills) {
+    const skill = skills && skills[id];
+    const label = catalogLabel(id) || (skill && typeof skill.name === "string" && skill.name ? skill.name : id);
+    const skin = (skill && typeof skill.skin === "string" && skill.skin ? skill.skin : void 0) || catalogSkin(id);
+    return { label, skin };
+  }
+  function listEmoteFxCatalog(G = null) {
+    const skills = G && G.skills ? G.skills : null;
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (let i = 0; i < EMOTE_FX_CATALOG.length; i++) {
+      const row3 = EMOTE_FX_CATALOG[i];
+      seen.add(row3.id);
+      const meta2 = skillEmoteMeta(row3.id, skills);
+      out.push({ id: row3.id, label: meta2.label, skin: meta2.skin });
+    }
+    if (skills) {
+      const ids = Object.keys(skills);
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        if (seen.has(id)) continue;
+        const skill = skills[id];
+        if (!skill || !skill.emote) continue;
+        seen.add(id);
+        const meta2 = skillEmoteMeta(id, skills);
+        out.push({ id, label: meta2.label, skin: meta2.skin });
+      }
+    }
+    return out;
+  }
+  function emoteFxSettingsMatchesQuery(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return 2 + EMOTE_FX_CATALOG.length;
+    let hits = 0;
+    if ("emote emotes animation animations cosmetic mute disable off own on visibility".includes(
+      q
+    ) || "emote animations".includes(q)) {
+      hits += 1;
+    }
+    for (let i = 0; i < EMOTE_FX_CATALOG.length; i++) {
+      const row3 = EMOTE_FX_CATALOG[i];
+      if (row3.id.includes(q) || row3.label.toLowerCase().includes(q)) hits += 1;
+    }
+    return hits;
+  }
+
   // src/lib/perfPrefs.ts
   var HUD_DENSITIES = ["auto", "full", "lite"];
   function normalizeHudDensity(raw) {
@@ -12962,7 +13150,11 @@ ${fightHoverTip(src)}`
     minimapZoom: MINIMAP_ZOOM_DEFAULT,
     minimapBg: MINIMAP_BG_DEFAULT,
     layoutRev: LAYOUT_FRAME_REV,
-    marketFavoriteKeys: []
+    marketFavoriteKeys: [],
+    emoteFx: {
+      mode: "on",
+      byId: {}
+    }
   };
   function resolveLayoutProfile(mode, detected) {
     if (mode && mode !== "auto") return mode;
@@ -13229,7 +13421,8 @@ ${fightHoverTip(src)}`
       worldZoom: typeof parsed.worldZoom === "number" ? clampWorldZoom(parsed.worldZoom) : void 0,
       worldFov: typeof parsed.worldFov === "number" ? clampWorldFov(parsed.worldFov) : void 0,
       minimapBg: normalizeMinimapBgMode(parsed.minimapBg),
-      bagSort: normalizeBagSortPrefs(parsed.bagSort)
+      bagSort: normalizeBagSortPrefs(parsed.bagSort),
+      emoteFx: normalizeEmoteFxPrefs(parsed.emoteFx)
     };
     if (next.setupWizardDone && typeof parsed.changelogSeenId !== "string") {
       next.changelogSeenId = latestChangelogId();
@@ -13538,6 +13731,13 @@ ${fightHoverTip(src)}`
     }
     if (partial.toursCompleted) {
       next.toursCompleted = { ...partial.toursCompleted };
+    }
+    if (partial.emoteFx != null) {
+      next.emoteFx = normalizeEmoteFxPrefs({
+        ...current.emoteFx,
+        ...partial.emoteFx,
+        byId: partial.emoteFx.byId != null ? partial.emoteFx.byId : current.emoteFx && current.emoteFx.byId ? current.emoteFx.byId : {}
+      });
     }
     delete next.combatVisible;
     settingsCache = next;
@@ -18607,14 +18807,14 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
   }
   function refreshBagBuyOrderIndicators() {
     if (!window.inventory) return;
-    const host4 = document.getElementById(HOST_ID);
-    if (!host4) return;
+    const host5 = document.getElementById(HOST_ID);
+    if (!host5) return;
     const obs = window.observing;
     const items = obs && Array.isArray(obs.items) ? obs.items : null;
     if (!obs || !items) return;
     ensureCss();
     const index = indexNearbyBuyOrders(getEntitiesList(), obs);
-    const nodes = host4.querySelectorAll("[data-cnum]");
+    const nodes = host5.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       clearBuyOrderChrome(node);
@@ -19876,10 +20076,10 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     return uniqueSlots(slots);
   }
   function applyComposeBagHighlights() {
-    const host4 = document.getElementById(HOST_ID2);
-    if (!host4) return;
+    const host5 = document.getElementById(HOST_ID2);
+    if (!host5) return;
     const want = new Set(activeSlots);
-    const nodes = host4.querySelectorAll("[data-cnum]");
+    const nodes = host5.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       const raw = node.getAttribute("data-cnum");
@@ -20049,11 +20249,11 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     return resolveLuckySlotForShrine();
   }
   function applyShrineBagHighlights() {
-    const host4 = document.getElementById(HOST_ID3);
-    if (!host4) return;
+    const host5 = document.getElementById(HOST_ID3);
+    if (!host5) return;
     const want = new Set(activeSlots2);
     const luckySlot = resolvedLuckySlot();
-    const nodes = host4.querySelectorAll("[data-cnum]");
+    const nodes = host5.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       const raw = node.getAttribute("data-cnum");
@@ -20385,16 +20585,16 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     closeKindImpl = fn;
   }
   function writeInfoHtml(kind, html) {
-    const host4 = ensureAdoptedHost(kind);
-    host4.innerHTML = html || "";
-    if (hasContent(host4)) {
-      ensureCloseButton(host4, kind, (k) => {
+    const host5 = ensureAdoptedHost(kind);
+    host5.innerHTML = html || "";
+    if (hasContent(host5)) {
+      ensureCloseButton(host5, kind, (k) => {
         closeKindImpl(k);
       });
       emitInfoDialogChange(kind, true);
       return;
     }
-    if (host4.innerHTML) host4.innerHTML = "";
+    if (host5.innerHTML) host5.innerHTML = "";
     emitInfoDialogChange(kind, false);
   }
   function clearInfoHost(kind) {
@@ -20643,8 +20843,8 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
   function openCondition(entity, conditionName) {
     if (!entity || !conditionName) return;
     installInfoDialogLifecycle();
-    const host4 = ensureAdoptedHost("buff");
-    if (lastConditionId === conditionName && hasContent(host4)) {
+    const host5 = ensureAdoptedHost("buff");
+    if (lastConditionId === conditionName && hasContent(host5)) {
       closeBuffDialog();
       return;
     }
@@ -20944,8 +21144,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   function closeInventoryHost() {
     if (typeof document !== "undefined") {
-      const host4 = document.getElementById(HOST_ID4);
-      if (host4) host4.innerHTML = "";
+      const host5 = document.getElementById(HOST_ID4);
+      if (host5) host5.innerHTML = "";
     }
     window.inventory = false;
     bagRenderedForName = null;
@@ -21042,30 +21242,30 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   var BAG_HOST_FLOAT_Z_INDEX = 210;
   function applyBagLayoutPos(pos) {
-    const host4 = document.getElementById(HOST_ID4);
-    if (!host4) return;
-    if (host4.parentElement && host4.parentElement.id === MOUNT_ID) {
-      host4.style.position = "relative";
-      host4.style.left = "";
-      host4.style.top = "";
-      host4.style.transform = "";
-      host4.style.zIndex = "";
-      host4.style.pointerEvents = "auto";
+    const host5 = document.getElementById(HOST_ID4);
+    if (!host5) return;
+    if (host5.parentElement && host5.parentElement.id === MOUNT_ID) {
+      host5.style.position = "relative";
+      host5.style.left = "";
+      host5.style.top = "";
+      host5.style.transform = "";
+      host5.style.zIndex = "";
+      host5.style.pointerEvents = "auto";
       return;
     }
     const layout = mergeLayout(getSettings().panelLayout);
     const p = pos || layout.bag;
     const style = panelStyle(p, false);
-    const hasGrid = !!host4.querySelector(".theinventory");
-    host4.style.position = "fixed";
-    host4.style.left = String(style.left);
-    host4.style.top = String(style.top);
-    host4.style.transform = String(style.transform);
-    host4.style.zIndex = String(BAG_HOST_FLOAT_Z_INDEX);
-    host4.style.pointerEvents = hasGrid ? "auto" : "none";
-    host4.style.maxWidth = "min(96vw, 420px)";
-    host4.style.maxHeight = "min(70vh, calc(100vh - 72px))";
-    host4.style.overflow = "auto";
+    const hasGrid = !!host5.querySelector(".theinventory");
+    host5.style.position = "fixed";
+    host5.style.left = String(style.left);
+    host5.style.top = String(style.top);
+    host5.style.transform = String(style.transform);
+    host5.style.zIndex = String(BAG_HOST_FLOAT_Z_INDEX);
+    host5.style.pointerEvents = hasGrid ? "auto" : "none";
+    host5.style.maxWidth = "min(96vw, 420px)";
+    host5.style.maxHeight = "min(70vh, calc(100vh - 72px))";
+    host5.style.overflow = "auto";
   }
   function ensureInventoryHost() {
     injectHostCss();
@@ -21082,9 +21282,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   function attachInventoryToMount(mount) {
     if (!mount) return;
     mount.id = MOUNT_ID;
-    const host4 = ensureInventoryHost();
-    if (host4.parentElement !== mount) {
-      mount.append(host4);
+    const host5 = ensureInventoryHost();
+    if (host5.parentElement !== mount) {
+      mount.append(host5);
     }
     applyBagLayoutPos();
   }
@@ -21103,9 +21303,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   function stripObservedBagNativeDropHandlers() {
     if (!window.is_comm || !window.observing) return;
-    const host4 = document.getElementById(HOST_ID4);
-    if (!host4) return;
-    const nodes = host4.querySelectorAll("[data-cnum]");
+    const host5 = document.getElementById(HOST_ID4);
+    if (!host5) return;
+    const nodes = host5.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       node.removeAttribute("ondrop");
@@ -21114,12 +21314,12 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   function refreshInventoryItemTitles() {
     if (!window.inventory) return;
-    const host4 = document.getElementById(HOST_ID4);
-    if (!host4) return;
+    const host5 = document.getElementById(HOST_ID4);
+    if (!host5) return;
     const obs = window.observing;
     const items = obs && Array.isArray(obs.items) ? obs.items : null;
     if (!items) return;
-    const nodes = host4.querySelectorAll("[data-cnum]");
+    const nodes = host5.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       const raw = node.getAttribute("data-cnum");
@@ -21227,8 +21427,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       window.render_inventory = function patchedRenderInventory(reset) {
         ensureInventoryHost();
         if (window.inventory && !reset) {
-          const host4 = document.getElementById(HOST_ID4);
-          if (host4) host4.innerHTML = "";
+          const host5 = document.getElementById(HOST_ID4);
+          if (host5) host5.innerHTML = "";
           window.inventory = false;
           bagRenderedForName = null;
           restoreCharacter();
@@ -22760,8 +22960,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       }
       if (cooltip) {
         stripNativeTitles(el);
-        const host4 = el.parentElement;
-        if (host4) host4.removeAttribute("title");
+        const host5 = el.parentElement;
+        if (host5) host5.removeAttribute("title");
       }
       return () => {
         if (el) el.innerHTML = "";
@@ -33675,8 +33875,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.19.4" : "unknown";
-    const builtAt = true ? "2026-11-12T19:33:23.087Z" : "unknown";
+    const version = true ? "0.19.5" : "unknown";
+    const builtAt = true ? "2026-11-18T14:28:07.004Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -35881,7 +36081,7 @@ button.comm-mail__stack-u {
   function CommModalPortal(props) {
     const React = getReact();
     const ReactDOM = getReactDOM();
-    const [host4, setHost] = React.useState(null);
+    const [host5, setHost] = React.useState(null);
     React.useEffect(() => {
       const orphans = document.querySelectorAll("[data-ecu-comm-modal-portal]");
       for (let i = 0; i < orphans.length; i++) {
@@ -35897,8 +36097,8 @@ button.comm-mail__stack-u {
         setHost(null);
       };
     }, []);
-    if (!host4) return null;
-    return ReactDOM.createPortal(props.children, host4);
+    if (!host5) return null;
+    return ReactDOM.createPortal(props.children, host5);
   }
 
   // src/ui/frames/comm/guidedTour/guidedTourCss.ts
@@ -37179,7 +37379,7 @@ button.comm-mail__stack-u {
   function TourPortal(props) {
     const React = getReact();
     const ReactDOM = getReactDOM();
-    const [host4, setHost] = React.useState(null);
+    const [host5, setHost] = React.useState(null);
     React.useEffect(() => {
       const orphans = document.querySelectorAll("[data-ecu-tour-portal]");
       for (let i = 0; i < orphans.length; i++) {
@@ -37195,8 +37395,8 @@ button.comm-mail__stack-u {
         setHost(null);
       };
     }, []);
-    if (!host4) return null;
-    return ReactDOM.createPortal(props.children, host4);
+    if (!host5) return null;
+    return ReactDOM.createPortal(props.children, host5);
   }
 
   // src/ui/frames/comm/guidedTour/GuidedTourOverlay.ts
@@ -37541,15 +37741,15 @@ button.comm-mail__stack-u {
     }
     return out;
   }
-  function applyTourStepEffects(host4, effects, snap) {
+  function applyTourStepEffects(host5, effects, snap) {
     if (!effects) return;
-    if (effects.layoutEdit != null) host4.setLayoutEdit(effects.layoutEdit);
-    if (effects.showMeters && snap.metersHidden) host4.setMetersHidden(false);
-    if (effects.testBars != null) host4.setTestBars(effects.testBars);
-    if (effects.meterAddOpen != null) host4.setMeterAddOpen(effects.meterAddOpen);
-    if (effects.closeCommand) host4.closeCommandPanel();
-    if (effects.closeBag) host4.closeBagPanel();
-    if (effects.refreshHud) host4.refreshCommHud();
+    if (effects.layoutEdit != null) host5.setLayoutEdit(effects.layoutEdit);
+    if (effects.showMeters && snap.metersHidden) host5.setMetersHidden(false);
+    if (effects.testBars != null) host5.setTestBars(effects.testBars);
+    if (effects.meterAddOpen != null) host5.setMeterAddOpen(effects.meterAddOpen);
+    if (effects.closeCommand) host5.closeCommandPanel();
+    if (effects.closeBag) host5.closeBagPanel();
+    if (effects.refreshHud) host5.refreshCommHud();
     if (effects.openMarket) openMarket({});
     if (effects.openBank) openBank({});
     if (effects.bankView) cueBankView(effects.bankView);
@@ -37559,16 +37759,16 @@ button.comm-mail__stack-u {
     if (effects.openPhoneApps) openPhoneApps();
     if (effects.openPhoneShade) openPhoneShade();
   }
-  function restoreTourUi(host4, snap, opts) {
-    host4.setLayoutEdit(snap.layoutEdit);
-    host4.setMetersHidden((opts == null ? void 0 : opts.keepMetersShown) ? false : snap.metersHidden);
-    host4.setMeterAddOpen(snap.meterAddOpen);
-    host4.setTestBars(snap.testBars);
+  function restoreTourUi(host5, snap, opts) {
+    host5.setLayoutEdit(snap.layoutEdit);
+    host5.setMetersHidden((opts == null ? void 0 : opts.keepMetersShown) ? false : snap.metersHidden);
+    host5.setMeterAddOpen(snap.meterAddOpen);
+    host5.setTestBars(snap.testBars);
     const ids = CLOSABLE_PANEL_IDS;
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       const was = snap.panelVisible[id];
-      if (typeof was === "boolean") host4.setPanelVisible(id, was);
+      if (typeof was === "boolean") host5.setPanelVisible(id, was);
     }
   }
   function refreshCommChromeHud() {
@@ -37612,29 +37812,29 @@ button.comm-mail__stack-u {
     if (prep.openBank) out.openBank = true;
     return out;
   }
-  function beginTourSession(host4, tour) {
-    const snap = host4.snapshot();
+  function beginTourSession(host5, tour) {
+    const snap = host5.snapshot();
     const prep = tour.prepare || {};
     const keepMetersShown = !!prep.showMeters;
-    applyTourStepEffects(host4, prepareEffects(prep), snap);
+    applyTourStepEffects(host5, prepareEffects(prep), snap);
     return {
       snap,
-      restore: () => restoreTourUi(host4, snap, { keepMetersShown }),
+      restore: () => restoreTourUi(host5, snap, { keepMetersShown }),
       applyStep: (stepIndex, prevIndex) => {
         if (prevIndex != null && prevIndex !== stepIndex) {
           const prev = tour.steps[prevIndex];
-          if (prev == null ? void 0 : prev.exit) applyTourStepEffects(host4, prev.exit, snap);
+          if (prev == null ? void 0 : prev.exit) applyTourStepEffects(host5, prev.exit, snap);
         }
         const step = tour.steps[stepIndex];
-        if (step == null ? void 0 : step.enter) applyTourStepEffects(host4, step.enter, snap);
+        if (step == null ? void 0 : step.enter) applyTourStepEffects(host5, step.enter, snap);
       }
     };
   }
-  function endTourSession(session, tour, stepIndex, host4) {
+  function endTourSession(session, tour, stepIndex, host5) {
     if (!session) return;
-    if (tour && host4 != null && stepIndex != null && stepIndex >= 0) {
+    if (tour && host5 != null && stepIndex != null && stepIndex >= 0) {
       const step = tour.steps[stepIndex];
-      if (step == null ? void 0 : step.exit) applyTourStepEffects(host4, step.exit, session.snap);
+      if (step == null ? void 0 : step.exit) applyTourStepEffects(host5, step.exit, session.snap);
     }
     session.restore();
   }
@@ -39253,13 +39453,13 @@ button.comm-mail__stack-u {
     if (after === before) {
       return setWorldFov(after);
     }
-    const host4 = window;
-    const map = host4.map;
-    const view = host4.renderer && host4.renderer.view;
+    const host5 = window;
+    const map = host5.map;
+    const view = host5.renderer && host5.renderer.view;
     const realX = map && typeof map.real_x === "number" && Number.isFinite(map.real_x) ? map.real_x : 0;
     const realY = map && typeof map.real_y === "number" && Number.isFinite(map.real_y) ? map.real_y : 0;
-    const w0 = typeof host4.width === "number" && host4.width > 0 ? host4.width : css.w;
-    const h0 = typeof host4.height === "number" && host4.height > 0 ? host4.height : css.h;
+    const w0 = typeof host5.width === "number" && host5.width > 0 ? host5.width : css.w;
+    const h0 = typeof host5.height === "number" && host5.height > 0 ? host5.height : css.h;
     let fracX = 0.5;
     let fracY = 0.5;
     if (view && typeof view.getBoundingClientRect === "function") {
@@ -39271,8 +39471,8 @@ button.comm-mail__stack-u {
     }
     unlockCamera();
     const fov = setWorldFov(after);
-    const w1 = typeof host4.width === "number" && host4.width > 0 ? host4.width : w0;
-    const h1 = typeof host4.height === "number" && host4.height > 0 ? host4.height : h0;
+    const w1 = typeof host5.width === "number" && host5.width > 0 ? host5.width : w0;
+    const h1 = typeof host5.height === "number" && host5.height > 0 ? host5.height : h0;
     if (w1 === w0 && h1 === h0) {
       return fov;
     }
@@ -39975,8 +40175,8 @@ button.comm-mail__stack-u {
     state3.lastHeartAt = now;
     callStartAnimation(sprite, "hearts_single");
   }
-  function tickEnterRangeCue(target, range, host4, state3) {
-    if (host4) {
+  function tickEnterRangeCue(target, range, host5, state3) {
+    if (host5) {
       state3.wasInRange = true;
       return;
     }
@@ -40008,16 +40208,16 @@ button.comm-mail__stack-u {
       return;
     }
     const target = findAnniversaryTarget(entities, status);
-    const host4 = isHostOf(status, target);
+    const host5 = isHostOf(status, target);
     const range = kissRangePx();
     const origin = target ? entityMapXY(target) : status.x != null && status.y != null ? { x: status.x, y: status.y } : null;
     if (!origin) {
       resetAnniversaryKissFx();
       return;
     }
-    const color = host4 ? COLOR_HOST : COLOR_VISITOR;
-    const alpha = host4 ? 0.42 : 0.78;
-    const width = host4 ? 1.5 : 2;
+    const color = host5 ? COLOR_HOST : COLOR_VISITOR;
+    const alpha = host5 ? 0.42 : 0.78;
+    const width = host5 ? 1.5 : 2;
     strokeDashedCircle(
       gfx,
       origin.x,
@@ -40035,10 +40235,10 @@ button.comm-mail__stack-u {
       pulseHearts(
         target,
         now,
-        host4 ? HEART_MS_HOST : HEART_MS_VISITOR,
+        host5 ? HEART_MS_HOST : HEART_MS_VISITOR,
         state3
       );
-      tickEnterRangeCue(target, range, host4, state3);
+      tickEnterRangeCue(target, range, host5, state3);
     }
   }
 
@@ -49873,14 +50073,14 @@ ${parts.map(cssSlice).join("\n")}
     const paint = React.useCallback(
       (full) => {
         var _a;
-        const host4 = hostRef.current;
+        const host5 = hostRef.current;
         const scrollEl = scrollRef.current;
-        const listHost = scrollEl || host4;
+        const listHost = scrollEl || host5;
         if (!listHost) return;
         const p = propsRef.current;
         const app = getMeterAppearance();
-        if (host4) {
-          host4.style.setProperty("--meter-bar-row-h", `${meterBarRowHeightPx()}px`);
+        if (host5) {
+          host5.style.setProperty("--meter-bar-row-h", `${meterBarRowHeightPx()}px`);
         }
         const useTestBars = app.testBars && (p.query.kind === "players" || p.query.kind === "channel" || p.query.kind === "avoidance");
         let result = runMeterQuery(p.query, {
@@ -56537,7 +56737,7 @@ ${parts.map(cssSlice).join("\n")}
   }
   function gridLine(axis, pct, tier, key) {
     const look = tierLook(tier);
-    const host4 = axis === "v" ? {
+    const host5 = axis === "v" ? {
       position: "absolute",
       left: `${pct}%`,
       top: 0,
@@ -56557,7 +56757,7 @@ ${parts.map(cssSlice).join("\n")}
       {
         key,
         className: `comm-layout-grid-line is-${tier}`,
-        style: host4
+        style: host5
       },
       e("div", {
         style: strokeStyle(axis, look.dark, look.dashed, 0)
@@ -61212,6 +61412,44 @@ html.ecu-phone-dock-on body {
   border-color: #544;
   color: #c88;
 }
+.ecu-settings-tag[data-tag="default"] {
+  border-color: #455;
+  color: #8a9;
+}
+.ecu-settings-emote-row {
+  align-items: flex-start;
+}
+.ecu-settings-emote-id {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ecu-settings-emote-icon {
+  flex: 0 0 auto;
+}
+.ecu-settings-emote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.ecu-settings-emote-preview {
+  cursor: pointer;
+  background: #1a1a1a;
+  border: 1px solid #555;
+  color: #eee;
+  font: inherit;
+  font-size: 16px;
+  padding: 5px 10px;
+}
+.ecu-settings-emote-preview:hover {
+  border-color: #886;
+  color: #ffe08a;
+}
 .ecu-settings-reset {
   cursor: pointer;
   background: #1a1a1a;
@@ -61646,8 +61884,8 @@ html.ecu-phone-dock-on body {
   }
 
   // src/ui/frames/abilityTimelineMotion.ts
-  function tickAbilityMotion(host4, now = Date.now()) {
-    const nodes = host4.querySelectorAll("[data-abil-ends]");
+  function tickAbilityMotion(host5, now = Date.now()) {
+    const nodes = host5.querySelectorAll("[data-abil-ends]");
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
       const ends = Number(el.getAttribute("data-abil-ends"));
@@ -61788,15 +62026,15 @@ html.ecu-phone-dock-on body {
   function useAbilityTimelineMotion(hostRef, hasActive, tickKey) {
     const React = getReact();
     React.useLayoutEffect(() => {
-      const host4 = hostRef.current;
-      if (!host4) return;
-      tickAbilityMotion(host4);
+      const host5 = hostRef.current;
+      if (!host5) return;
+      tickAbilityMotion(host5);
       if (!hasActive) return;
       let raf2 = 0;
       let live2 = true;
       const loop = () => {
         if (!live2) return;
-        tickAbilityMotion(host4);
+        tickAbilityMotion(host5);
         raf2 = window.requestAnimationFrame(loop);
       };
       raf2 = window.requestAnimationFrame(loop);
@@ -63850,8 +64088,8 @@ html.ecu-phone-dock-on body {
     if (a === 172 && b >= 16 && b <= 31) return 60;
     return 80;
   }
-  function isInstallQrHost(host4) {
-    const h = String(host4 || "").trim().toLowerCase();
+  function isInstallQrHost(host5) {
+    const h = String(host5 || "").trim().toLowerCase();
     if (h === "127.0.0.1" || h === "localhost") return true;
     const parts = h.split(".").map((p) => Number(p));
     if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return false;
@@ -63882,12 +64120,12 @@ html.ecu-phone-dock-on body {
     for (let i = 0; i < bases.length; i++) {
       const raw = String(bases[i] || "").replace(/\/$/, "");
       if (!raw) continue;
-      const host4 = hostFromBase(raw);
-      if (!isInstallQrHost(host4)) continue;
+      const host5 = hostFromBase(raw);
+      if (!isInstallQrHost(host5)) continue;
       const url = `${raw}${ECU_LAN_INSTALL_PATH}`;
       if (seen.has(url)) continue;
       seen.add(url);
-      const rank = host4 === "127.0.0.1" || host4 === "localhost" ? 500 : lanIpv4Rank(host4);
+      const rank = host5 === "127.0.0.1" || host5 === "localhost" ? 500 : lanIpv4Rank(host5);
       if (rank >= 900) continue;
       cands.push({ url, rank });
     }
@@ -66048,6 +66286,275 @@ html.ecu-phone-dock-on body {
     return e(sectionMemo, props);
   }
 
+  // src/lib/emoteFxSettings.ts
+  function getEmoteFxPrefs() {
+    return normalizeEmoteFxPrefs(getSettings().emoteFx);
+  }
+  function patchEmoteFxPrefs(partial) {
+    const current = getEmoteFxPrefs();
+    const byId = partial.byId != null ? mergeEmoteFxById(current.byId, partial.byId) : current.byId;
+    const next = normalizeEmoteFxPrefs({
+      ...current,
+      ...partial,
+      byId
+    });
+    patchSettings({ emoteFx: next });
+    return next;
+  }
+  function resetEmoteFxPrefs() {
+    const next = normalizeEmoteFxPrefs(DEFAULT_EMOTE_FX_PREFS);
+    patchSettings({ emoteFx: next });
+    return next;
+  }
+  function setEmoteVisMode(emoteId, mode) {
+    return patchEmoteFxPrefs({ byId: { [emoteId]: mode } });
+  }
+  function setGlobalEmoteVisMode(mode) {
+    return patchEmoteFxPrefs({ mode });
+  }
+  function listLiveEmoteFxCatalog() {
+    return listEmoteFxCatalog(getG() || null);
+  }
+
+  // src/host/emoteFxMute.ts
+  var installed10 = false;
+  var stockFn = null;
+  var pollId = null;
+  var reassertId = null;
+  function host2() {
+    return window;
+  }
+  function isOwnEmotePlayer(player) {
+    return emotePlayerMatchesSelf(player, getObserving() || getCharacter());
+  }
+  function previewCosmeticEmote(emoteId) {
+    const id = typeof emoteId === "string" ? emoteId.trim() : "";
+    if (!id) return false;
+    const stock = stockFn || host2().__ecuPlayCosmeticEmoteStock;
+    const player = getObserving() || getCharacter();
+    if (typeof stock !== "function" || !player) return false;
+    try {
+      stock(player, id, null, {});
+      return true;
+    } catch (e2) {
+      return false;
+    }
+  }
+  function wrappedPlayCosmeticEmote(player, name, target, data) {
+    const stock = stockFn;
+    if (!stock) return;
+    const emoteId = typeof name === "string" ? name : String(name || "");
+    const prefs = getEmoteFxPrefs();
+    if (!shouldPlayCosmeticEmote(prefs, {
+      emoteId,
+      isOwn: isOwnEmotePlayer(player)
+    })) {
+      return;
+    }
+    stock(player, name, target, data);
+  }
+  function isOurWrap(fn) {
+    return fn === wrappedPlayCosmeticEmote;
+  }
+  function tryBind() {
+    const w = host2();
+    const current = w.play_cosmetic_emote;
+    if (typeof current !== "function") return false;
+    if (isOurWrap(current)) {
+      stockFn = w.__ecuPlayCosmeticEmoteStock || stockFn;
+      return true;
+    }
+    stockFn = current;
+    w.__ecuPlayCosmeticEmoteStock = current;
+    w.play_cosmetic_emote = wrappedPlayCosmeticEmote;
+    return true;
+  }
+  function reassertWrap() {
+    const w = host2();
+    if (typeof w.play_cosmetic_emote !== "function") return;
+    if (!isOurWrap(w.play_cosmetic_emote)) tryBind();
+  }
+  function installEmoteFxMute() {
+    if (installed10) return;
+    installed10 = true;
+    const w = host2();
+    w.__ecuEmoteFxMuteInstalled = true;
+    if (tryBind()) return;
+    const started2 = Date.now();
+    pollId = window.setInterval(() => {
+      if (tryBind() || Date.now() - started2 > 6e4) {
+        if (pollId != null) {
+          window.clearInterval(pollId);
+          pollId = null;
+        }
+      }
+    }, 250);
+    reassertId = window.setInterval(reassertWrap, 5e3);
+  }
+
+  // src/ui/frames/settings/emoteFxSettingsSection.ts
+  function emoteFxSubsection() {
+    return { id: settingsSectionId("Emotes"), label: "Emotes" };
+  }
+  function countEmoteFxSettingsMatches(query) {
+    return emoteFxSettingsMatchesQuery(query);
+  }
+  function rowMatches(label, extra, query) {
+    if (!query) return true;
+    return `${label} ${extra}`.toLowerCase().includes(query);
+  }
+  function visSeg(key, ariaLabel, value, onPick) {
+    const buttons = [];
+    for (let i = 0; i < EMOTE_VIS_MODES.length; i++) {
+      const mode = EMOTE_VIS_MODES[i];
+      buttons.push(
+        e(
+          "button",
+          {
+            key: mode,
+            type: "button",
+            className: value === mode ? "is-on" : void 0,
+            "aria-pressed": value === mode ? "true" : "false",
+            onClick: () => onPick(mode)
+          },
+          emoteVisModeLabel(mode)
+        )
+      );
+    }
+    return e(
+      "div",
+      {
+        key,
+        className: "ecu-settings-seg",
+        role: "group",
+        "aria-label": ariaLabel
+      },
+      ...buttons
+    );
+  }
+  function renderEmoteFxSettingsSection(opts) {
+    const prefs = getEmoteFxPrefs();
+    const catalog = listLiveEmoteFxCatalog();
+    const q = opts.query;
+    const kids = [];
+    const showGlobal = rowMatches(
+      "Emote animations",
+      "emote emotes cosmetic mute disable animation off own on visibility",
+      q
+    );
+    let anyEmote = !q;
+    if (q) {
+      for (let i = 0; i < catalog.length; i++) {
+        const row3 = catalog[i];
+        if (rowMatches(row3.label, `${row3.id} emote`, q)) {
+          anyEmote = true;
+          break;
+        }
+      }
+    }
+    if (!showGlobal && !anyEmote) return kids;
+    kids.push(settingsSection("Emotes"));
+    if (showGlobal) {
+      kids.push(
+        e(
+          "div",
+          { key: "emote-fx-global", className: "ecu-settings-row" },
+          e(
+            "div",
+            { className: "ecu-settings-row-copy" },
+            e(
+              "span",
+              { className: "ecu-settings-row-label" },
+              "Emote animations"
+            ),
+            e(
+              "span",
+              { className: "ecu-settings-help" },
+              "Viewer-only default. Off hides all; Own keeps watched/self; On shows everyone. Per-emote rows can override."
+            )
+          ),
+          visSeg("emote-fx-global-seg", "Emote animations", prefs.mode, (mode) => {
+            setGlobalEmoteVisMode(mode);
+            opts.bump();
+          })
+        )
+      );
+    }
+    for (let i = 0; i < catalog.length; i++) {
+      const row3 = catalog[i];
+      if (!rowMatches(row3.label, `${row3.id} emote`, q)) continue;
+      const mode = resolveEmoteVisMode(prefs, row3.id);
+      const inherited = prefs.byId[row3.id] == null;
+      kids.push(
+        e(
+          "div",
+          {
+            key: `emote-fx-${row3.id}`,
+            className: "ecu-settings-row ecu-settings-emote-row"
+          },
+          e(
+            "div",
+            { className: "ecu-settings-emote-id" },
+            e(GameIcon, {
+              id: row3.id,
+              kind: "skill",
+              skin: row3.skin,
+              size: 36,
+              className: "ecu-settings-emote-icon",
+              title: row3.label,
+              container: true
+            }),
+            e(
+              "div",
+              { className: "ecu-settings-row-copy" },
+              e(
+                "span",
+                { className: "ecu-settings-row-label" },
+                row3.label,
+                inherited ? e(
+                  "span",
+                  { className: "ecu-settings-tag", "data-tag": "default" },
+                  "default"
+                ) : null
+              ),
+              e(
+                "span",
+                { className: "ecu-settings-help" },
+                `Skill id ${row3.id}`
+              )
+            )
+          ),
+          e(
+            "div",
+            { className: "ecu-settings-emote-actions" },
+            e(
+              "button",
+              {
+                type: "button",
+                className: "ecu-settings-emote-preview",
+                title: "Play on watched / self (bypasses mute)",
+                onClick: () => {
+                  previewCosmeticEmote(row3.id);
+                }
+              },
+              "Preview"
+            ),
+            visSeg(
+              `emote-fx-${row3.id}-seg`,
+              `${row3.label} visibility`,
+              mode,
+              (next) => {
+                setEmoteVisMode(row3.id, next);
+                opts.bump();
+              }
+            )
+          )
+        )
+      );
+    }
+    return kids;
+  }
+
   // src/ui/frames/settings/inGameSettingsPane.ts
   function buildDrawingsSubsections() {
     const out = [
@@ -66064,6 +66571,7 @@ html.ecu-phone-dock-on body {
         });
       }
     }
+    out.push(emoteFxSubsection());
     return out;
   }
   var DRAWINGS_SUBSECTIONS = buildDrawingsSubsections();
@@ -66173,7 +66681,7 @@ html.ecu-phone-dock-on body {
         e(
           "p",
           { key: "lead", className: "ecu-settings-lead" },
-          "Rings, labels, entity lines, and debug overlays for the /comm world map."
+          "Rings, labels, entity lines, cosmetic emotes, and debug overlays for the /comm world map."
         )
       ];
       if (worldOverlayMatches(query)) {
@@ -66206,6 +66714,13 @@ html.ecu-phone-dock-on body {
         });
         for (let j = 0; j < rows.length; j++) nextKids.push(rows[j]);
       }
+      {
+        const emoteRows = renderEmoteFxSettingsSection({
+          query,
+          bump: forceBump
+        });
+        for (let j = 0; j < emoteRows.length; j++) nextKids.push(emoteRows[j]);
+      }
       nextKids.push(
         e(
           "div",
@@ -66219,6 +66734,7 @@ html.ecu-phone-dock-on body {
               onClick: () => {
                 resetVizSettings();
                 resetVizAbilityRules();
+                resetEmoteFxPrefs();
                 forceBump();
               }
             },
@@ -66249,6 +66765,7 @@ html.ecu-phone-dock-on body {
     for (let i = 0; i < IN_GAME_SECTIONS.length; i++) {
       total += IN_GAME_SECTIONS[i].matchesQuery(q);
     }
+    total += countEmoteFxSettingsMatches(q);
     return total;
   }
   function InGameSettingsPane(props) {
@@ -66627,7 +67144,7 @@ html.ecu-phone-dock-on body {
     {
       id: "drawings",
       label: "Drawings",
-      description: "Map drawings master switch, rings, labels, debug lines, and per-ability appearance overrides.",
+      description: "Map drawings master switch, rings, labels, debug lines, per-ability appearance, and cosmetic emote mute.",
       countMatches: countInGameSettingsMatches,
       subsections: DRAWINGS_SUBSECTIONS,
       render: (props) => e(InGameSettingsPane, { query: props.query })
@@ -66962,10 +67479,10 @@ html.ecu-phone-dock-on body {
   function canEditObservedBag() {
     return canEditObservedGear(window.observing);
   }
-  function isObservedCommBagEvent(host4, ev) {
+  function isObservedCommBagEvent(host5, ev) {
     if (!window.is_comm || !window.observing) return false;
     const target = ev.target;
-    return !!target && host4.contains(target);
+    return !!target && host5.contains(target);
   }
 
   // src/lib/panelClose.ts
@@ -67007,15 +67524,15 @@ html.ecu-phone-dock-on body {
   // src/host/uiInspect.ts
   function uiInspectEntity(entity) {
     if (!entity) return false;
-    const host4 = window;
-    if (typeof host4.ui_inspect !== "function") return false;
-    host4.ui_inspect(entity);
+    const host5 = window;
+    if (typeof host5.ui_inspect !== "function") return false;
+    host5.ui_inspect(entity);
     return true;
   }
   function uiInspectClick(event, entity) {
     event.stopPropagation();
-    const host4 = window;
-    if (typeof host4.btc === "function") host4.btc(event);
+    const host5 = window;
+    if (typeof host5.btc === "function") host5.btc(event);
     return uiInspectEntity(entity);
   }
 
@@ -68242,10 +68759,10 @@ html.ecu-phone-dock-on body {
         const crop = root.querySelector(
           "div[style*='overflow']"
         );
-        const host4 = crop && crop.parentElement || root.querySelector(
+        const host5 = crop && crop.parentElement || root.querySelector(
           "div[style*='position: absolute']"
         ) || root;
-        host4.appendChild(badge);
+        host5.appendChild(badge);
       }
       badge.textContent = text;
       const compact = iconSize < 34;
@@ -68329,10 +68846,10 @@ html.ecu-phone-dock-on body {
   }
   function ensureSkidLoader(wrap, rid) {
     const root = wrap.firstElementChild;
-    const host4 = wrap.querySelector(
+    const host5 = wrap.querySelector(
       "div[style*='position: absolute']"
     ) || wrap.querySelector("div[style*='overflow']") || root;
-    if (!host4) return null;
+    if (!host5) return null;
     const selector = ".skidloader" + rid;
     let loader = wrap.querySelector(selector);
     if (!loader) {
@@ -68342,7 +68859,7 @@ html.ecu-phone-dock-on body {
         "style",
         "position: absolute; bottom: 0px; right: 0px; width: 4px; height: 1px; background-color: yellow"
       );
-      host4.appendChild(loader);
+      host5.appendChild(loader);
     }
     return loader;
   }
@@ -71929,14 +72446,14 @@ html.ecu-phone-dock-on body {
       sheetRoot = null;
     }
   }
-  function appendRows(host4, actions, onDone) {
+  function appendRows(host5, actions, onDone) {
     for (let i = 0; i < actions.length; i++) {
       const action = actions[i];
       if (action.separatorBefore) {
         const sep = document.createElement("div");
         sep.className = "ecu-phone-action-sheet__sep";
         sep.setAttribute("role", "separator");
-        host4.appendChild(sep);
+        host5.appendChild(sep);
       }
       const hasKids = Array.isArray(action.children) && action.children.length > 0;
       if (hasKids) {
@@ -71972,7 +72489,7 @@ html.ecu-phone-dock-on body {
         appendRows(kids, action.children, onDone);
         group.appendChild(btn2);
         group.appendChild(kids);
-        host4.appendChild(group);
+        host5.appendChild(group);
         continue;
       }
       const btn = document.createElement("button");
@@ -71994,7 +72511,7 @@ html.ecu-phone-dock-on body {
           (_a = action.run) == null ? void 0 : _a.call(action);
         });
       }
-      host4.appendChild(btn);
+      host5.appendChild(btn);
     }
   }
   function showPhoneActionSheet(opts) {
@@ -72996,9 +73513,9 @@ html.ecu-phone-dock-on body {
       title: resolvedItem.name ? String(resolvedItem.name) : "Bag"
     });
   }
-  function resolveInventorySlotNum(start, host4) {
+  function resolveInventorySlotNum(start, host5) {
     let node = start;
-    while (node && host4.contains(node)) {
+    while (node && host5.contains(node)) {
       const cnum = node.getAttribute && node.getAttribute("data-cnum");
       if (cnum != null && cnum !== "") {
         const n = parseInt(cnum, 10);
@@ -73021,8 +73538,8 @@ html.ecu-phone-dock-on body {
     }
     return null;
   }
-  function openBagMenuFromTarget(host4, t, clientX, clientY) {
-    const num = resolveInventorySlotNum(t, host4);
+  function openBagMenuFromTarget(host5, t, clientX, clientY) {
+    const num = resolveInventorySlotNum(t, host5);
     if (num == null || !Number.isFinite(num)) return false;
     const item = observingBagItem(num);
     const fp = fingerprintFromSlot(num, item);
@@ -73030,12 +73547,12 @@ html.ecu-phone-dock-on body {
     showBagItemContextMenu(clientX, clientY, fp, t, item);
     return true;
   }
-  function installBagItemContextMenu(host4) {
+  function installBagItemContextMenu(host5) {
     const onCtx = (ev) => {
       if (ev.shiftKey) return;
       const t = ev.target;
-      if (!t || !host4.contains(t)) return;
-      if (!openBagMenuFromTarget(host4, t, ev.clientX, ev.clientY)) return;
+      if (!t || !host5.contains(t)) return;
+      if (!openBagMenuFromTarget(host5, t, ev.clientX, ev.clientY)) return;
       ev.preventDefault();
       ev.stopPropagation();
     };
@@ -73043,8 +73560,8 @@ html.ecu-phone-dock-on body {
       if (ev.button !== 1) return;
       if (!canEditObservedBag()) return;
       const t = ev.target;
-      if (!t || !host4.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host4);
+      if (!t || !host5.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host5);
       if (num == null || !Number.isFinite(num)) return;
       const item = observingBagItem(num);
       const fp = fingerprintFromSlot(num, item);
@@ -73057,15 +73574,15 @@ html.ecu-phone-dock-on body {
         splitBagCommand(fp, q);
       });
     };
-    host4.addEventListener("contextmenu", onCtx, true);
-    host4.addEventListener("mousedown", onMiddle, true);
+    host5.addEventListener("contextmenu", onCtx, true);
+    host5.addEventListener("mousedown", onMiddle, true);
     let unLong = null;
     if (isCommTouchUi()) {
-      unLong = installLongPress(host4, {
+      unLong = installLongPress(host5, {
         onLongPress: (ev) => {
           const t = ev.target;
-          if (!t || !host4.contains(t)) return;
-          if (openBagMenuFromTarget(host4, t, ev.clientX, ev.clientY)) {
+          if (!t || !host5.contains(t)) return;
+          if (openBagMenuFromTarget(host5, t, ev.clientX, ev.clientY)) {
             ev.preventDefault();
             ev.stopPropagation();
           }
@@ -73073,8 +73590,8 @@ html.ecu-phone-dock-on body {
       });
     }
     return () => {
-      host4.removeEventListener("contextmenu", onCtx, true);
-      host4.removeEventListener("mousedown", onMiddle, true);
+      host5.removeEventListener("contextmenu", onCtx, true);
+      host5.removeEventListener("mousedown", onMiddle, true);
       if (unLong) unLong();
     };
   }
@@ -79014,8 +79531,8 @@ ${ESTIMATE_HINT}`,
   }
   var COMMAND_CM_HEIGHT_PX = 320;
   var COMMAND_CM_MIN_HEIGHT_PX = COMMAND_CM_HEIGHT_PX;
-  function syncCommandCodeMirrorSize(cm, host4) {
-    const measured = Math.floor(host4.clientHeight || 0);
+  function syncCommandCodeMirrorSize(cm, host5) {
+    const measured = Math.floor(host5.clientHeight || 0);
     const h = Math.max(COMMAND_CM_MIN_HEIGHT_PX, measured || COMMAND_CM_HEIGHT_PX);
     cm.setSize("100%", h);
     try {
@@ -79023,18 +79540,18 @@ ${ESTIMATE_HINT}`,
     } catch (e2) {
     }
   }
-  function mountCommandCodeMirror(host4, opts) {
+  function mountCommandCodeMirror(host5, opts) {
     const CodeMirror = getHostCodeMirror();
     if (!CodeMirror) return null;
-    const prevHints = hintsByHost.get(host4);
+    const prevHints = hintsByHost.get(host5);
     if (prevHints) {
       prevHints.dispose();
-      hintsByHost.delete(host4);
+      hintsByHost.delete(host5);
     }
-    while (host4.firstChild) {
-      host4.removeChild(host4.firstChild);
+    while (host5.firstChild) {
+      host5.removeChild(host5.firstChild);
     }
-    const cm = CodeMirror(host4, {
+    const cm = CodeMirror(host5, {
       value: opts.value || "",
       mode: "javascript",
       indentUnit: 4,
@@ -79053,11 +79570,11 @@ ${ESTIMATE_HINT}`,
         },
         "Ctrl-Space": () => {
           var _a;
-          (_a = hintsByHost.get(host4)) == null ? void 0 : _a.open();
+          (_a = hintsByHost.get(host5)) == null ? void 0 : _a.open();
         },
         "Cmd-Space": () => {
           var _a;
-          (_a = hintsByHost.get(host4)) == null ? void 0 : _a.open();
+          (_a = hintsByHost.get(host5)) == null ? void 0 : _a.open();
         }
       }
     });
@@ -79067,24 +79584,24 @@ ${ESTIMATE_HINT}`,
     wrap.style.lineHeight = "1.45";
     wrap.style.boxSizing = "border-box";
     wrap.style.width = "100%";
-    syncCommandCodeMirrorSize(cm, host4);
+    syncCommandCodeMirrorSize(cm, host5);
     cm.on("change", () => {
       opts.onChange(cm.getValue());
     });
     if (typeof cm.getCursor === "function" && typeof cm.replaceRange === "function" && typeof cm.cursorCoords === "function") {
-      hintsByHost.set(host4, attachCommandCodeMirrorHints(cm));
+      hintsByHost.set(host5, attachCommandCodeMirrorHints(cm));
     }
     return cm;
   }
-  function disposeCodeMirror(host4) {
-    if (!host4) return;
-    const hints = hintsByHost.get(host4);
+  function disposeCodeMirror(host5) {
+    if (!host5) return;
+    const hints = hintsByHost.get(host5);
     if (hints) {
       hints.dispose();
-      hintsByHost.delete(host4);
+      hintsByHost.delete(host5);
     }
-    while (host4.firstChild) {
-      host4.removeChild(host4.firstChild);
+    while (host5.firstChild) {
+      host5.removeChild(host5.firstChild);
     }
   }
 
@@ -80042,18 +80559,18 @@ ${ESTIMATE_HINT}`,
     };
     const refreshEditor = () => {
       const cm = cmRef.current;
-      const host4 = editorHostRef.current;
-      if (!cm || !host4) return;
-      syncCommandCodeMirrorSize(cm, host4);
+      const host5 = editorHostRef.current;
+      if (!cm || !host5) return;
+      syncCommandCodeMirrorSize(cm, host5);
     };
     const onRun = () => {
       runCode(readEditorCode(), selectedId2);
     };
     React.useEffect(() => {
       if (!cmAvailable) return;
-      const host4 = editorHostRef.current;
-      if (!host4) return;
-      const cm = mountCommandCodeMirror(host4, {
+      const host5 = editorHostRef.current;
+      if (!host5) return;
+      const cm = mountCommandCodeMirror(host5, {
         value: draftRef.current,
         onChange: (value) => {
           skipCmSyncRef.current = true;
@@ -80067,7 +80584,7 @@ ${ESTIMATE_HINT}`,
       if (cm) {
         try {
           cm.focus();
-          syncCommandCodeMirrorSize(cm, host4);
+          syncCommandCodeMirrorSize(cm, host5);
         } catch (e2) {
         }
       }
@@ -80076,7 +80593,7 @@ ${ESTIMATE_HINT}`,
           syncCommandCodeMirrorSize(cmRef.current, editorHostRef.current);
         }
       }) : null;
-      if (ro) ro.observe(host4);
+      if (ro) ro.observe(host5);
       const onViewport = () => {
         window.requestAnimationFrame(() => refreshEditor());
       };
@@ -80087,7 +80604,7 @@ ${ESTIMATE_HINT}`,
         if (ro) ro.disconnect();
         window.removeEventListener("resize", onViewport);
         if (vv) vv.removeEventListener("resize", onViewport);
-        disposeCodeMirror(host4);
+        disposeCodeMirror(host5);
         cmRef.current = null;
       };
     }, [cmAvailable]);
@@ -83532,9 +84049,9 @@ ${ESTIMATE_HINT}`,
   var TRADE_DELIST_CLASS = "is-trade-delist-target";
   var BAG_SWAP_TARGET_CLASS = "is-bag-swap-target";
   var hoveredSwapSlotEl = null;
-  function findBagSlotElement(host4, ev) {
+  function findBagSlotElement(host5, ev) {
     let el = ev.target;
-    while (el && el !== host4) {
+    while (el && el !== host5) {
       if (el.hasAttribute("data-cnum")) return el;
       el = el.parentElement;
     }
@@ -83551,31 +84068,31 @@ ${ESTIMATE_HINT}`,
   function clearBagSwapHover() {
     setBagSwapHover(null);
   }
-  function resolveDragSourceSlot(transferId, host4) {
+  function resolveDragSourceSlot(transferId, host5) {
     if (!transferId) return null;
     const ecuMatch = /^inv:(\d+)$/.exec(transferId);
     if (ecuMatch) return parseInt(ecuMatch[1], 10);
     const el = document.getElementById(transferId);
-    if (!el || !host4.contains(el)) return null;
-    return resolveInventorySlotNum(el, host4);
+    if (!el || !host5.contains(el)) return null;
+    return resolveInventorySlotNum(el, host5);
   }
-  function readDragSourceSlot(ev, host4) {
+  function readDragSourceSlot(ev, host5) {
     const fromPayload = readBagDragPayload(ev);
     if (fromPayload != null) return fromPayload;
     const dt = ev.dataTransfer;
     if (!dt) return null;
-    return resolveDragSourceSlot(dt.getData("text") || "", host4);
+    return resolveDragSourceSlot(dt.getData("text") || "", host5);
   }
-  function setTradeDelistHover(host4, on) {
-    if (on) host4.classList.add(TRADE_DELIST_CLASS);
-    else host4.classList.remove(TRADE_DELIST_CLASS);
+  function setTradeDelistHover(host5, on) {
+    if (on) host5.classList.add(TRADE_DELIST_CLASS);
+    else host5.classList.remove(TRADE_DELIST_CLASS);
   }
-  function installBagDragDrop(host4) {
+  function installBagDragDrop(host5) {
     const onDragStart = (ev) => {
       if (!canEditObservedBag()) return;
       const target = ev.target;
-      if (!target || !host4.contains(target)) return;
-      const fromSlot = resolveInventorySlotNum(target, host4);
+      if (!target || !host5.contains(target)) return;
+      const fromSlot = resolveInventorySlotNum(target, host5);
       if (fromSlot == null || !Number.isFinite(fromSlot)) {
         ev.preventDefault();
         return;
@@ -83600,15 +84117,15 @@ ${ESTIMATE_HINT}`,
         ev.preventDefault();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
         clearBagSwapHover();
-        setTradeDelistHover(host4, true);
+        setTradeDelistHover(host5, true);
         return;
       }
-      setTradeDelistHover(host4, false);
+      setTradeDelistHover(host5, false);
       if (hasBagDragPayload(ev)) {
         ev.preventDefault();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-        const slotEl = findBagSlotElement(host4, ev);
-        const toSlot = slotEl != null ? resolveInventorySlotNum(slotEl, host4) : null;
+        const slotEl = findBagSlotElement(host5, ev);
+        const toSlot = slotEl != null ? resolveInventorySlotNum(slotEl, host5) : null;
         const fromSlot = readBagDragPayload(ev);
         if (slotEl && toSlot != null && fromSlot != null && toSlot !== fromSlot) {
           setBagSwapHover(slotEl);
@@ -83620,68 +84137,68 @@ ${ESTIMATE_HINT}`,
       clearBagSwapHover();
     };
     const onDragLeave = (ev) => {
-      if (!host4.contains(ev.relatedTarget)) {
-        setTradeDelistHover(host4, false);
+      if (!host5.contains(ev.relatedTarget)) {
+        setTradeDelistHover(host5, false);
         clearBagSwapHover();
       }
     };
     const onDrop = (ev) => {
       var _a, _b;
-      setTradeDelistHover(host4, false);
+      setTradeDelistHover(host5, false);
       clearBagSwapHover();
-      if (isObservedCommBagEvent(host4, ev)) {
+      if (isObservedCommBagEvent(host5, ev)) {
         ev.preventDefault();
         ev.stopPropagation();
       }
       if (!canEditObservedBag()) return;
       const tradeSlot = readTradeDragPayload(ev);
       if (tradeSlot) {
-        if (!host4.contains(ev.target)) return;
+        if (!host5.contains(ev.target)) return;
         const obs = window.observing;
         const listing = (_b = (_a = obs == null ? void 0 : obs.slots) == null ? void 0 : _a[tradeSlot]) != null ? _b : null;
         handleBagDropOnTradeSlotDelist(tradeSlot, listing != null ? listing : null);
         return;
       }
       const target = ev.target;
-      if (!target || !host4.contains(target)) return;
-      const toSlot = resolveInventorySlotNum(target, host4);
+      if (!target || !host5.contains(target)) return;
+      const toSlot = resolveInventorySlotNum(target, host5);
       if (toSlot == null || !Number.isFinite(toSlot)) return;
-      const fromSlot = readDragSourceSlot(ev, host4);
+      const fromSlot = readDragSourceSlot(ev, host5);
       if (fromSlot == null || !Number.isFinite(fromSlot) || fromSlot === toSlot) {
         return;
       }
       if (!observingBagItem(fromSlot)) return;
       invSwapCommand(fromSlot, toSlot);
     };
-    host4.addEventListener("dragstart", onDragStart, true);
-    host4.addEventListener("dragover", onDragOver, true);
-    host4.addEventListener("dragleave", onDragLeave, true);
-    host4.addEventListener("drop", onDrop, true);
+    host5.addEventListener("dragstart", onDragStart, true);
+    host5.addEventListener("dragover", onDragOver, true);
+    host5.addEventListener("dragleave", onDragLeave, true);
+    host5.addEventListener("drop", onDrop, true);
     document.addEventListener("dragend", onDragEnd, true);
     return () => {
-      host4.removeEventListener("dragstart", onDragStart, true);
-      host4.removeEventListener("dragover", onDragOver, true);
-      host4.removeEventListener("dragleave", onDragLeave, true);
-      host4.removeEventListener("drop", onDrop, true);
+      host5.removeEventListener("dragstart", onDragStart, true);
+      host5.removeEventListener("dragover", onDragOver, true);
+      host5.removeEventListener("dragleave", onDragLeave, true);
+      host5.removeEventListener("drop", onDrop, true);
       document.removeEventListener("dragend", onDragEnd, true);
       setActiveBagDragSlot(null);
-      setTradeDelistHover(host4, false);
+      setTradeDelistHover(host5, false);
       clearBagSwapHover();
     };
   }
 
   // src/ui/bag/bagItemCooltip.ts
-  function slotRoot(host4, num) {
-    const nodes = host4.querySelectorAll("[data-cnum]");
+  function slotRoot(host5, num) {
+    const nodes = host5.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       if (node.getAttribute("data-cnum") === String(num)) return node;
     }
     const byId = document.getElementById("citem" + num);
-    if (byId && host4.contains(byId)) return byId;
+    if (byId && host5.contains(byId)) return byId;
     return null;
   }
-  function installBagItemCooltip(host4) {
+  function installBagItemCooltip(host5) {
     if (isCommTouchUi()) return () => {
     };
     let activeSlot = null;
@@ -83699,7 +84216,7 @@ ${ESTIMATE_HINT}`,
         dismiss();
         return;
       }
-      const root = slotRoot(host4, num);
+      const root = slotRoot(host5, num);
       if (root) stripNativeTitles(root);
       const key = "bag:" + num + ":" + item.name;
       if (activeSlot === num && activeKey2 === key && handlers) {
@@ -83724,39 +84241,39 @@ ${ESTIMATE_HINT}`,
     };
     const onOver = (ev) => {
       const t = ev.target;
-      if (!t || !host4.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host4);
+      if (!t || !host5.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host5);
       if (num == null || !Number.isFinite(num)) return;
       showForSlot(num, ev);
     };
     const onMove = (ev) => {
       if (activeSlot == null || !handlers) return;
       const t = ev.target;
-      if (!t || !host4.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host4);
+      if (!t || !host5.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host5);
       if (num !== activeSlot) return;
       handlers.onMouseMove(ev);
     };
     const onOut = (ev) => {
       if (activeSlot == null) return;
       const related = ev.relatedTarget;
-      const root = slotRoot(host4, activeSlot);
+      const root = slotRoot(host5, activeSlot);
       if (root && related && root.contains(related)) return;
-      if (related && host4.contains(related)) {
-        const next = resolveInventorySlotNum(related, host4);
+      if (related && host5.contains(related)) {
+        const next = resolveInventorySlotNum(related, host5);
         if (next === activeSlot) return;
         if (next != null) return;
       }
       dismiss();
     };
-    host4.addEventListener("pointerover", onOver);
-    host4.addEventListener("pointermove", onMove);
-    host4.addEventListener("pointerout", onOut);
+    host5.addEventListener("pointerover", onOver);
+    host5.addEventListener("pointermove", onMove);
+    host5.addEventListener("pointerout", onOut);
     return () => {
       dismiss();
-      host4.removeEventListener("pointerover", onOver);
-      host4.removeEventListener("pointermove", onMove);
-      host4.removeEventListener("pointerout", onOut);
+      host5.removeEventListener("pointerover", onOver);
+      host5.removeEventListener("pointermove", onMove);
+      host5.removeEventListener("pointerout", onOut);
     };
   }
 
@@ -87022,7 +87539,7 @@ ${ESTIMATE_HINT}`,
     if (n >= 1e4) return Math.floor(n / 1e3) + "k";
     return String(n);
   }
-  function mountItemIcon(host4, opts) {
+  function mountItemIcon(host5, opts) {
     const html = itemInstanceHtml(opts.name, {
       level: opts.level,
       // Tile chrome paints its own ×qty — don't nest stock q pip.
@@ -87031,8 +87548,8 @@ ${ESTIMATE_HINT}`,
       nativeTitle: true,
       bare: true
     });
-    host4.innerHTML = html || "";
-    const stockBadges = host4.querySelectorAll(".iqui, .iuui");
+    host5.innerHTML = html || "";
+    const stockBadges = host5.querySelectorAll(".iqui, .iuui");
     for (let i = 0; i < stockBadges.length; i++) {
       stockBadges[i].style.display = "none";
     }
@@ -87493,7 +88010,7 @@ ${ESTIMATE_HINT}`,
       chanceBox
     };
   }
-  function fillMini(host4, item, opts) {
+  function fillMini(host5, item, opts) {
     const wrap = document.createElement("div");
     wrap.className = "ecu-upg__mini-wrap";
     const mini = document.createElement("button");
@@ -87535,7 +88052,7 @@ ${ESTIMATE_HINT}`,
       key.title = item.name;
       wrap.appendChild(key);
     }
-    host4.appendChild(wrap);
+    host5.appendChild(wrap);
   }
   function paintTrialResult(trial, item, nextLevel) {
     trial.result.innerHTML = "";
@@ -87562,8 +88079,8 @@ ${ESTIMATE_HINT}`,
     if (pick.buy) return { slot: -1, name: pick.name };
     return fpFromPick(pick);
   }
-  function setTilesScrollMode(host4, count) {
-    host4.classList.toggle("is-scroll", count > 6);
+  function setTilesScrollMode(host5, count) {
+    host5.classList.toggle("is-scroll", count > 6);
   }
   function pulseSection(section3) {
     if (!section3) return;
@@ -87579,10 +88096,10 @@ ${ESTIMATE_HINT}`,
     key.title = name;
     wrap.appendChild(key);
   }
-  function appendScrollTiles(host4, scrolls, selectedId2, onPick, gold, opts) {
-    host4.innerHTML = "";
+  function appendScrollTiles(host5, scrolls, selectedId2, onPick, gold, opts) {
+    host5.innerHTML = "";
     const allowNone = !!(opts && opts.allowNone);
-    setTilesScrollMode(host4, scrolls.length + (allowNone ? 1 : 0));
+    setTilesScrollMode(host5, scrolls.length + (allowNone ? 1 : 0));
     if (allowNone) {
       const noneWrap = document.createElement("div");
       noneWrap.className = "ecu-upg__tile-wrap";
@@ -87593,14 +88110,14 @@ ${ESTIMATE_HINT}`,
       none.textContent = "None";
       none.addEventListener("click", () => onPick(null));
       noneWrap.appendChild(none);
-      host4.appendChild(noneWrap);
+      host5.appendChild(noneWrap);
     }
     if (!scrolls.length) {
       if (!allowNone) {
         const empty2 = document.createElement("div");
         empty2.className = "ecu-upg__empty";
         empty2.textContent = "No compatible scrolls in bag or at a vendor.";
-        host4.appendChild(empty2);
+        host5.appendChild(empty2);
       }
       return;
     }
@@ -87647,12 +88164,12 @@ ${ESTIMATE_HINT}`,
       });
       wrap.appendChild(btn);
       appendTileKey(wrap, s.name);
-      host4.appendChild(wrap);
+      host5.appendChild(wrap);
     }
   }
-  function appendOfferingTiles(host4, offerings, selectedId2, onPick, gold) {
-    host4.innerHTML = "";
-    setTilesScrollMode(host4, offerings.length + 1);
+  function appendOfferingTiles(host5, offerings, selectedId2, onPick, gold) {
+    host5.innerHTML = "";
+    setTilesScrollMode(host5, offerings.length + 1);
     const noneWrap = document.createElement("div");
     noneWrap.className = "ecu-upg__tile-wrap";
     const none = document.createElement("button");
@@ -87662,7 +88179,7 @@ ${ESTIMATE_HINT}`,
     none.textContent = "None";
     none.addEventListener("click", () => onPick(null));
     noneWrap.appendChild(none);
-    host4.appendChild(noneWrap);
+    host5.appendChild(noneWrap);
     for (let i = 0; i < offerings.length; i++) {
       const o = offerings[i];
       const id = shrinePickId(o);
@@ -87697,12 +88214,12 @@ ${ESTIMATE_HINT}`,
       });
       wrap.appendChild(btn);
       appendTileKey(wrap, o.name);
-      host4.appendChild(wrap);
+      host5.appendChild(wrap);
     }
   }
-  function appendPartnerTiles(host4, partners, selected, onToggle) {
-    host4.innerHTML = "";
-    setTilesScrollMode(host4, partners.length);
+  function appendPartnerTiles(host5, partners, selected, onToggle) {
+    host5.innerHTML = "";
+    setTilesScrollMode(host5, partners.length);
     for (let i = 0; i < partners.length; i++) {
       const p = partners[i];
       const btn = document.createElement("button");
@@ -87722,7 +88239,7 @@ ${ESTIMATE_HINT}`,
       });
       btn.appendChild(icon);
       btn.addEventListener("click", () => onToggle(p.slot));
-      host4.appendChild(btn);
+      host5.appendChild(btn);
     }
   }
   var ENTER_CONFIRM_BELOW = 0.5;
@@ -87768,21 +88285,21 @@ ${ESTIMATE_HINT}`,
     hint.appendChild(btn);
   }
   function installBagPickClick(onSlot) {
-    const host4 = document.getElementById("bottomleftcorner");
-    if (!host4) return () => {
+    const host5 = document.getElementById("bottomleftcorner");
+    if (!host5) return () => {
     };
     const onClick = (ev) => {
       if (ev.button !== 0) return;
       const t = ev.target;
-      if (!t || !host4.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host4);
+      if (!t || !host5.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host5);
       if (num == null || !Number.isFinite(num)) return;
       if (!onSlot(num)) return;
       ev.preventDefault();
       ev.stopPropagation();
     };
-    host4.addEventListener("click", onClick, true);
-    return () => host4.removeEventListener("click", onClick, true);
+    host5.addEventListener("click", onClick, true);
+    return () => host5.removeEventListener("click", onClick, true);
   }
   function bindChanceUi(trial) {
     return {
@@ -88967,7 +89484,7 @@ ${ESTIMATE_HINT}`,
     if (offer.cost > 0) text += " \xB7 " + formatCraftGold(offer.cost);
     return text;
   }
-  function mountCraftRecipeLabel(host4, offer, text) {
+  function mountCraftRecipeLabel(host5, offer, text) {
     const row3 = document.createElement("div");
     row3.className = "comm-bag-ctx__craft";
     const out = document.createElement("span");
@@ -88998,7 +89515,7 @@ ${ESTIMATE_HINT}`,
     if (offer.ingredients.length) body.appendChild(ings);
     row3.appendChild(out);
     row3.appendChild(body);
-    host4.appendChild(row3);
+    host5.appendChild(row3);
   }
   function buildStationBagMenuActions(ctx) {
     if (!canEditObservedBag()) return [];
@@ -89155,7 +89672,7 @@ ${ESTIMATE_HINT}`,
         title: craftTitle(offer),
         separatorBefore: first,
         disabled: !canCraft,
-        mountLabel: (host4) => mountCraftRecipeLabel(host4, offer, text),
+        mountLabel: (host5) => mountCraftRecipeLabel(host5, offer, text),
         run: () => {
           autoCraftCommand(offer.output, offer.station);
         }
@@ -89183,7 +89700,7 @@ ${ESTIMATE_HINT}`,
           label: text,
           title: craftTitle(offer),
           disabled: !canCraft,
-          mountLabel: (host4) => mountCraftRecipeLabel(host4, offer, text),
+          mountLabel: (host5) => mountCraftRecipeLabel(host5, offer, text),
           run: () => {
             autoCraftCommand(offer.output, offer.station);
           }
@@ -90256,10 +90773,10 @@ ${ESTIMATE_HINT}`,
         setCommandPending(isObserverCommandPending());
         setSortRunning(isBagSortRunning());
       });
-      const host4 = ensureInventoryHost();
-      const unsubMenu = installBagItemContextMenu(host4);
-      const unsubTip = installBagItemCooltip(host4);
-      const unsubDrag = installBagDragDrop(host4);
+      const host5 = ensureInventoryHost();
+      const unsubMenu = installBagItemContextMenu(host5);
+      const unsubTip = installBagItemCooltip(host5);
+      const unsubDrag = installBagDragDrop(host5);
       return () => {
         unsubInv();
         unsubSync();
@@ -90289,18 +90806,18 @@ ${ESTIMATE_HINT}`,
       const mount = mountRef.current;
       if (!mount) return;
       const fitZoom = () => {
-        const host5 = mount.querySelector(
+        const host6 = mount.querySelector(
           "#" + HOST_ID6
         );
-        if (!host5) return;
-        const prevZoom = host5.style.zoom;
-        host5.style.zoom = "1";
+        if (!host6) return;
+        const prevZoom = host6.style.zoom;
+        host6.style.zoom = "1";
         const natural = Math.max(
-          host5.scrollWidth || 0,
-          host5.offsetWidth || 0,
+          host6.scrollWidth || 0,
+          host6.offsetWidth || 0,
           BAG_FRAME_WIDTH
         );
-        host5.style.zoom = prevZoom;
+        host6.style.zoom = prevZoom;
         const avail = Math.max(0, mount.clientWidth);
         if (avail <= 0 || natural <= 0) return;
         const z = Math.min(1.25, Math.max(0.72, avail / natural));
@@ -90313,8 +90830,8 @@ ${ESTIMATE_HINT}`,
       const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => fitZoom()) : null;
       if (ro) ro.observe(mount);
       const mo = new MutationObserver(() => fitZoom());
-      const host4 = mount.querySelector("#" + HOST_ID6);
-      if (host4) mo.observe(host4, { childList: true, subtree: true });
+      const host5 = mount.querySelector("#" + HOST_ID6);
+      if (host5) mo.observe(host5, { childList: true, subtree: true });
       return () => {
         if (ro) ro.disconnect();
         mo.disconnect();
@@ -103593,7 +104110,7 @@ ${ESTIMATE_HINT}`,
   var TINY_H = 36;
   var BLACK_FAILS_BEFORE_DISABLE = 4;
   var MAX_PLATES_PER_TICK = 12;
-  var installed10 = false;
+  var installed11 = false;
   var timerId = null;
   var tiny = null;
   var tinyCtx = null;
@@ -103750,8 +104267,8 @@ ${ESTIMATE_HINT}`,
     cursor = (cursor + n) % Math.max(1, plates.length);
   }
   function installNameplateContrast() {
-    if (installed10) return;
-    installed10 = true;
+    if (installed11) return;
+    installed11 = true;
     if (typeof window === "undefined") return;
     timerId = window.setInterval(() => {
       try {
@@ -104166,10 +104683,10 @@ ${ESTIMATE_HINT}`,
     w.add_name_tag = wrapped;
     return true;
   }
-  var installed11 = false;
+  var installed12 = false;
   function installNameplateSharpness() {
-    if (installed11) return;
-    installed11 = true;
+    if (installed12) return;
+    installed12 = true;
     window.__ecuBustNameTags = bustNameTagCaches;
     let fovResyncRaf = null;
     let pendingFov;
@@ -104203,7 +104720,7 @@ ${ESTIMATE_HINT}`,
   // src/host/gameFpsCap.ts
   var WRAP_MARK = "__ecuGameFpsCapWrap";
   var FPS_WINDOW_MS = 1e3;
-  var installed12 = false;
+  var installed13 = false;
   var stockDraw = null;
   var currentOpts = {
     cap: GAME_FPS_CAP_OFF,
@@ -104213,8 +104730,8 @@ ${ESTIMATE_HINT}`,
   };
   var nextDueMs = 0;
   var skipScheduled = false;
-  var pollId = null;
-  var reassertId = null;
+  var pollId2 = null;
+  var reassertId2 = null;
   var statsRuns = 0;
   var statsSkips = 0;
   var statsForced = 0;
@@ -104230,7 +104747,7 @@ ${ESTIMATE_HINT}`,
   var coverObserver = null;
   var foreignRaf = false;
   var foreignRafHint = null;
-  function host2() {
+  function host3() {
     return window;
   }
   function nowMs3() {
@@ -104283,7 +104800,7 @@ ${ESTIMATE_HINT}`,
     if (!(span > 0)) return runTimestamps.length;
     return (runTimestamps.length - 1) * 1e3 / span;
   }
-  function isOurWrap(fn) {
+  function isOurWrap2(fn) {
     return typeof fn === "function" && !!fn[WRAP_MARK];
   }
   function runStockDraw(thisArg, args) {
@@ -104316,7 +104833,7 @@ ${ESTIMATE_HINT}`,
     skipScheduled = true;
     const fire2 = () => {
       skipScheduled = false;
-      const w = host2();
+      const w = host3();
       try {
         runStockDraw(w, []);
       } catch (e2) {
@@ -104343,7 +104860,7 @@ ${ESTIMATE_HINT}`,
       if (stockDraw && typeof cb === "function" && cb === stockDraw) {
         return nativeRaf(function ecuFpsCapTick(time) {
           void time;
-          runStockDraw(host2(), []);
+          runStockDraw(host3(), []);
         });
       }
       return nativeRaf(cb);
@@ -104361,7 +104878,7 @@ ${ESTIMATE_HINT}`,
   }
   function captureStockIfNeeded(w) {
     if (typeof w.draw !== "function") return false;
-    if (isOurWrap(w.draw)) return !!stockDraw;
+    if (isOurWrap2(w.draw)) return !!stockDraw;
     if (!stockDraw) stockDraw = w.draw;
     return true;
   }
@@ -104371,18 +104888,18 @@ ${ESTIMATE_HINT}`,
   function applyCap(w) {
     if (!needsCap()) {
       unpatchRaf();
-      if (isOurWrap(w.draw) && stockDraw) w.draw = stockDraw;
+      if (isOurWrap2(w.draw) && stockDraw) w.draw = stockDraw;
       nextDueMs = 0;
       skipScheduled = false;
       return;
     }
     if (!captureStockIfNeeded(w)) return;
     patchRaf();
-    if (!isOurWrap(w.draw)) w.draw = wrappedDraw;
+    if (!isOurWrap2(w.draw)) w.draw = wrappedDraw;
   }
   function refreshPolicyPhase() {
     nextDueMs = 0;
-    applyCap(host2());
+    applyCap(host3());
     if (needsCap()) ensureCoverObserver();
     if (needsCap() && nativeRaf && !skipScheduled) {
       scheduleSkipRetry(0);
@@ -104400,7 +104917,7 @@ ${ESTIMATE_HINT}`,
     refreshPolicyPhase();
   }
   function findGameCanvas() {
-    const w = host2();
+    const w = host3();
     const view = w.renderer && w.renderer.view;
     if (view && typeof view.getBoundingClientRect === "function") {
       return view;
@@ -104430,7 +104947,7 @@ ${ESTIMATE_HINT}`,
     coverObserver.observe(canvas);
   }
   function scanForeignRaf() {
-    const w = host2();
+    const w = host3();
     if (w.__raf_orig) {
       foreignRaf = true;
       foreignRafHint = "Another script saved __raf_orig (startup FPS cap). ECU uses a draw-only shim \u2014 disable one to avoid stacking.";
@@ -104462,7 +104979,7 @@ ${ESTIMATE_HINT}`,
       next.pauseWhenCovered = partial.pauseWhenCovered;
     }
     currentOpts = next;
-    const w = host2();
+    const w = host3();
     if (typeof w.draw === "function") applyCap(w);
     if (needsCap()) ensureCoverObserver();
     if ((opts == null ? void 0 : opts.persist) !== false) {
@@ -104540,23 +105057,23 @@ ${ESTIMATE_HINT}`,
     refreshPolicyPhase();
   }
   function tryBindDraw() {
-    const w = host2();
+    const w = host3();
     if (typeof w.draw !== "function") return false;
     applyCap(w);
     if (needsCap()) ensureCoverObserver();
     return true;
   }
-  function reassertWrap() {
+  function reassertWrap2() {
     if (!needsCap()) return;
-    const w = host2();
+    const w = host3();
     if (typeof w.draw !== "function") return;
-    if (!isOurWrap(w.draw) || !rafPatched) applyCap(w);
+    if (!isOurWrap2(w.draw) || !rafPatched) applyCap(w);
     ensureCoverObserver();
   }
   function installGameFpsCap() {
-    if (installed12) return;
-    installed12 = true;
-    const w = host2();
+    if (installed13) return;
+    installed13 = true;
+    const w = host3();
     w.__ecuGameFpsCapInstalled = true;
     w.__ecuSetGameFpsCap = (cap) => setGameFpsCap(cap);
     w.__ecuSetGameFpsCapOptions = (partial) => setGameFpsCapOptions(partial);
@@ -104578,17 +105095,17 @@ ${ESTIMATE_HINT}`,
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", onVisibility);
     }
-    reassertId = window.setInterval(reassertWrap, 2e3);
+    reassertId2 = window.setInterval(reassertWrap2, 2e3);
     if (tryBindDraw()) {
       scanForeignRaf();
       return;
     }
     const started2 = Date.now();
-    pollId = window.setInterval(() => {
+    pollId2 = window.setInterval(() => {
       if (tryBindDraw() || Date.now() - started2 > 6e4) {
-        if (pollId != null) {
-          window.clearInterval(pollId);
-          pollId = null;
+        if (pollId2 != null) {
+          window.clearInterval(pollId2);
+          pollId2 = null;
         }
         scanForeignRaf();
       }
@@ -104596,15 +105113,15 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/host/gameRenderScale.ts
-  var installed13 = false;
+  var installed14 = false;
   var currentScale = 1;
   var savedResolution = null;
-  var pollId2 = null;
-  function host3() {
+  var pollId3 = null;
+  function host4() {
     return window;
   }
   function applyToRenderer(scale) {
-    const w = host3();
+    const w = host4();
     const renderer = w.renderer;
     if (!renderer || typeof renderer.resolution !== "number") return false;
     if (savedResolution == null) savedResolution = renderer.resolution || 1;
@@ -104648,9 +105165,9 @@ ${ESTIMATE_HINT}`,
     });
   }
   function installGameRenderScale() {
-    if (installed13) return;
-    installed13 = true;
-    const w = host3();
+    if (installed14) return;
+    installed14 = true;
+    const w = host4();
     w.__ecuSetGameRenderScale = (s) => setGameRenderScale(s);
     w.__ecuGetGameRenderScale = getGameRenderScale;
     currentScale = normalizeGameRenderScale(getSettings().gameRenderScale);
@@ -104659,11 +105176,11 @@ ${ESTIMATE_HINT}`,
     }
     if (applyToRenderer(currentScale)) return;
     const started2 = Date.now();
-    pollId2 = window.setInterval(() => {
+    pollId3 = window.setInterval(() => {
       if (applyToRenderer(currentScale) || Date.now() - started2 > 6e4) {
-        if (pollId2 != null) {
-          window.clearInterval(pollId2);
-          pollId2 = null;
+        if (pollId3 != null) {
+          window.clearInterval(pollId3);
+          pollId3 = null;
         }
       }
     }, 500);
@@ -105215,6 +105732,7 @@ progress.comm-ui-mp-bar::-webkit-progress-value {
     installCameraPan();
     installGameFpsCap();
     installGameRenderScale();
+    installEmoteFxMute();
     seedPhoneOverlayFixtures();
     installFarmPreviewSeedHook();
     let domContainer = document.querySelector("#comm-ui");

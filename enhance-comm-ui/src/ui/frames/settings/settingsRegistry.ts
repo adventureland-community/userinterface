@@ -100,7 +100,7 @@ export const SETTINGS_PANES: readonly SettingsPaneDef[] = [
     id: "drawings",
     label: "Drawings",
     description:
-      "Map drawings master switch, rings, labels, debug lines, and per-ability appearance overrides.",
+      "Map drawings master switch, rings, labels, debug lines, per-ability appearance, and cosmetic emote mute.",
     countMatches: countInGameSettingsMatches,
     subsections: DRAWINGS_SUBSECTIONS,
     render: (props) => e(InGameSettingsPane, { query: props.query }),

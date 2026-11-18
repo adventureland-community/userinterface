@@ -49,6 +49,10 @@ import {
   normalizeBagSortPrefs,
   type BagSortPrefs,
 } from "./bagSortPrefs";
+import {
+  normalizeEmoteFxPrefs,
+  type EmoteFxPrefs,
+} from "./emoteFxPrefs";
 import { applyAbilityTimelineOrientFrame } from "./abilityTimelineFrame";
 import { LAYOUT_FRAME_REV } from "./layoutFrameMigrations";
 import {
@@ -265,6 +269,11 @@ export type CommUiSettings = {
   abilityTimeline?: Partial<AbilityTimelinePrefs>;
   /** Bag sort button rules (Settings → Bag). */
   bagSort?: Partial<BagSortPrefs>;
+  /**
+   * Viewer-side cosmetic emote mute (Settings → Drawings → Emotes).
+   * Does not stop casting — only local FX/sound.
+   */
+  emoteFx?: EmoteFxPrefs;
   /** Market item group keys (name\\0level\\0title) marked favorite. */
   marketFavoriteKeys: string[];
   /** One-shot frame migrations; bump LAYOUT_FRAME_REV when adding migrators. */
@@ -402,6 +411,10 @@ const DEFAULTS: CommUiSettings = {
   minimapBg: MINIMAP_BG_DEFAULT,
   layoutRev: LAYOUT_FRAME_REV,
   marketFavoriteKeys: [],
+  emoteFx: {
+    mode: "on",
+    byId: {},
+  },
 };
 
 export function resolveLayoutProfile(
@@ -773,6 +786,7 @@ function migrate(parsed: any): CommUiSettings {
         : undefined,
     minimapBg: normalizeMinimapBgMode(parsed.minimapBg),
     bagSort: normalizeBagSortPrefs(parsed.bagSort),
+    emoteFx: normalizeEmoteFxPrefs(parsed.emoteFx),
   };
 
   // Legacy: finished/skipped intro before changelog tracking — treat current
@@ -1138,6 +1152,19 @@ export function patchSettings(partial: SettingsPatch): CommUiSettings {
   }
   if (partial.toursCompleted) {
     next.toursCompleted = { ...partial.toursCompleted };
+  }
+  if (partial.emoteFx != null) {
+    // byId is replace-on-write when provided (callers pass the full map).
+    next.emoteFx = normalizeEmoteFxPrefs({
+      ...current.emoteFx,
+      ...partial.emoteFx,
+      byId:
+        partial.emoteFx.byId != null
+          ? partial.emoteFx.byId
+          : current.emoteFx && current.emoteFx.byId
+            ? current.emoteFx.byId
+            : {},
+    });
   }
   delete next.combatVisible;
   settingsCache = next;

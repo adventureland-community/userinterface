@@ -527,6 +527,44 @@ export const SETTINGS_PANEL_CSS = `
   border-color: #544;
   color: #c88;
 }
+.ecu-settings-tag[data-tag="default"] {
+  border-color: #455;
+  color: #8a9;
+}
+.ecu-settings-emote-row {
+  align-items: flex-start;
+}
+.ecu-settings-emote-id {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ecu-settings-emote-icon {
+  flex: 0 0 auto;
+}
+.ecu-settings-emote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.ecu-settings-emote-preview {
+  cursor: pointer;
+  background: #1a1a1a;
+  border: 1px solid #555;
+  color: #eee;
+  font: inherit;
+  font-size: 16px;
+  padding: 5px 10px;
+}
+.ecu-settings-emote-preview:hover {
+  border-color: #886;
+  color: #ffe08a;
+}
 .ecu-settings-reset {
   cursor: pointer;
   background: #1a1a1a;

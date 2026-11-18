@@ -359,6 +359,13 @@ declare global {
     no_graphics?: boolean;
     /** Stock emotion / ability FX attached to an entity sprite. */
     start_animation?: (sprite: unknown, name: string, mode?: string) => void;
+    /** Stock cosmetic emote FX + sound (socket `emote`). ECU may wrap. */
+    play_cosmetic_emote?: (
+      player: unknown,
+      name: string,
+      target?: unknown,
+      data?: unknown,
+    ) => void;
     xtarget?: EntityLike | null;
     sprite?: (skin: string, opts?: any) => string;
     item_container?: (item: any, actual?: any) => string;

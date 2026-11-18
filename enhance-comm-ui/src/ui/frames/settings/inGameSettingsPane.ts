@@ -32,6 +32,12 @@ import {
   countInGameAbilityRuleMatches,
 } from "./inGameAbilityRulesSection";
 import { resetVizAbilityRules } from "../../../viz/vizAbilityRules";
+import { resetEmoteFxPrefs } from "../../../lib/emoteFxSettings";
+import {
+  countEmoteFxSettingsMatches,
+  emoteFxSubsection,
+  renderEmoteFxSettingsSection,
+} from "./emoteFxSettingsSection";
 
 function buildDrawingsSubsections(): readonly SettingsSubsection[] {
   const out: SettingsSubsection[] = [
@@ -48,6 +54,7 @@ function buildDrawingsSubsections(): readonly SettingsSubsection[] {
       });
     }
   }
+  out.push(emoteFxSubsection());
   return out;
 }
 
@@ -206,7 +213,7 @@ function InGameSettingsPaneView(props: InGameSettingsPaneProps): any {
       e(
         "p",
         { key: "lead", className: "ecu-settings-lead" },
-        "Rings, labels, entity lines, and debug overlays for the /comm world map.",
+        "Rings, labels, entity lines, cosmetic emotes, and debug overlays for the /comm world map.",
       ),
     ];
     if (worldOverlayMatches(query)) {
@@ -239,6 +246,13 @@ function InGameSettingsPaneView(props: InGameSettingsPaneProps): any {
       });
       for (let j = 0; j < rows.length; j++) nextKids.push(rows[j]);
     }
+    {
+      const emoteRows = renderEmoteFxSettingsSection({
+        query,
+        bump: forceBump,
+      });
+      for (let j = 0; j < emoteRows.length; j++) nextKids.push(emoteRows[j]);
+    }
     nextKids.push(
       e(
         "div",
@@ -252,6 +266,7 @@ function InGameSettingsPaneView(props: InGameSettingsPaneProps): any {
             onClick: () => {
               resetVizSettings();
               resetVizAbilityRules();
+              resetEmoteFxPrefs();
               forceBump();
             },
           },
@@ -284,6 +299,7 @@ export function countInGameSettingsMatches(query: string): number {
   for (let i = 0; i < IN_GAME_SECTIONS.length; i++) {
     total += IN_GAME_SECTIONS[i].matchesQuery(q);
   }
+  total += countEmoteFxSettingsMatches(q);
   return total;
 }
 

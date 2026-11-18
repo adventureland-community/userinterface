@@ -35,6 +35,7 @@ import { installNameplateSharpness } from "./host/nameplateSharpness";
 import { installWorldZoom } from "./host/worldZoom";
 import { installGameFpsCap } from "./host/gameFpsCap";
 import { installGameRenderScale } from "./host/gameRenderScale";
+import { installEmoteFxMute } from "./host/emoteFxMute";
 import { seedPhoneOverlayFixtures } from "./debug/phoneOverlayFixtures";
 
 publishEcuBuildInfo();
@@ -220,6 +221,7 @@ function onLoad(): void {
   installCameraPan();
   installGameFpsCap();
   installGameRenderScale();
+  installEmoteFxMute();
   seedPhoneOverlayFixtures();
   installFarmPreviewSeedHook();
 
