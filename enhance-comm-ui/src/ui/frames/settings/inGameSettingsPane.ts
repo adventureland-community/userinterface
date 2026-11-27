@@ -69,6 +69,12 @@ function worldOverlayMatches(query: string): boolean {
   );
 }
 
+function combatTextMatches(query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return "combat text damage floater floating sct hit numbers".includes(q);
+}
+
 export type InGameSettingsPaneProps = {
   query?: string;
 };
@@ -213,27 +219,45 @@ function InGameSettingsPaneView(props: InGameSettingsPaneProps): any {
       e(
         "p",
         { key: "lead", className: "ecu-settings-lead" },
-        "Rings, labels, entity lines, cosmetic emotes, and debug overlays for the /comm world map.",
+        "Rings, labels, entity lines, combat text, cosmetic emotes, and debug overlays for the /comm world map.",
       ),
     ];
-    if (worldOverlayMatches(query)) {
+    if (worldOverlayMatches(query) || combatTextMatches(query)) {
       nextKids.push(settingsSection("Master"));
-      nextKids.push(
-        settingsCheckboxRow(
-          "overlay",
-          "World overlay loop",
-          ecuSettings.worldOverlayEnabled !== false,
-          (next) => {
-            patchSettings({ worldOverlayEnabled: next });
-            if (next) startWorldOverlay();
-            else stopWorldOverlay();
-            forceBump();
-          },
-          {
-            help: "Master switch for rings, vision fog, and other PIXI drawings. Off saves GPU; socket combat tracking is unchanged.",
-          },
-        ),
-      );
+      if (worldOverlayMatches(query)) {
+        nextKids.push(
+          settingsCheckboxRow(
+            "overlay",
+            "World overlay loop",
+            ecuSettings.worldOverlayEnabled !== false,
+            (next) => {
+              patchSettings({ worldOverlayEnabled: next });
+              if (next) startWorldOverlay();
+              else stopWorldOverlay();
+              forceBump();
+            },
+            {
+              help: "Master switch for rings, vision fog, and other PIXI drawings. Off saves GPU; socket combat tracking is unchanged.",
+            },
+          ),
+        );
+      }
+      if (combatTextMatches(query)) {
+        nextKids.push(
+          settingsCheckboxRow(
+            "combat-text",
+            "Combat text",
+            ecuSettings.combatTextEnabled !== false,
+            (next) => {
+              patchSettings({ combatTextEnabled: next });
+              forceBump();
+            },
+            {
+              help: "Modern damage numbers — rise, pop, and scale with hit size. Off restores Adventure Land's stock floaters.",
+            },
+          ),
+        );
+      }
     }
     for (let i = 0; i < IN_GAME_SECTIONS.length; i++) {
       const section = IN_GAME_SECTIONS[i];
@@ -296,6 +320,7 @@ export function countInGameSettingsMatches(query: string): number {
   const q = query.trim().toLowerCase();
   let total = 0;
   if (worldOverlayMatches(q)) total += 1;
+  if (combatTextMatches(q)) total += 1;
   for (let i = 0; i < IN_GAME_SECTIONS.length; i++) {
     total += IN_GAME_SECTIONS[i].matchesQuery(q);
   }

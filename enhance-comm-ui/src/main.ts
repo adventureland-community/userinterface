@@ -36,6 +36,7 @@ import { installWorldZoom } from "./host/worldZoom";
 import { installGameFpsCap } from "./host/gameFpsCap";
 import { installGameRenderScale } from "./host/gameRenderScale";
 import { installEmoteFxMute } from "./host/emoteFxMute";
+import { installCombatText } from "./host/combatText";
 import { seedPhoneOverlayFixtures } from "./debug/phoneOverlayFixtures";
 
 publishEcuBuildInfo();
@@ -222,6 +223,7 @@ function onLoad(): void {
   installGameFpsCap();
   installGameRenderScale();
   installEmoteFxMute();
+  installCombatText();
   seedPhoneOverlayFixtures();
   installFarmPreviewSeedHook();
 

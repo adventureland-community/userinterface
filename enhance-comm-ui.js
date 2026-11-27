@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.19.5
+// @version      0.20.0
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -5357,8 +5357,8 @@ var EnhanceCommUI = (() => {
   var WORLD_FOV_DEFAULT_MAX_TEXTURE = 4096;
   function readMaxTextureSize() {
     try {
-      const host5 = window;
-      const gl = host5.renderer && host5.renderer.gl || host5.renderer && host5.renderer.context && host5.renderer.context.gl || null;
+      const host6 = window;
+      const gl = host6.renderer && host6.renderer.gl || host6.renderer && host6.renderer.context && host6.renderer.context.gl || null;
       if (gl && typeof gl.getParameter === "function") {
         const n = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         if (typeof n === "number" && Number.isFinite(n) && n >= 256) {
@@ -5582,33 +5582,33 @@ var EnhanceCommUI = (() => {
     const maxTex = readMaxTextureSize();
     const fov = clampWorldFovForDisplay(next, cssW, cssH, maxTex);
     const logical = logicalSizeForFov(cssW, cssH, fov, maxTex);
-    const host5 = window;
-    const prevW = typeof host5.width === "number" ? host5.width : 0;
-    const prevH = typeof host5.height === "number" ? host5.height : 0;
+    const host6 = window;
+    const prevW = typeof host6.width === "number" ? host6.width : 0;
+    const prevH = typeof host6.height === "number" ? host6.height : 0;
     const fovChanged = appliedFov !== fov;
-    const changed = fovChanged || host5.width !== logical.w || host5.height !== logical.h;
+    const changed = fovChanged || host6.width !== logical.w || host6.height !== logical.h;
     appliedFov = fov;
-    host5.width = logical.w;
-    host5.height = logical.h;
+    host6.width = logical.w;
+    host6.height = logical.h;
     let scrubbedTiling = false;
-    if (host5.mdraw_tiling_sprites) {
-      host5.mdraw_tiling_sprites = false;
+    if (host6.mdraw_tiling_sprites) {
+      host6.mdraw_tiling_sprites = false;
       scrubbedTiling = true;
     }
-    if (host5.renderer && typeof host5.renderer.resize === "function") {
-      host5.renderer.resize(logical.w, logical.h);
+    if (host6.renderer && typeof host6.renderer.resize === "function") {
+      host6.renderer.resize(logical.w, logical.h);
     }
-    if (host5.renderer) {
-      const aw = typeof host5.renderer.width === "number" && host5.renderer.width > 0 ? Math.round(host5.renderer.width) : 0;
-      const ah = typeof host5.renderer.height === "number" && host5.renderer.height > 0 ? Math.round(host5.renderer.height) : 0;
+    if (host6.renderer) {
+      const aw = typeof host6.renderer.width === "number" && host6.renderer.width > 0 ? Math.round(host6.renderer.width) : 0;
+      const ah = typeof host6.renderer.height === "number" && host6.renderer.height > 0 ? Math.round(host6.renderer.height) : 0;
       if (aw > 0 && ah > 0) {
-        host5.width = aw;
-        host5.height = ah;
+        host6.width = aw;
+        host6.height = ah;
       }
     }
-    const sizeDelta = Math.abs((host5.width || 0) - prevW) + Math.abs((host5.height || 0) - prevH);
-    if (host5.map && (scrubbedTiling || changed && (fovChanged || sizeDelta >= 8))) {
-      host5.map.last_max_y = void 0;
+    const sizeDelta = Math.abs((host6.width || 0) - prevW) + Math.abs((host6.height || 0) - prevH);
+    if (host6.map && (scrubbedTiling || changed && (fovChanged || sizeDelta >= 8))) {
+      host6.map.last_max_y = void 0;
     }
     if (fov === WORLD_FOV_DEFAULT) {
       clearRendererViewFit();
@@ -5618,9 +5618,9 @@ var EnhanceCommUI = (() => {
       fitRendererView(cssW, cssH, fov);
       if (!(fov < 1)) applyRendererPixelSnap();
     }
-    if (typeof host5.position_map === "function") {
+    if (typeof host6.position_map === "function") {
       try {
-        host5.position_map();
+        host6.position_map();
       } catch (e2) {
       }
     }
@@ -9660,6 +9660,25 @@ ${fightHoverTip(src)}`
   ];
   var CHANGELOG = [
     {
+      id: "0.20.0",
+      title: "0.20.0",
+      date: "2026-11-27",
+      summary: "Modern combat text with arcs, merged hits, and shield MP feedback \u2014 toggle under Settings \u2192 Drawings.",
+      highlights: [
+        {
+          label: "Combat text",
+          detail: "Hits and heals float with a clean rise, side arc, and spawn punch. Bigger hits read bigger, rapid hits on the same target merge, and crits show as one crumb (like \u2212288 2X). Settings \u2192 Drawings \u2192 Combat text turns it off for stock Adventure Land floaters.",
+          kind: "feature"
+        },
+        {
+          label: "Shield & steal feedback",
+          detail: "Mana Shield shows a blue \u2212MP when it absorbs a hit. Aether Shield and Guardian's Oath restore float as +MP. Lifesteal and manasteal float on the attacker.",
+          kind: "feature"
+        }
+      ],
+      items: []
+    },
+    {
       id: "0.19.5",
       title: "0.19.5",
       date: "2026-11-18",
@@ -13133,6 +13152,7 @@ ${fightHoverTip(src)}`
     setupWizardDone: false,
     hudDensity: "auto",
     worldOverlayEnabled: true,
+    combatTextEnabled: true,
     gameFpsCap: GAME_FPS_CAP_OFF,
     gameFpsCapWhenHidden: false,
     gameFpsCapWhenBlurred: false,
@@ -13398,6 +13418,7 @@ ${fightHoverTip(src)}`
       metersHidden: !!parsed.metersHidden,
       hudDensity: normalizeHudDensity(parsed.hudDensity),
       worldOverlayEnabled: parsed.worldOverlayEnabled !== false,
+      combatTextEnabled: parsed.combatTextEnabled !== false,
       gameFpsCap: normalizeGameFpsCap(parsed.gameFpsCap),
       gameFpsCapWhenHidden: !!parsed.gameFpsCapWhenHidden,
       gameFpsCapWhenBlurred: !!parsed.gameFpsCapWhenBlurred,
@@ -13488,6 +13509,7 @@ ${fightHoverTip(src)}`
       metersHidden: false,
       hudDensity: "auto",
       worldOverlayEnabled: true,
+      combatTextEnabled: true,
       worldWheelZoomEnabled: true,
       cameraJoystickSide: "left",
       phoneHudVisible: {},
@@ -13580,6 +13602,9 @@ ${fightHoverTip(src)}`
     }
     if (typeof partial.worldOverlayEnabled === "boolean") {
       next.worldOverlayEnabled = partial.worldOverlayEnabled;
+    }
+    if (typeof partial.combatTextEnabled === "boolean") {
+      next.combatTextEnabled = partial.combatTextEnabled;
     }
     if (partial.gameFpsCap != null) {
       next.gameFpsCap = normalizeGameFpsCap(partial.gameFpsCap);
@@ -18807,14 +18832,14 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
   }
   function refreshBagBuyOrderIndicators() {
     if (!window.inventory) return;
-    const host5 = document.getElementById(HOST_ID);
-    if (!host5) return;
+    const host6 = document.getElementById(HOST_ID);
+    if (!host6) return;
     const obs = window.observing;
     const items = obs && Array.isArray(obs.items) ? obs.items : null;
     if (!obs || !items) return;
     ensureCss();
     const index = indexNearbyBuyOrders(getEntitiesList(), obs);
-    const nodes = host5.querySelectorAll("[data-cnum]");
+    const nodes = host6.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       clearBuyOrderChrome(node);
@@ -20076,10 +20101,10 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     return uniqueSlots(slots);
   }
   function applyComposeBagHighlights() {
-    const host5 = document.getElementById(HOST_ID2);
-    if (!host5) return;
+    const host6 = document.getElementById(HOST_ID2);
+    if (!host6) return;
     const want = new Set(activeSlots);
-    const nodes = host5.querySelectorAll("[data-cnum]");
+    const nodes = host6.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       const raw = node.getAttribute("data-cnum");
@@ -20249,11 +20274,11 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     return resolveLuckySlotForShrine();
   }
   function applyShrineBagHighlights() {
-    const host5 = document.getElementById(HOST_ID3);
-    if (!host5) return;
+    const host6 = document.getElementById(HOST_ID3);
+    if (!host6) return;
     const want = new Set(activeSlots2);
     const luckySlot = resolvedLuckySlot();
-    const nodes = host5.querySelectorAll("[data-cnum]");
+    const nodes = host6.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       const raw = node.getAttribute("data-cnum");
@@ -20585,16 +20610,16 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     closeKindImpl = fn;
   }
   function writeInfoHtml(kind, html) {
-    const host5 = ensureAdoptedHost(kind);
-    host5.innerHTML = html || "";
-    if (hasContent(host5)) {
-      ensureCloseButton(host5, kind, (k) => {
+    const host6 = ensureAdoptedHost(kind);
+    host6.innerHTML = html || "";
+    if (hasContent(host6)) {
+      ensureCloseButton(host6, kind, (k) => {
         closeKindImpl(k);
       });
       emitInfoDialogChange(kind, true);
       return;
     }
-    if (host5.innerHTML) host5.innerHTML = "";
+    if (host6.innerHTML) host6.innerHTML = "";
     emitInfoDialogChange(kind, false);
   }
   function clearInfoHost(kind) {
@@ -20843,8 +20868,8 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
   function openCondition(entity, conditionName) {
     if (!entity || !conditionName) return;
     installInfoDialogLifecycle();
-    const host5 = ensureAdoptedHost("buff");
-    if (lastConditionId === conditionName && hasContent(host5)) {
+    const host6 = ensureAdoptedHost("buff");
+    if (lastConditionId === conditionName && hasContent(host6)) {
       closeBuffDialog();
       return;
     }
@@ -21144,8 +21169,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   function closeInventoryHost() {
     if (typeof document !== "undefined") {
-      const host5 = document.getElementById(HOST_ID4);
-      if (host5) host5.innerHTML = "";
+      const host6 = document.getElementById(HOST_ID4);
+      if (host6) host6.innerHTML = "";
     }
     window.inventory = false;
     bagRenderedForName = null;
@@ -21242,30 +21267,30 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   var BAG_HOST_FLOAT_Z_INDEX = 210;
   function applyBagLayoutPos(pos) {
-    const host5 = document.getElementById(HOST_ID4);
-    if (!host5) return;
-    if (host5.parentElement && host5.parentElement.id === MOUNT_ID) {
-      host5.style.position = "relative";
-      host5.style.left = "";
-      host5.style.top = "";
-      host5.style.transform = "";
-      host5.style.zIndex = "";
-      host5.style.pointerEvents = "auto";
+    const host6 = document.getElementById(HOST_ID4);
+    if (!host6) return;
+    if (host6.parentElement && host6.parentElement.id === MOUNT_ID) {
+      host6.style.position = "relative";
+      host6.style.left = "";
+      host6.style.top = "";
+      host6.style.transform = "";
+      host6.style.zIndex = "";
+      host6.style.pointerEvents = "auto";
       return;
     }
     const layout = mergeLayout(getSettings().panelLayout);
     const p = pos || layout.bag;
     const style = panelStyle(p, false);
-    const hasGrid = !!host5.querySelector(".theinventory");
-    host5.style.position = "fixed";
-    host5.style.left = String(style.left);
-    host5.style.top = String(style.top);
-    host5.style.transform = String(style.transform);
-    host5.style.zIndex = String(BAG_HOST_FLOAT_Z_INDEX);
-    host5.style.pointerEvents = hasGrid ? "auto" : "none";
-    host5.style.maxWidth = "min(96vw, 420px)";
-    host5.style.maxHeight = "min(70vh, calc(100vh - 72px))";
-    host5.style.overflow = "auto";
+    const hasGrid = !!host6.querySelector(".theinventory");
+    host6.style.position = "fixed";
+    host6.style.left = String(style.left);
+    host6.style.top = String(style.top);
+    host6.style.transform = String(style.transform);
+    host6.style.zIndex = String(BAG_HOST_FLOAT_Z_INDEX);
+    host6.style.pointerEvents = hasGrid ? "auto" : "none";
+    host6.style.maxWidth = "min(96vw, 420px)";
+    host6.style.maxHeight = "min(70vh, calc(100vh - 72px))";
+    host6.style.overflow = "auto";
   }
   function ensureInventoryHost() {
     injectHostCss();
@@ -21282,9 +21307,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   function attachInventoryToMount(mount) {
     if (!mount) return;
     mount.id = MOUNT_ID;
-    const host5 = ensureInventoryHost();
-    if (host5.parentElement !== mount) {
-      mount.append(host5);
+    const host6 = ensureInventoryHost();
+    if (host6.parentElement !== mount) {
+      mount.append(host6);
     }
     applyBagLayoutPos();
   }
@@ -21303,9 +21328,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   function stripObservedBagNativeDropHandlers() {
     if (!window.is_comm || !window.observing) return;
-    const host5 = document.getElementById(HOST_ID4);
-    if (!host5) return;
-    const nodes = host5.querySelectorAll("[data-cnum]");
+    const host6 = document.getElementById(HOST_ID4);
+    if (!host6) return;
+    const nodes = host6.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       node.removeAttribute("ondrop");
@@ -21314,12 +21339,12 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   function refreshInventoryItemTitles() {
     if (!window.inventory) return;
-    const host5 = document.getElementById(HOST_ID4);
-    if (!host5) return;
+    const host6 = document.getElementById(HOST_ID4);
+    if (!host6) return;
     const obs = window.observing;
     const items = obs && Array.isArray(obs.items) ? obs.items : null;
     if (!items) return;
-    const nodes = host5.querySelectorAll("[data-cnum]");
+    const nodes = host6.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       const raw = node.getAttribute("data-cnum");
@@ -21427,8 +21452,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       window.render_inventory = function patchedRenderInventory(reset) {
         ensureInventoryHost();
         if (window.inventory && !reset) {
-          const host5 = document.getElementById(HOST_ID4);
-          if (host5) host5.innerHTML = "";
+          const host6 = document.getElementById(HOST_ID4);
+          if (host6) host6.innerHTML = "";
           window.inventory = false;
           bagRenderedForName = null;
           restoreCharacter();
@@ -22960,8 +22985,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       }
       if (cooltip) {
         stripNativeTitles(el);
-        const host5 = el.parentElement;
-        if (host5) host5.removeAttribute("title");
+        const host6 = el.parentElement;
+        if (host6) host6.removeAttribute("title");
       }
       return () => {
         if (el) el.innerHTML = "";
@@ -33875,8 +33900,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.19.5" : "unknown";
-    const builtAt = true ? "2026-11-18T14:28:07.004Z" : "unknown";
+    const version = true ? "0.20.0" : "unknown";
+    const builtAt = true ? "2026-11-27T15:36:18.174Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -36081,7 +36106,7 @@ button.comm-mail__stack-u {
   function CommModalPortal(props) {
     const React = getReact();
     const ReactDOM = getReactDOM();
-    const [host5, setHost] = React.useState(null);
+    const [host6, setHost] = React.useState(null);
     React.useEffect(() => {
       const orphans = document.querySelectorAll("[data-ecu-comm-modal-portal]");
       for (let i = 0; i < orphans.length; i++) {
@@ -36097,8 +36122,8 @@ button.comm-mail__stack-u {
         setHost(null);
       };
     }, []);
-    if (!host5) return null;
-    return ReactDOM.createPortal(props.children, host5);
+    if (!host6) return null;
+    return ReactDOM.createPortal(props.children, host6);
   }
 
   // src/ui/frames/comm/guidedTour/guidedTourCss.ts
@@ -37379,7 +37404,7 @@ button.comm-mail__stack-u {
   function TourPortal(props) {
     const React = getReact();
     const ReactDOM = getReactDOM();
-    const [host5, setHost] = React.useState(null);
+    const [host6, setHost] = React.useState(null);
     React.useEffect(() => {
       const orphans = document.querySelectorAll("[data-ecu-tour-portal]");
       for (let i = 0; i < orphans.length; i++) {
@@ -37395,8 +37420,8 @@ button.comm-mail__stack-u {
         setHost(null);
       };
     }, []);
-    if (!host5) return null;
-    return ReactDOM.createPortal(props.children, host5);
+    if (!host6) return null;
+    return ReactDOM.createPortal(props.children, host6);
   }
 
   // src/ui/frames/comm/guidedTour/GuidedTourOverlay.ts
@@ -37741,15 +37766,15 @@ button.comm-mail__stack-u {
     }
     return out;
   }
-  function applyTourStepEffects(host5, effects, snap) {
+  function applyTourStepEffects(host6, effects, snap) {
     if (!effects) return;
-    if (effects.layoutEdit != null) host5.setLayoutEdit(effects.layoutEdit);
-    if (effects.showMeters && snap.metersHidden) host5.setMetersHidden(false);
-    if (effects.testBars != null) host5.setTestBars(effects.testBars);
-    if (effects.meterAddOpen != null) host5.setMeterAddOpen(effects.meterAddOpen);
-    if (effects.closeCommand) host5.closeCommandPanel();
-    if (effects.closeBag) host5.closeBagPanel();
-    if (effects.refreshHud) host5.refreshCommHud();
+    if (effects.layoutEdit != null) host6.setLayoutEdit(effects.layoutEdit);
+    if (effects.showMeters && snap.metersHidden) host6.setMetersHidden(false);
+    if (effects.testBars != null) host6.setTestBars(effects.testBars);
+    if (effects.meterAddOpen != null) host6.setMeterAddOpen(effects.meterAddOpen);
+    if (effects.closeCommand) host6.closeCommandPanel();
+    if (effects.closeBag) host6.closeBagPanel();
+    if (effects.refreshHud) host6.refreshCommHud();
     if (effects.openMarket) openMarket({});
     if (effects.openBank) openBank({});
     if (effects.bankView) cueBankView(effects.bankView);
@@ -37759,16 +37784,16 @@ button.comm-mail__stack-u {
     if (effects.openPhoneApps) openPhoneApps();
     if (effects.openPhoneShade) openPhoneShade();
   }
-  function restoreTourUi(host5, snap, opts) {
-    host5.setLayoutEdit(snap.layoutEdit);
-    host5.setMetersHidden((opts == null ? void 0 : opts.keepMetersShown) ? false : snap.metersHidden);
-    host5.setMeterAddOpen(snap.meterAddOpen);
-    host5.setTestBars(snap.testBars);
+  function restoreTourUi(host6, snap, opts) {
+    host6.setLayoutEdit(snap.layoutEdit);
+    host6.setMetersHidden((opts == null ? void 0 : opts.keepMetersShown) ? false : snap.metersHidden);
+    host6.setMeterAddOpen(snap.meterAddOpen);
+    host6.setTestBars(snap.testBars);
     const ids = CLOSABLE_PANEL_IDS;
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       const was = snap.panelVisible[id];
-      if (typeof was === "boolean") host5.setPanelVisible(id, was);
+      if (typeof was === "boolean") host6.setPanelVisible(id, was);
     }
   }
   function refreshCommChromeHud() {
@@ -37812,29 +37837,29 @@ button.comm-mail__stack-u {
     if (prep.openBank) out.openBank = true;
     return out;
   }
-  function beginTourSession(host5, tour) {
-    const snap = host5.snapshot();
+  function beginTourSession(host6, tour) {
+    const snap = host6.snapshot();
     const prep = tour.prepare || {};
     const keepMetersShown = !!prep.showMeters;
-    applyTourStepEffects(host5, prepareEffects(prep), snap);
+    applyTourStepEffects(host6, prepareEffects(prep), snap);
     return {
       snap,
-      restore: () => restoreTourUi(host5, snap, { keepMetersShown }),
+      restore: () => restoreTourUi(host6, snap, { keepMetersShown }),
       applyStep: (stepIndex, prevIndex) => {
         if (prevIndex != null && prevIndex !== stepIndex) {
           const prev = tour.steps[prevIndex];
-          if (prev == null ? void 0 : prev.exit) applyTourStepEffects(host5, prev.exit, snap);
+          if (prev == null ? void 0 : prev.exit) applyTourStepEffects(host6, prev.exit, snap);
         }
         const step = tour.steps[stepIndex];
-        if (step == null ? void 0 : step.enter) applyTourStepEffects(host5, step.enter, snap);
+        if (step == null ? void 0 : step.enter) applyTourStepEffects(host6, step.enter, snap);
       }
     };
   }
-  function endTourSession(session, tour, stepIndex, host5) {
+  function endTourSession(session, tour, stepIndex, host6) {
     if (!session) return;
-    if (tour && host5 != null && stepIndex != null && stepIndex >= 0) {
+    if (tour && host6 != null && stepIndex != null && stepIndex >= 0) {
       const step = tour.steps[stepIndex];
-      if (step == null ? void 0 : step.exit) applyTourStepEffects(host5, step.exit, session.snap);
+      if (step == null ? void 0 : step.exit) applyTourStepEffects(host6, step.exit, session.snap);
     }
     session.restore();
   }
@@ -39453,13 +39478,13 @@ button.comm-mail__stack-u {
     if (after === before) {
       return setWorldFov(after);
     }
-    const host5 = window;
-    const map = host5.map;
-    const view = host5.renderer && host5.renderer.view;
+    const host6 = window;
+    const map = host6.map;
+    const view = host6.renderer && host6.renderer.view;
     const realX = map && typeof map.real_x === "number" && Number.isFinite(map.real_x) ? map.real_x : 0;
     const realY = map && typeof map.real_y === "number" && Number.isFinite(map.real_y) ? map.real_y : 0;
-    const w0 = typeof host5.width === "number" && host5.width > 0 ? host5.width : css.w;
-    const h0 = typeof host5.height === "number" && host5.height > 0 ? host5.height : css.h;
+    const w0 = typeof host6.width === "number" && host6.width > 0 ? host6.width : css.w;
+    const h0 = typeof host6.height === "number" && host6.height > 0 ? host6.height : css.h;
     let fracX = 0.5;
     let fracY = 0.5;
     if (view && typeof view.getBoundingClientRect === "function") {
@@ -39471,8 +39496,8 @@ button.comm-mail__stack-u {
     }
     unlockCamera();
     const fov = setWorldFov(after);
-    const w1 = typeof host5.width === "number" && host5.width > 0 ? host5.width : w0;
-    const h1 = typeof host5.height === "number" && host5.height > 0 ? host5.height : h0;
+    const w1 = typeof host6.width === "number" && host6.width > 0 ? host6.width : w0;
+    const h1 = typeof host6.height === "number" && host6.height > 0 ? host6.height : h0;
     if (w1 === w0 && h1 === h0) {
       return fov;
     }
@@ -40175,8 +40200,8 @@ button.comm-mail__stack-u {
     state3.lastHeartAt = now;
     callStartAnimation(sprite, "hearts_single");
   }
-  function tickEnterRangeCue(target, range, host5, state3) {
-    if (host5) {
+  function tickEnterRangeCue(target, range, host6, state3) {
+    if (host6) {
       state3.wasInRange = true;
       return;
     }
@@ -40208,16 +40233,16 @@ button.comm-mail__stack-u {
       return;
     }
     const target = findAnniversaryTarget(entities, status);
-    const host5 = isHostOf(status, target);
+    const host6 = isHostOf(status, target);
     const range = kissRangePx();
     const origin = target ? entityMapXY(target) : status.x != null && status.y != null ? { x: status.x, y: status.y } : null;
     if (!origin) {
       resetAnniversaryKissFx();
       return;
     }
-    const color = host5 ? COLOR_HOST : COLOR_VISITOR;
-    const alpha = host5 ? 0.42 : 0.78;
-    const width = host5 ? 1.5 : 2;
+    const color = host6 ? COLOR_HOST : COLOR_VISITOR;
+    const alpha = host6 ? 0.42 : 0.78;
+    const width = host6 ? 1.5 : 2;
     strokeDashedCircle(
       gfx,
       origin.x,
@@ -40235,10 +40260,10 @@ button.comm-mail__stack-u {
       pulseHearts(
         target,
         now,
-        host5 ? HEART_MS_HOST : HEART_MS_VISITOR,
+        host6 ? HEART_MS_HOST : HEART_MS_VISITOR,
         state3
       );
-      tickEnterRangeCue(target, range, host5, state3);
+      tickEnterRangeCue(target, range, host6, state3);
     }
   }
 
@@ -50073,14 +50098,14 @@ ${parts.map(cssSlice).join("\n")}
     const paint = React.useCallback(
       (full) => {
         var _a;
-        const host5 = hostRef.current;
+        const host6 = hostRef.current;
         const scrollEl = scrollRef.current;
-        const listHost = scrollEl || host5;
+        const listHost = scrollEl || host6;
         if (!listHost) return;
         const p = propsRef.current;
         const app = getMeterAppearance();
-        if (host5) {
-          host5.style.setProperty("--meter-bar-row-h", `${meterBarRowHeightPx()}px`);
+        if (host6) {
+          host6.style.setProperty("--meter-bar-row-h", `${meterBarRowHeightPx()}px`);
         }
         const useTestBars = app.testBars && (p.query.kind === "players" || p.query.kind === "channel" || p.query.kind === "avoidance");
         let result = runMeterQuery(p.query, {
@@ -56737,7 +56762,7 @@ ${parts.map(cssSlice).join("\n")}
   }
   function gridLine(axis, pct, tier, key) {
     const look = tierLook(tier);
-    const host5 = axis === "v" ? {
+    const host6 = axis === "v" ? {
       position: "absolute",
       left: `${pct}%`,
       top: 0,
@@ -56757,7 +56782,7 @@ ${parts.map(cssSlice).join("\n")}
       {
         key,
         className: `comm-layout-grid-line is-${tier}`,
-        style: host5
+        style: host6
       },
       e("div", {
         style: strokeStyle(axis, look.dark, look.dashed, 0)
@@ -61884,8 +61909,8 @@ html.ecu-phone-dock-on body {
   }
 
   // src/ui/frames/abilityTimelineMotion.ts
-  function tickAbilityMotion(host5, now = Date.now()) {
-    const nodes = host5.querySelectorAll("[data-abil-ends]");
+  function tickAbilityMotion(host6, now = Date.now()) {
+    const nodes = host6.querySelectorAll("[data-abil-ends]");
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
       const ends = Number(el.getAttribute("data-abil-ends"));
@@ -62026,15 +62051,15 @@ html.ecu-phone-dock-on body {
   function useAbilityTimelineMotion(hostRef, hasActive, tickKey) {
     const React = getReact();
     React.useLayoutEffect(() => {
-      const host5 = hostRef.current;
-      if (!host5) return;
-      tickAbilityMotion(host5);
+      const host6 = hostRef.current;
+      if (!host6) return;
+      tickAbilityMotion(host6);
       if (!hasActive) return;
       let raf2 = 0;
       let live2 = true;
       const loop = () => {
         if (!live2) return;
-        tickAbilityMotion(host5);
+        tickAbilityMotion(host6);
         raf2 = window.requestAnimationFrame(loop);
       };
       raf2 = window.requestAnimationFrame(loop);
@@ -64088,8 +64113,8 @@ html.ecu-phone-dock-on body {
     if (a === 172 && b >= 16 && b <= 31) return 60;
     return 80;
   }
-  function isInstallQrHost(host5) {
-    const h = String(host5 || "").trim().toLowerCase();
+  function isInstallQrHost(host6) {
+    const h = String(host6 || "").trim().toLowerCase();
     if (h === "127.0.0.1" || h === "localhost") return true;
     const parts = h.split(".").map((p) => Number(p));
     if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return false;
@@ -64120,12 +64145,12 @@ html.ecu-phone-dock-on body {
     for (let i = 0; i < bases.length; i++) {
       const raw = String(bases[i] || "").replace(/\/$/, "");
       if (!raw) continue;
-      const host5 = hostFromBase(raw);
-      if (!isInstallQrHost(host5)) continue;
+      const host6 = hostFromBase(raw);
+      if (!isInstallQrHost(host6)) continue;
       const url = `${raw}${ECU_LAN_INSTALL_PATH}`;
       if (seen.has(url)) continue;
       seen.add(url);
-      const rank = host5 === "127.0.0.1" || host5 === "localhost" ? 500 : lanIpv4Rank(host5);
+      const rank = host6 === "127.0.0.1" || host6 === "localhost" ? 500 : lanIpv4Rank(host6);
       if (rank >= 900) continue;
       cands.push({ url, rank });
     }
@@ -66582,6 +66607,11 @@ html.ecu-phone-dock-on body {
       q
     );
   }
+  function combatTextMatches(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return "combat text damage floater floating sct hit numbers".includes(q);
+  }
   function tagLabel2(tag) {
     if (!tag) return null;
     switch (tag) {
@@ -66681,27 +66711,45 @@ html.ecu-phone-dock-on body {
         e(
           "p",
           { key: "lead", className: "ecu-settings-lead" },
-          "Rings, labels, entity lines, cosmetic emotes, and debug overlays for the /comm world map."
+          "Rings, labels, entity lines, combat text, cosmetic emotes, and debug overlays for the /comm world map."
         )
       ];
-      if (worldOverlayMatches(query)) {
+      if (worldOverlayMatches(query) || combatTextMatches(query)) {
         nextKids.push(settingsSection("Master"));
-        nextKids.push(
-          settingsCheckboxRow(
-            "overlay",
-            "World overlay loop",
-            ecuSettings.worldOverlayEnabled !== false,
-            (next) => {
-              patchSettings({ worldOverlayEnabled: next });
-              if (next) startWorldOverlay();
-              else stopWorldOverlay();
-              forceBump();
-            },
-            {
-              help: "Master switch for rings, vision fog, and other PIXI drawings. Off saves GPU; socket combat tracking is unchanged."
-            }
-          )
-        );
+        if (worldOverlayMatches(query)) {
+          nextKids.push(
+            settingsCheckboxRow(
+              "overlay",
+              "World overlay loop",
+              ecuSettings.worldOverlayEnabled !== false,
+              (next) => {
+                patchSettings({ worldOverlayEnabled: next });
+                if (next) startWorldOverlay();
+                else stopWorldOverlay();
+                forceBump();
+              },
+              {
+                help: "Master switch for rings, vision fog, and other PIXI drawings. Off saves GPU; socket combat tracking is unchanged."
+              }
+            )
+          );
+        }
+        if (combatTextMatches(query)) {
+          nextKids.push(
+            settingsCheckboxRow(
+              "combat-text",
+              "Combat text",
+              ecuSettings.combatTextEnabled !== false,
+              (next) => {
+                patchSettings({ combatTextEnabled: next });
+                forceBump();
+              },
+              {
+                help: "Modern damage numbers \u2014 rise, pop, and scale with hit size. Off restores Adventure Land's stock floaters."
+              }
+            )
+          );
+        }
       }
       for (let i = 0; i < IN_GAME_SECTIONS.length; i++) {
         const section3 = IN_GAME_SECTIONS[i];
@@ -66762,6 +66810,7 @@ html.ecu-phone-dock-on body {
     const q = query.trim().toLowerCase();
     let total = 0;
     if (worldOverlayMatches(q)) total += 1;
+    if (combatTextMatches(q)) total += 1;
     for (let i = 0; i < IN_GAME_SECTIONS.length; i++) {
       total += IN_GAME_SECTIONS[i].matchesQuery(q);
     }
@@ -67479,10 +67528,10 @@ html.ecu-phone-dock-on body {
   function canEditObservedBag() {
     return canEditObservedGear(window.observing);
   }
-  function isObservedCommBagEvent(host5, ev) {
+  function isObservedCommBagEvent(host6, ev) {
     if (!window.is_comm || !window.observing) return false;
     const target = ev.target;
-    return !!target && host5.contains(target);
+    return !!target && host6.contains(target);
   }
 
   // src/lib/panelClose.ts
@@ -67524,15 +67573,15 @@ html.ecu-phone-dock-on body {
   // src/host/uiInspect.ts
   function uiInspectEntity(entity) {
     if (!entity) return false;
-    const host5 = window;
-    if (typeof host5.ui_inspect !== "function") return false;
-    host5.ui_inspect(entity);
+    const host6 = window;
+    if (typeof host6.ui_inspect !== "function") return false;
+    host6.ui_inspect(entity);
     return true;
   }
   function uiInspectClick(event, entity) {
     event.stopPropagation();
-    const host5 = window;
-    if (typeof host5.btc === "function") host5.btc(event);
+    const host6 = window;
+    if (typeof host6.btc === "function") host6.btc(event);
     return uiInspectEntity(entity);
   }
 
@@ -68759,10 +68808,10 @@ html.ecu-phone-dock-on body {
         const crop = root.querySelector(
           "div[style*='overflow']"
         );
-        const host5 = crop && crop.parentElement || root.querySelector(
+        const host6 = crop && crop.parentElement || root.querySelector(
           "div[style*='position: absolute']"
         ) || root;
-        host5.appendChild(badge);
+        host6.appendChild(badge);
       }
       badge.textContent = text;
       const compact = iconSize < 34;
@@ -68846,10 +68895,10 @@ html.ecu-phone-dock-on body {
   }
   function ensureSkidLoader(wrap, rid) {
     const root = wrap.firstElementChild;
-    const host5 = wrap.querySelector(
+    const host6 = wrap.querySelector(
       "div[style*='position: absolute']"
     ) || wrap.querySelector("div[style*='overflow']") || root;
-    if (!host5) return null;
+    if (!host6) return null;
     const selector = ".skidloader" + rid;
     let loader = wrap.querySelector(selector);
     if (!loader) {
@@ -68859,7 +68908,7 @@ html.ecu-phone-dock-on body {
         "style",
         "position: absolute; bottom: 0px; right: 0px; width: 4px; height: 1px; background-color: yellow"
       );
-      host5.appendChild(loader);
+      host6.appendChild(loader);
     }
     return loader;
   }
@@ -72446,14 +72495,14 @@ html.ecu-phone-dock-on body {
       sheetRoot = null;
     }
   }
-  function appendRows(host5, actions, onDone) {
+  function appendRows(host6, actions, onDone) {
     for (let i = 0; i < actions.length; i++) {
       const action = actions[i];
       if (action.separatorBefore) {
         const sep = document.createElement("div");
         sep.className = "ecu-phone-action-sheet__sep";
         sep.setAttribute("role", "separator");
-        host5.appendChild(sep);
+        host6.appendChild(sep);
       }
       const hasKids = Array.isArray(action.children) && action.children.length > 0;
       if (hasKids) {
@@ -72489,7 +72538,7 @@ html.ecu-phone-dock-on body {
         appendRows(kids, action.children, onDone);
         group.appendChild(btn2);
         group.appendChild(kids);
-        host5.appendChild(group);
+        host6.appendChild(group);
         continue;
       }
       const btn = document.createElement("button");
@@ -72511,7 +72560,7 @@ html.ecu-phone-dock-on body {
           (_a = action.run) == null ? void 0 : _a.call(action);
         });
       }
-      host5.appendChild(btn);
+      host6.appendChild(btn);
     }
   }
   function showPhoneActionSheet(opts) {
@@ -73513,9 +73562,9 @@ html.ecu-phone-dock-on body {
       title: resolvedItem.name ? String(resolvedItem.name) : "Bag"
     });
   }
-  function resolveInventorySlotNum(start, host5) {
+  function resolveInventorySlotNum(start, host6) {
     let node = start;
-    while (node && host5.contains(node)) {
+    while (node && host6.contains(node)) {
       const cnum = node.getAttribute && node.getAttribute("data-cnum");
       if (cnum != null && cnum !== "") {
         const n = parseInt(cnum, 10);
@@ -73538,8 +73587,8 @@ html.ecu-phone-dock-on body {
     }
     return null;
   }
-  function openBagMenuFromTarget(host5, t, clientX, clientY) {
-    const num = resolveInventorySlotNum(t, host5);
+  function openBagMenuFromTarget(host6, t, clientX, clientY) {
+    const num = resolveInventorySlotNum(t, host6);
     if (num == null || !Number.isFinite(num)) return false;
     const item = observingBagItem(num);
     const fp = fingerprintFromSlot(num, item);
@@ -73547,12 +73596,12 @@ html.ecu-phone-dock-on body {
     showBagItemContextMenu(clientX, clientY, fp, t, item);
     return true;
   }
-  function installBagItemContextMenu(host5) {
+  function installBagItemContextMenu(host6) {
     const onCtx = (ev) => {
       if (ev.shiftKey) return;
       const t = ev.target;
-      if (!t || !host5.contains(t)) return;
-      if (!openBagMenuFromTarget(host5, t, ev.clientX, ev.clientY)) return;
+      if (!t || !host6.contains(t)) return;
+      if (!openBagMenuFromTarget(host6, t, ev.clientX, ev.clientY)) return;
       ev.preventDefault();
       ev.stopPropagation();
     };
@@ -73560,8 +73609,8 @@ html.ecu-phone-dock-on body {
       if (ev.button !== 1) return;
       if (!canEditObservedBag()) return;
       const t = ev.target;
-      if (!t || !host5.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host5);
+      if (!t || !host6.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host6);
       if (num == null || !Number.isFinite(num)) return;
       const item = observingBagItem(num);
       const fp = fingerprintFromSlot(num, item);
@@ -73574,15 +73623,15 @@ html.ecu-phone-dock-on body {
         splitBagCommand(fp, q);
       });
     };
-    host5.addEventListener("contextmenu", onCtx, true);
-    host5.addEventListener("mousedown", onMiddle, true);
+    host6.addEventListener("contextmenu", onCtx, true);
+    host6.addEventListener("mousedown", onMiddle, true);
     let unLong = null;
     if (isCommTouchUi()) {
-      unLong = installLongPress(host5, {
+      unLong = installLongPress(host6, {
         onLongPress: (ev) => {
           const t = ev.target;
-          if (!t || !host5.contains(t)) return;
-          if (openBagMenuFromTarget(host5, t, ev.clientX, ev.clientY)) {
+          if (!t || !host6.contains(t)) return;
+          if (openBagMenuFromTarget(host6, t, ev.clientX, ev.clientY)) {
             ev.preventDefault();
             ev.stopPropagation();
           }
@@ -73590,8 +73639,8 @@ html.ecu-phone-dock-on body {
       });
     }
     return () => {
-      host5.removeEventListener("contextmenu", onCtx, true);
-      host5.removeEventListener("mousedown", onMiddle, true);
+      host6.removeEventListener("contextmenu", onCtx, true);
+      host6.removeEventListener("mousedown", onMiddle, true);
       if (unLong) unLong();
     };
   }
@@ -79531,8 +79580,8 @@ ${ESTIMATE_HINT}`,
   }
   var COMMAND_CM_HEIGHT_PX = 320;
   var COMMAND_CM_MIN_HEIGHT_PX = COMMAND_CM_HEIGHT_PX;
-  function syncCommandCodeMirrorSize(cm, host5) {
-    const measured = Math.floor(host5.clientHeight || 0);
+  function syncCommandCodeMirrorSize(cm, host6) {
+    const measured = Math.floor(host6.clientHeight || 0);
     const h = Math.max(COMMAND_CM_MIN_HEIGHT_PX, measured || COMMAND_CM_HEIGHT_PX);
     cm.setSize("100%", h);
     try {
@@ -79540,18 +79589,18 @@ ${ESTIMATE_HINT}`,
     } catch (e2) {
     }
   }
-  function mountCommandCodeMirror(host5, opts) {
+  function mountCommandCodeMirror(host6, opts) {
     const CodeMirror = getHostCodeMirror();
     if (!CodeMirror) return null;
-    const prevHints = hintsByHost.get(host5);
+    const prevHints = hintsByHost.get(host6);
     if (prevHints) {
       prevHints.dispose();
-      hintsByHost.delete(host5);
+      hintsByHost.delete(host6);
     }
-    while (host5.firstChild) {
-      host5.removeChild(host5.firstChild);
+    while (host6.firstChild) {
+      host6.removeChild(host6.firstChild);
     }
-    const cm = CodeMirror(host5, {
+    const cm = CodeMirror(host6, {
       value: opts.value || "",
       mode: "javascript",
       indentUnit: 4,
@@ -79570,11 +79619,11 @@ ${ESTIMATE_HINT}`,
         },
         "Ctrl-Space": () => {
           var _a;
-          (_a = hintsByHost.get(host5)) == null ? void 0 : _a.open();
+          (_a = hintsByHost.get(host6)) == null ? void 0 : _a.open();
         },
         "Cmd-Space": () => {
           var _a;
-          (_a = hintsByHost.get(host5)) == null ? void 0 : _a.open();
+          (_a = hintsByHost.get(host6)) == null ? void 0 : _a.open();
         }
       }
     });
@@ -79584,24 +79633,24 @@ ${ESTIMATE_HINT}`,
     wrap.style.lineHeight = "1.45";
     wrap.style.boxSizing = "border-box";
     wrap.style.width = "100%";
-    syncCommandCodeMirrorSize(cm, host5);
+    syncCommandCodeMirrorSize(cm, host6);
     cm.on("change", () => {
       opts.onChange(cm.getValue());
     });
     if (typeof cm.getCursor === "function" && typeof cm.replaceRange === "function" && typeof cm.cursorCoords === "function") {
-      hintsByHost.set(host5, attachCommandCodeMirrorHints(cm));
+      hintsByHost.set(host6, attachCommandCodeMirrorHints(cm));
     }
     return cm;
   }
-  function disposeCodeMirror(host5) {
-    if (!host5) return;
-    const hints = hintsByHost.get(host5);
+  function disposeCodeMirror(host6) {
+    if (!host6) return;
+    const hints = hintsByHost.get(host6);
     if (hints) {
       hints.dispose();
-      hintsByHost.delete(host5);
+      hintsByHost.delete(host6);
     }
-    while (host5.firstChild) {
-      host5.removeChild(host5.firstChild);
+    while (host6.firstChild) {
+      host6.removeChild(host6.firstChild);
     }
   }
 
@@ -80559,18 +80608,18 @@ ${ESTIMATE_HINT}`,
     };
     const refreshEditor = () => {
       const cm = cmRef.current;
-      const host5 = editorHostRef.current;
-      if (!cm || !host5) return;
-      syncCommandCodeMirrorSize(cm, host5);
+      const host6 = editorHostRef.current;
+      if (!cm || !host6) return;
+      syncCommandCodeMirrorSize(cm, host6);
     };
     const onRun = () => {
       runCode(readEditorCode(), selectedId2);
     };
     React.useEffect(() => {
       if (!cmAvailable) return;
-      const host5 = editorHostRef.current;
-      if (!host5) return;
-      const cm = mountCommandCodeMirror(host5, {
+      const host6 = editorHostRef.current;
+      if (!host6) return;
+      const cm = mountCommandCodeMirror(host6, {
         value: draftRef.current,
         onChange: (value) => {
           skipCmSyncRef.current = true;
@@ -80584,7 +80633,7 @@ ${ESTIMATE_HINT}`,
       if (cm) {
         try {
           cm.focus();
-          syncCommandCodeMirrorSize(cm, host5);
+          syncCommandCodeMirrorSize(cm, host6);
         } catch (e2) {
         }
       }
@@ -80593,7 +80642,7 @@ ${ESTIMATE_HINT}`,
           syncCommandCodeMirrorSize(cmRef.current, editorHostRef.current);
         }
       }) : null;
-      if (ro) ro.observe(host5);
+      if (ro) ro.observe(host6);
       const onViewport = () => {
         window.requestAnimationFrame(() => refreshEditor());
       };
@@ -80604,7 +80653,7 @@ ${ESTIMATE_HINT}`,
         if (ro) ro.disconnect();
         window.removeEventListener("resize", onViewport);
         if (vv) vv.removeEventListener("resize", onViewport);
-        disposeCodeMirror(host5);
+        disposeCodeMirror(host6);
         cmRef.current = null;
       };
     }, [cmAvailable]);
@@ -84049,9 +84098,9 @@ ${ESTIMATE_HINT}`,
   var TRADE_DELIST_CLASS = "is-trade-delist-target";
   var BAG_SWAP_TARGET_CLASS = "is-bag-swap-target";
   var hoveredSwapSlotEl = null;
-  function findBagSlotElement(host5, ev) {
+  function findBagSlotElement(host6, ev) {
     let el = ev.target;
-    while (el && el !== host5) {
+    while (el && el !== host6) {
       if (el.hasAttribute("data-cnum")) return el;
       el = el.parentElement;
     }
@@ -84068,31 +84117,31 @@ ${ESTIMATE_HINT}`,
   function clearBagSwapHover() {
     setBagSwapHover(null);
   }
-  function resolveDragSourceSlot(transferId, host5) {
+  function resolveDragSourceSlot(transferId, host6) {
     if (!transferId) return null;
     const ecuMatch = /^inv:(\d+)$/.exec(transferId);
     if (ecuMatch) return parseInt(ecuMatch[1], 10);
     const el = document.getElementById(transferId);
-    if (!el || !host5.contains(el)) return null;
-    return resolveInventorySlotNum(el, host5);
+    if (!el || !host6.contains(el)) return null;
+    return resolveInventorySlotNum(el, host6);
   }
-  function readDragSourceSlot(ev, host5) {
+  function readDragSourceSlot(ev, host6) {
     const fromPayload = readBagDragPayload(ev);
     if (fromPayload != null) return fromPayload;
     const dt = ev.dataTransfer;
     if (!dt) return null;
-    return resolveDragSourceSlot(dt.getData("text") || "", host5);
+    return resolveDragSourceSlot(dt.getData("text") || "", host6);
   }
-  function setTradeDelistHover(host5, on) {
-    if (on) host5.classList.add(TRADE_DELIST_CLASS);
-    else host5.classList.remove(TRADE_DELIST_CLASS);
+  function setTradeDelistHover(host6, on) {
+    if (on) host6.classList.add(TRADE_DELIST_CLASS);
+    else host6.classList.remove(TRADE_DELIST_CLASS);
   }
-  function installBagDragDrop(host5) {
+  function installBagDragDrop(host6) {
     const onDragStart = (ev) => {
       if (!canEditObservedBag()) return;
       const target = ev.target;
-      if (!target || !host5.contains(target)) return;
-      const fromSlot = resolveInventorySlotNum(target, host5);
+      if (!target || !host6.contains(target)) return;
+      const fromSlot = resolveInventorySlotNum(target, host6);
       if (fromSlot == null || !Number.isFinite(fromSlot)) {
         ev.preventDefault();
         return;
@@ -84117,15 +84166,15 @@ ${ESTIMATE_HINT}`,
         ev.preventDefault();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
         clearBagSwapHover();
-        setTradeDelistHover(host5, true);
+        setTradeDelistHover(host6, true);
         return;
       }
-      setTradeDelistHover(host5, false);
+      setTradeDelistHover(host6, false);
       if (hasBagDragPayload(ev)) {
         ev.preventDefault();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-        const slotEl = findBagSlotElement(host5, ev);
-        const toSlot = slotEl != null ? resolveInventorySlotNum(slotEl, host5) : null;
+        const slotEl = findBagSlotElement(host6, ev);
+        const toSlot = slotEl != null ? resolveInventorySlotNum(slotEl, host6) : null;
         const fromSlot = readBagDragPayload(ev);
         if (slotEl && toSlot != null && fromSlot != null && toSlot !== fromSlot) {
           setBagSwapHover(slotEl);
@@ -84137,68 +84186,68 @@ ${ESTIMATE_HINT}`,
       clearBagSwapHover();
     };
     const onDragLeave = (ev) => {
-      if (!host5.contains(ev.relatedTarget)) {
-        setTradeDelistHover(host5, false);
+      if (!host6.contains(ev.relatedTarget)) {
+        setTradeDelistHover(host6, false);
         clearBagSwapHover();
       }
     };
     const onDrop = (ev) => {
       var _a, _b;
-      setTradeDelistHover(host5, false);
+      setTradeDelistHover(host6, false);
       clearBagSwapHover();
-      if (isObservedCommBagEvent(host5, ev)) {
+      if (isObservedCommBagEvent(host6, ev)) {
         ev.preventDefault();
         ev.stopPropagation();
       }
       if (!canEditObservedBag()) return;
       const tradeSlot = readTradeDragPayload(ev);
       if (tradeSlot) {
-        if (!host5.contains(ev.target)) return;
+        if (!host6.contains(ev.target)) return;
         const obs = window.observing;
         const listing = (_b = (_a = obs == null ? void 0 : obs.slots) == null ? void 0 : _a[tradeSlot]) != null ? _b : null;
         handleBagDropOnTradeSlotDelist(tradeSlot, listing != null ? listing : null);
         return;
       }
       const target = ev.target;
-      if (!target || !host5.contains(target)) return;
-      const toSlot = resolveInventorySlotNum(target, host5);
+      if (!target || !host6.contains(target)) return;
+      const toSlot = resolveInventorySlotNum(target, host6);
       if (toSlot == null || !Number.isFinite(toSlot)) return;
-      const fromSlot = readDragSourceSlot(ev, host5);
+      const fromSlot = readDragSourceSlot(ev, host6);
       if (fromSlot == null || !Number.isFinite(fromSlot) || fromSlot === toSlot) {
         return;
       }
       if (!observingBagItem(fromSlot)) return;
       invSwapCommand(fromSlot, toSlot);
     };
-    host5.addEventListener("dragstart", onDragStart, true);
-    host5.addEventListener("dragover", onDragOver, true);
-    host5.addEventListener("dragleave", onDragLeave, true);
-    host5.addEventListener("drop", onDrop, true);
+    host6.addEventListener("dragstart", onDragStart, true);
+    host6.addEventListener("dragover", onDragOver, true);
+    host6.addEventListener("dragleave", onDragLeave, true);
+    host6.addEventListener("drop", onDrop, true);
     document.addEventListener("dragend", onDragEnd, true);
     return () => {
-      host5.removeEventListener("dragstart", onDragStart, true);
-      host5.removeEventListener("dragover", onDragOver, true);
-      host5.removeEventListener("dragleave", onDragLeave, true);
-      host5.removeEventListener("drop", onDrop, true);
+      host6.removeEventListener("dragstart", onDragStart, true);
+      host6.removeEventListener("dragover", onDragOver, true);
+      host6.removeEventListener("dragleave", onDragLeave, true);
+      host6.removeEventListener("drop", onDrop, true);
       document.removeEventListener("dragend", onDragEnd, true);
       setActiveBagDragSlot(null);
-      setTradeDelistHover(host5, false);
+      setTradeDelistHover(host6, false);
       clearBagSwapHover();
     };
   }
 
   // src/ui/bag/bagItemCooltip.ts
-  function slotRoot(host5, num) {
-    const nodes = host5.querySelectorAll("[data-cnum]");
+  function slotRoot(host6, num) {
+    const nodes = host6.querySelectorAll("[data-cnum]");
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       if (node.getAttribute("data-cnum") === String(num)) return node;
     }
     const byId = document.getElementById("citem" + num);
-    if (byId && host5.contains(byId)) return byId;
+    if (byId && host6.contains(byId)) return byId;
     return null;
   }
-  function installBagItemCooltip(host5) {
+  function installBagItemCooltip(host6) {
     if (isCommTouchUi()) return () => {
     };
     let activeSlot = null;
@@ -84216,7 +84265,7 @@ ${ESTIMATE_HINT}`,
         dismiss();
         return;
       }
-      const root = slotRoot(host5, num);
+      const root = slotRoot(host6, num);
       if (root) stripNativeTitles(root);
       const key = "bag:" + num + ":" + item.name;
       if (activeSlot === num && activeKey2 === key && handlers) {
@@ -84241,39 +84290,39 @@ ${ESTIMATE_HINT}`,
     };
     const onOver = (ev) => {
       const t = ev.target;
-      if (!t || !host5.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host5);
+      if (!t || !host6.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host6);
       if (num == null || !Number.isFinite(num)) return;
       showForSlot(num, ev);
     };
     const onMove = (ev) => {
       if (activeSlot == null || !handlers) return;
       const t = ev.target;
-      if (!t || !host5.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host5);
+      if (!t || !host6.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host6);
       if (num !== activeSlot) return;
       handlers.onMouseMove(ev);
     };
     const onOut = (ev) => {
       if (activeSlot == null) return;
       const related = ev.relatedTarget;
-      const root = slotRoot(host5, activeSlot);
+      const root = slotRoot(host6, activeSlot);
       if (root && related && root.contains(related)) return;
-      if (related && host5.contains(related)) {
-        const next = resolveInventorySlotNum(related, host5);
+      if (related && host6.contains(related)) {
+        const next = resolveInventorySlotNum(related, host6);
         if (next === activeSlot) return;
         if (next != null) return;
       }
       dismiss();
     };
-    host5.addEventListener("pointerover", onOver);
-    host5.addEventListener("pointermove", onMove);
-    host5.addEventListener("pointerout", onOut);
+    host6.addEventListener("pointerover", onOver);
+    host6.addEventListener("pointermove", onMove);
+    host6.addEventListener("pointerout", onOut);
     return () => {
       dismiss();
-      host5.removeEventListener("pointerover", onOver);
-      host5.removeEventListener("pointermove", onMove);
-      host5.removeEventListener("pointerout", onOut);
+      host6.removeEventListener("pointerover", onOver);
+      host6.removeEventListener("pointermove", onMove);
+      host6.removeEventListener("pointerout", onOut);
     };
   }
 
@@ -87539,7 +87588,7 @@ ${ESTIMATE_HINT}`,
     if (n >= 1e4) return Math.floor(n / 1e3) + "k";
     return String(n);
   }
-  function mountItemIcon(host5, opts) {
+  function mountItemIcon(host6, opts) {
     const html = itemInstanceHtml(opts.name, {
       level: opts.level,
       // Tile chrome paints its own ×qty — don't nest stock q pip.
@@ -87548,8 +87597,8 @@ ${ESTIMATE_HINT}`,
       nativeTitle: true,
       bare: true
     });
-    host5.innerHTML = html || "";
-    const stockBadges = host5.querySelectorAll(".iqui, .iuui");
+    host6.innerHTML = html || "";
+    const stockBadges = host6.querySelectorAll(".iqui, .iuui");
     for (let i = 0; i < stockBadges.length; i++) {
       stockBadges[i].style.display = "none";
     }
@@ -88010,7 +88059,7 @@ ${ESTIMATE_HINT}`,
       chanceBox
     };
   }
-  function fillMini(host5, item, opts) {
+  function fillMini(host6, item, opts) {
     const wrap = document.createElement("div");
     wrap.className = "ecu-upg__mini-wrap";
     const mini = document.createElement("button");
@@ -88052,7 +88101,7 @@ ${ESTIMATE_HINT}`,
       key.title = item.name;
       wrap.appendChild(key);
     }
-    host5.appendChild(wrap);
+    host6.appendChild(wrap);
   }
   function paintTrialResult(trial, item, nextLevel) {
     trial.result.innerHTML = "";
@@ -88079,8 +88128,8 @@ ${ESTIMATE_HINT}`,
     if (pick.buy) return { slot: -1, name: pick.name };
     return fpFromPick(pick);
   }
-  function setTilesScrollMode(host5, count) {
-    host5.classList.toggle("is-scroll", count > 6);
+  function setTilesScrollMode(host6, count) {
+    host6.classList.toggle("is-scroll", count > 6);
   }
   function pulseSection(section3) {
     if (!section3) return;
@@ -88096,10 +88145,10 @@ ${ESTIMATE_HINT}`,
     key.title = name;
     wrap.appendChild(key);
   }
-  function appendScrollTiles(host5, scrolls, selectedId2, onPick, gold, opts) {
-    host5.innerHTML = "";
+  function appendScrollTiles(host6, scrolls, selectedId2, onPick, gold, opts) {
+    host6.innerHTML = "";
     const allowNone = !!(opts && opts.allowNone);
-    setTilesScrollMode(host5, scrolls.length + (allowNone ? 1 : 0));
+    setTilesScrollMode(host6, scrolls.length + (allowNone ? 1 : 0));
     if (allowNone) {
       const noneWrap = document.createElement("div");
       noneWrap.className = "ecu-upg__tile-wrap";
@@ -88110,14 +88159,14 @@ ${ESTIMATE_HINT}`,
       none.textContent = "None";
       none.addEventListener("click", () => onPick(null));
       noneWrap.appendChild(none);
-      host5.appendChild(noneWrap);
+      host6.appendChild(noneWrap);
     }
     if (!scrolls.length) {
       if (!allowNone) {
         const empty2 = document.createElement("div");
         empty2.className = "ecu-upg__empty";
         empty2.textContent = "No compatible scrolls in bag or at a vendor.";
-        host5.appendChild(empty2);
+        host6.appendChild(empty2);
       }
       return;
     }
@@ -88164,12 +88213,12 @@ ${ESTIMATE_HINT}`,
       });
       wrap.appendChild(btn);
       appendTileKey(wrap, s.name);
-      host5.appendChild(wrap);
+      host6.appendChild(wrap);
     }
   }
-  function appendOfferingTiles(host5, offerings, selectedId2, onPick, gold) {
-    host5.innerHTML = "";
-    setTilesScrollMode(host5, offerings.length + 1);
+  function appendOfferingTiles(host6, offerings, selectedId2, onPick, gold) {
+    host6.innerHTML = "";
+    setTilesScrollMode(host6, offerings.length + 1);
     const noneWrap = document.createElement("div");
     noneWrap.className = "ecu-upg__tile-wrap";
     const none = document.createElement("button");
@@ -88179,7 +88228,7 @@ ${ESTIMATE_HINT}`,
     none.textContent = "None";
     none.addEventListener("click", () => onPick(null));
     noneWrap.appendChild(none);
-    host5.appendChild(noneWrap);
+    host6.appendChild(noneWrap);
     for (let i = 0; i < offerings.length; i++) {
       const o = offerings[i];
       const id = shrinePickId(o);
@@ -88214,12 +88263,12 @@ ${ESTIMATE_HINT}`,
       });
       wrap.appendChild(btn);
       appendTileKey(wrap, o.name);
-      host5.appendChild(wrap);
+      host6.appendChild(wrap);
     }
   }
-  function appendPartnerTiles(host5, partners, selected, onToggle) {
-    host5.innerHTML = "";
-    setTilesScrollMode(host5, partners.length);
+  function appendPartnerTiles(host6, partners, selected, onToggle) {
+    host6.innerHTML = "";
+    setTilesScrollMode(host6, partners.length);
     for (let i = 0; i < partners.length; i++) {
       const p = partners[i];
       const btn = document.createElement("button");
@@ -88239,7 +88288,7 @@ ${ESTIMATE_HINT}`,
       });
       btn.appendChild(icon);
       btn.addEventListener("click", () => onToggle(p.slot));
-      host5.appendChild(btn);
+      host6.appendChild(btn);
     }
   }
   var ENTER_CONFIRM_BELOW = 0.5;
@@ -88285,21 +88334,21 @@ ${ESTIMATE_HINT}`,
     hint.appendChild(btn);
   }
   function installBagPickClick(onSlot) {
-    const host5 = document.getElementById("bottomleftcorner");
-    if (!host5) return () => {
+    const host6 = document.getElementById("bottomleftcorner");
+    if (!host6) return () => {
     };
     const onClick = (ev) => {
       if (ev.button !== 0) return;
       const t = ev.target;
-      if (!t || !host5.contains(t)) return;
-      const num = resolveInventorySlotNum(t, host5);
+      if (!t || !host6.contains(t)) return;
+      const num = resolveInventorySlotNum(t, host6);
       if (num == null || !Number.isFinite(num)) return;
       if (!onSlot(num)) return;
       ev.preventDefault();
       ev.stopPropagation();
     };
-    host5.addEventListener("click", onClick, true);
-    return () => host5.removeEventListener("click", onClick, true);
+    host6.addEventListener("click", onClick, true);
+    return () => host6.removeEventListener("click", onClick, true);
   }
   function bindChanceUi(trial) {
     return {
@@ -89484,7 +89533,7 @@ ${ESTIMATE_HINT}`,
     if (offer.cost > 0) text += " \xB7 " + formatCraftGold(offer.cost);
     return text;
   }
-  function mountCraftRecipeLabel(host5, offer, text) {
+  function mountCraftRecipeLabel(host6, offer, text) {
     const row3 = document.createElement("div");
     row3.className = "comm-bag-ctx__craft";
     const out = document.createElement("span");
@@ -89515,7 +89564,7 @@ ${ESTIMATE_HINT}`,
     if (offer.ingredients.length) body.appendChild(ings);
     row3.appendChild(out);
     row3.appendChild(body);
-    host5.appendChild(row3);
+    host6.appendChild(row3);
   }
   function buildStationBagMenuActions(ctx) {
     if (!canEditObservedBag()) return [];
@@ -89672,7 +89721,7 @@ ${ESTIMATE_HINT}`,
         title: craftTitle(offer),
         separatorBefore: first,
         disabled: !canCraft,
-        mountLabel: (host5) => mountCraftRecipeLabel(host5, offer, text),
+        mountLabel: (host6) => mountCraftRecipeLabel(host6, offer, text),
         run: () => {
           autoCraftCommand(offer.output, offer.station);
         }
@@ -89700,7 +89749,7 @@ ${ESTIMATE_HINT}`,
           label: text,
           title: craftTitle(offer),
           disabled: !canCraft,
-          mountLabel: (host5) => mountCraftRecipeLabel(host5, offer, text),
+          mountLabel: (host6) => mountCraftRecipeLabel(host6, offer, text),
           run: () => {
             autoCraftCommand(offer.output, offer.station);
           }
@@ -90773,10 +90822,10 @@ ${ESTIMATE_HINT}`,
         setCommandPending(isObserverCommandPending());
         setSortRunning(isBagSortRunning());
       });
-      const host5 = ensureInventoryHost();
-      const unsubMenu = installBagItemContextMenu(host5);
-      const unsubTip = installBagItemCooltip(host5);
-      const unsubDrag = installBagDragDrop(host5);
+      const host6 = ensureInventoryHost();
+      const unsubMenu = installBagItemContextMenu(host6);
+      const unsubTip = installBagItemCooltip(host6);
+      const unsubDrag = installBagDragDrop(host6);
       return () => {
         unsubInv();
         unsubSync();
@@ -90806,18 +90855,18 @@ ${ESTIMATE_HINT}`,
       const mount = mountRef.current;
       if (!mount) return;
       const fitZoom = () => {
-        const host6 = mount.querySelector(
+        const host7 = mount.querySelector(
           "#" + HOST_ID6
         );
-        if (!host6) return;
-        const prevZoom = host6.style.zoom;
-        host6.style.zoom = "1";
+        if (!host7) return;
+        const prevZoom = host7.style.zoom;
+        host7.style.zoom = "1";
         const natural = Math.max(
-          host6.scrollWidth || 0,
-          host6.offsetWidth || 0,
+          host7.scrollWidth || 0,
+          host7.offsetWidth || 0,
           BAG_FRAME_WIDTH
         );
-        host6.style.zoom = prevZoom;
+        host7.style.zoom = prevZoom;
         const avail = Math.max(0, mount.clientWidth);
         if (avail <= 0 || natural <= 0) return;
         const z = Math.min(1.25, Math.max(0.72, avail / natural));
@@ -90830,8 +90879,8 @@ ${ESTIMATE_HINT}`,
       const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => fitZoom()) : null;
       if (ro) ro.observe(mount);
       const mo = new MutationObserver(() => fitZoom());
-      const host5 = mount.querySelector("#" + HOST_ID6);
-      if (host5) mo.observe(host5, { childList: true, subtree: true });
+      const host6 = mount.querySelector("#" + HOST_ID6);
+      if (host6) mo.observe(host6, { childList: true, subtree: true });
       return () => {
         if (ro) ro.disconnect();
         mo.disconnect();
@@ -105186,6 +105235,858 @@ ${ESTIMATE_HINT}`,
     }, 500);
   }
 
+  // src/lib/combatTextSynth.ts
+  function positiveInt(raw) {
+    const n = Math.abs(Number(raw));
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.round(n);
+  }
+  function idString(raw) {
+    if (raw == null || raw === "") return "";
+    return String(raw);
+  }
+  function syntheticFloatersFromHit(data) {
+    if (!data) return [];
+    if (data.evade || data.miss || data.avoid) return [];
+    if (data.heal !== void 0 && data.heal !== null) return [];
+    const out = [];
+    const targetId = idString(data.id);
+    const actorId = idString(data.hid);
+    const mpDmg = positiveInt(data.mp_damage);
+    if (targetId && mpDmg > 0) {
+      out.push({
+        targetId,
+        text: "-" + mpDmg,
+        color: "mp",
+        kind: "status"
+      });
+    }
+    const mpRestored = positiveInt(data.mp_restored);
+    if (targetId && mpRestored > 0) {
+      out.push({
+        targetId,
+        text: "+" + mpRestored,
+        color: "mp",
+        kind: "status"
+      });
+    }
+    const guardianId = idString(data.guardian);
+    const guardianMp = positiveInt(data.guardian_mp);
+    if (guardianId && guardianMp > 0) {
+      out.push({
+        targetId: guardianId,
+        text: "+" + guardianMp,
+        color: "mp",
+        kind: "status"
+      });
+    }
+    const life = positiveInt(data.lifesteal);
+    if (actorId && life > 0) {
+      out.push({
+        targetId: actorId,
+        text: "+" + life,
+        color: "heal",
+        kind: "heal"
+      });
+    }
+    const mana = positiveInt(data.manasteal);
+    if (actorId && mana > 0) {
+      out.push({
+        targetId: actorId,
+        text: "+" + mana,
+        color: "mp",
+        kind: "status"
+      });
+    }
+    return out;
+  }
+
+  // src/lib/floatTextMotion.ts
+  var FLOAT_RISE_WORLD = 36;
+  var FLOAT_STACK_GAP_WORLD = 12;
+  var FLOAT_STACK_RADIUS_WORLD = 18;
+  var FLOAT_JITTER_RANGE = 12;
+  var FLOAT_POP_MS = 140;
+  var FLOAT_POP_PEAK = 1.28;
+  var FLOAT_FADE_START = 0.65;
+  function floatEaseOutCubic(t) {
+    const u = Math.min(1, Math.max(0, t));
+    return 1 - (1 - u) ** 3;
+  }
+  function floatAlpha(t) {
+    const u = Math.min(1, Math.max(0, t));
+    if (u < FLOAT_FADE_START) return 1;
+    return Math.max(0, 1 - (u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
+  }
+  function floatPopScale(ageMs) {
+    if (ageMs <= 0) return 1;
+    if (ageMs >= FLOAT_POP_MS) return 1;
+    const p = ageMs / FLOAT_POP_MS;
+    if (p < 0.35) return 1 + (FLOAT_POP_PEAK - 1) * (p / 0.35);
+    return FLOAT_POP_PEAK - (FLOAT_POP_PEAK - 1) * ((p - 0.35) / 0.65);
+  }
+  function floatJitterX(id, range = FLOAT_JITTER_RANGE) {
+    let h = 2166136261;
+    for (let i = 0; i < id.length; i += 1) {
+      h ^= id.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const span = range * 2 + 1;
+    return (h >>> 0) % span - range;
+  }
+  function magnitudeScaleFromText(text) {
+    if (!text) return 1;
+    const trimmed = text.trim();
+    if (/^\d+(\.\d+)?X$/i.test(trimmed)) return 1;
+    const m = trimmed.match(/(\d+(?:\.\d+)?)/);
+    if (!m) return 1;
+    const n = Number(m[1]);
+    if (!Number.isFinite(n)) return 1;
+    if (n < 25) return 0.92;
+    if (n < 80) return 1;
+    if (n < 200) return 1.12;
+    if (n < 500) return 1.28;
+    if (n < 1500) return 1.45;
+    return 1.6;
+  }
+  function resolveFloatScale(input) {
+    let importance = 1;
+    if (typeof input.scale === "number" && input.scale > 0) {
+      importance = input.scale;
+    } else if (input.kind === "crit") {
+      importance = 1.6;
+    } else if (input.color === "crit") {
+      importance = 1.55;
+    } else if (input.color === "stun" && input.text && /X$/i.test(input.text)) {
+      importance = 1.45;
+    } else if (input.color === "stun") {
+      importance = 1.35;
+    } else if (input.color === "burst" || input.color === "poison") {
+      importance = 1.25;
+    }
+    return importance * magnitudeScaleFromText(input.text);
+  }
+  function floatRiseOffset(t, riseWorld = FLOAT_RISE_WORLD) {
+    return floatEaseOutCubic(t) * riseWorld;
+  }
+  var FLOAT_ARC_X_MIN = 22;
+  var FLOAT_ARC_X_MAX = 48;
+  var arcDirection = 1;
+  function nextFloatArcXDist(opts) {
+    if (opts == null ? void 0 : opts.crit) return 0;
+    const sign = arcDirection;
+    arcDirection = arcDirection === 1 ? -1 : 1;
+    const span = FLOAT_ARC_X_MAX - FLOAT_ARC_X_MIN + 1;
+    const dist = FLOAT_ARC_X_MIN + Math.floor(Math.random() * span);
+    return sign * dist;
+  }
+  function floatArcOffsetX(t, arcXDist) {
+    return floatEaseOutCubic(t) * arcXDist;
+  }
+  function applyFloatStackLift(entries, newX, newY, gap = FLOAT_STACK_GAP_WORLD, radius = FLOAT_STACK_RADIUS_WORLD) {
+    const r2 = radius * radius;
+    for (const live2 of entries) {
+      const dx = live2.followX - newX;
+      const dy = live2.followY - live2.stackLift - newY;
+      if (dx * dx + dy * dy <= r2) live2.stackLift += gap;
+    }
+  }
+
+  // src/lib/floaterMerge.ts
+  var FLOATER_MERGE_WINDOW_MS = 200;
+  function parseMergeableFloater(text) {
+    const m = text.trim().match(/^([+-]?)(\d+)$/);
+    if (!m) return null;
+    const sign = m[1] === "-" ? -1 : 1;
+    const n = Number(m[2]);
+    if (!Number.isFinite(n)) return null;
+    return { amount: sign * n };
+  }
+  function formatMergedFloater(total, last) {
+    const sign = total < 0 || total === 0 && last < 0 ? "-" : "+";
+    const absTotal = Math.abs(Math.round(total));
+    const absLast = Math.abs(Math.round(last));
+    if (absLast === absTotal) return `${sign}${absTotal}`;
+    return `${sign}${absTotal} (+${absLast})`;
+  }
+  function formatCritFloater(damage, critLabel) {
+    return `-${Math.round(Math.abs(damage))} ${critLabel}`;
+  }
+  function isCritMultiplierLabel(text) {
+    if (!text) return false;
+    return /^\d+(\.\d+)?X$/i.test(text.trim());
+  }
+  var CRIT_PAIR_WINDOW_MS = 120;
+
+  // src/lib/floatTextStyle.ts
+  var FLOAT_TEXT_LIFE_MS = 1100;
+  function floatTextTint(color) {
+    const named = {
+      damage: 13107200,
+      /** Stock hit path passes `color: "red"` for damage. */
+      red: 13107200,
+      hp: 43520,
+      green: 43520,
+      mp: 3240328,
+      heal: 43520,
+      "+gold": 16766720,
+      gold: 16766720,
+      stun: 16750081,
+      crit: 13839697,
+      evade: 8424340,
+      freeze: 5489151,
+      burn: 16619076,
+      poison: 1348628,
+      burst: 2787994,
+      reflect: 7168674,
+      sugar: 14042992,
+      sneak: 2988865,
+      elixir: 14707299,
+      supershot: 10164014,
+      quickpunch: 4273035,
+      mentalburst: 5020384,
+      white: 16777215
+    };
+    if (!color) return 5000268;
+    if (named[color] !== void 0) return named[color];
+    if (color.startsWith("#") && (color.length === 7 || color.length === 4)) {
+      if (color.length === 4) {
+        const r = color[1];
+        const g = color[2];
+        const b = color[3];
+        const n2 = Number.parseInt(r + r + g + g + b + b, 16);
+        return Number.isFinite(n2) ? n2 : 5000268;
+      }
+      const n = Number.parseInt(color.slice(1), 16);
+      return Number.isFinite(n) ? n : 5000268;
+    }
+    return 5000268;
+  }
+  function tintToCssHex(tint) {
+    const n = tint >>> 0;
+    const hex = n.toString(16).padStart(6, "0");
+    return "#" + hex;
+  }
+  function resolveCombatTextFontFamily() {
+    const faces = [
+      "IBM Plex Mono",
+      "Consolas",
+      "Menlo",
+      "Monaco",
+      "Courier New",
+      "monospace"
+    ];
+    const fonts = typeof document !== "undefined" ? document.fonts : void 0;
+    if (fonts && typeof fonts.check === "function") {
+      for (let i = 0; i < faces.length; i++) {
+        const face = faces[i];
+        try {
+          if (fonts.check('14px "' + face + '"') || fonts.check("14px " + face)) {
+            return face;
+          }
+        } catch (e2) {
+        }
+      }
+    }
+    const profile = typeof window !== "undefined" ? detectViewportProfile() : "desktop";
+    if (profile === "phone") {
+      if (typeof window !== "undefined") {
+        const sz = window.SZ;
+        if (sz && typeof sz.font === "string" && sz.font.trim()) return sz.font;
+      }
+      return "pixel";
+    }
+    return faces[1] || "Consolas";
+  }
+  function combatTextStylePatch(tint, fontSize = 14) {
+    return {
+      fontFamily: resolveCombatTextFontFamily(),
+      fontSize,
+      fontWeight: "bold",
+      fill: tintToCssHex(tint),
+      align: "center",
+      stroke: "#0a0f18",
+      strokeThickness: 3,
+      dropShadow: true,
+      dropShadowColor: "#0a0f18",
+      dropShadowDistance: 1,
+      dropShadowBlur: 0,
+      dropShadowAlpha: 0.9,
+      dropShadowAngle: Math.PI / 2
+    };
+  }
+
+  // src/host/combatText.ts
+  var installed15 = false;
+  var stockDText = null;
+  var stockDTextNew = null;
+  var stockStepDTexts = null;
+  var pollId4 = null;
+  var reassertId3 = null;
+  var floaterSeq = 0;
+  var orphanFloaters = /* @__PURE__ */ new Set();
+  var orphanRaf = 0;
+  var pendingCritByEntity = /* @__PURE__ */ new WeakMap();
+  var pendingCritFlushSeq = 0;
+  var hitSynthBound = false;
+  var socketPollId = null;
+  function host5() {
+    return window;
+  }
+  function isCombatTextEnabled() {
+    return getSettings().combatTextEnabled !== false;
+  }
+  function isObject(v) {
+    return !!v && typeof v === "object";
+  }
+  function nextFloaterId() {
+    floaterSeq += 1;
+    return "ecu-ft-" + floaterSeq;
+  }
+  function textQuality() {
+    const q = host5().text_quality;
+    return typeof q === "number" && q > 0 ? q : 1;
+  }
+  function destroyFloater(text) {
+    var _a, _b, _c;
+    const w = host5();
+    orphanFloaters.delete(text);
+    try {
+      if (typeof w.remove_sprite === "function") w.remove_sprite(text);
+      else (_b = (_a = text.parent) == null ? void 0 : _a.removeChild) == null ? void 0 : _b.call(_a, text);
+    } catch (e2) {
+    }
+    try {
+      (_c = text.destroy) == null ? void 0 : _c.call(text, { texture: true, baseTexture: true });
+    } catch (e2) {
+    }
+  }
+  function setScale(text, s) {
+    const scale = text.scale;
+    if (!scale) return;
+    if (typeof scale.set === "function") {
+      scale.set(s, s);
+      return;
+    }
+    scale.x = s;
+    scale.y = s;
+  }
+  function applyMotion(text, nowMs4) {
+    const meta2 = text.__ecuCombat;
+    if (!meta2) return false;
+    const age = nowMs4 - meta2.bornAt;
+    if (age >= FLOAT_TEXT_LIFE_MS) {
+      destroyFloater(text);
+      return true;
+    }
+    const t = Math.min(1, Math.max(0, age / FLOAT_TEXT_LIFE_MS));
+    const rise = floatRiseOffset(t);
+    const arcX = floatArcOffsetX(t, meta2.arcXDist);
+    text.x = Math.round(meta2.followX + meta2.jitterX + arcX);
+    text.y = Math.round(meta2.followY - rise - meta2.stackLift);
+    const s = meta2.baseScale * meta2.qualityScale * floatPopScale(age);
+    setScale(text, s);
+    text.alpha = floatAlpha(t);
+    return false;
+  }
+  function stackEntriesFrom(texts) {
+    var _a;
+    const out = [];
+    if (!texts) return out;
+    for (let i = 0; i < texts.length; i++) {
+      const meta2 = (_a = texts[i]) == null ? void 0 : _a.__ecuCombat;
+      if (meta2) out.push(meta2);
+    }
+    return out;
+  }
+  function ensureEntityTexts(entity) {
+    if (!entity.texts) entity.texts = [];
+    return entity.texts;
+  }
+  function entityHeadLocalY(entity) {
+    const w = host5();
+    let y = typeof w.get_height === "function" ? -w.get_height(entity) : -(entity.aheight || entity.height || 0);
+    if (entity.name_tag || entity.hp_bar) y -= 12;
+    return y;
+  }
+  function resolveColorName(args) {
+    if (!args || args.color == null) return void 0;
+    const c = String(args.color);
+    if (c === "red") return "damage";
+    if (c === "green") return "heal";
+    return c;
+  }
+  function sizeBoostFromArgs(args) {
+    if ((args == null ? void 0 : args.size) === "huge") return 1.35;
+    if ((args == null ? void 0 : args.size) === "large") return 1.2;
+    return 1;
+  }
+  function computeBaseScale(message, colorName, args) {
+    const importance = resolveFloatScale({
+      scale: args == null ? void 0 : args.scale,
+      kind: (args == null ? void 0 : args.kind) || (colorName === "crit" ? "crit" : void 0),
+      color: colorName,
+      text: message
+    });
+    if (typeof (args == null ? void 0 : args.scale) === "number" && args.scale > 0) return importance;
+    return importance * sizeBoostFromArgs(args);
+  }
+  function isCritish(colorName, args, message) {
+    if ((args == null ? void 0 : args.kind) === "crit" || colorName === "crit") return true;
+    if (message && / \d+(\.\d+)?X$/i.test(message)) return true;
+    return false;
+  }
+  function makeArcXDist(colorName, args, message) {
+    return nextFloatArcXDist({
+      crit: isCritish(colorName, args, message)
+    });
+  }
+  function stackGapForScale(baseScale) {
+    return Math.round(FLOAT_STACK_GAP_WORLD * Math.max(1, Math.min(2.2, baseScale)));
+  }
+  function headLocalY(entity, colorName, args) {
+    let y = entityHeadLocalY(entity);
+    if (colorName === "stun" || colorName === "freeze" || colorName === "burn" || colorName === "crit" || colorName === "sneak" || colorName === "supershot" || colorName === "quickpunch" || colorName === "mentalburst" || colorName === "poison") {
+      y -= 6;
+    }
+    if (typeof (args == null ? void 0 : args.y) === "number") y -= args.y;
+    if (typeof (args == null ? void 0 : args.offset) === "number") y += args.offset;
+    return y;
+  }
+  function refreshFloaterText(text, next) {
+    text.text = next;
+    if (typeof text.updateText === "function") {
+      try {
+        text.updateText();
+      } catch (e2) {
+      }
+    }
+  }
+  function createFloaterText(message, colorName, args, mergeAmount) {
+    var _a, _b;
+    const w = host5();
+    const Text = w.PIXI && w.PIXI.Text;
+    if (typeof Text !== "function") return null;
+    const msg = String(message != null ? message : "");
+    const tint = floatTextTint(colorName);
+    const q = textQuality();
+    const fontSize = 14 * q;
+    const style = combatTextStylePatch(tint, fontSize);
+    const text = new Text(msg, style);
+    text.type = "text";
+    text.alpha = 1;
+    text.roundPixels = true;
+    (_b = (_a = text.anchor) == null ? void 0 : _a.set) == null ? void 0 : _b.call(_a, 0.5, 1);
+    if (w.use_layers && w.text_layer) {
+      text.parentGroup = text.displayGroup = w.text_layer;
+    } else if (w.text_layer) {
+      text.displayGroup = w.text_layer;
+    }
+    const id = nextFloaterId();
+    const baseScale = computeBaseScale(msg, colorName, args);
+    const parsed = typeof mergeAmount === "number" ? null : parseMergeableFloater(msg);
+    text.__ecuCombat = {
+      id,
+      bornAt: performance.now(),
+      followX: 0,
+      followY: 0,
+      jitterX: floatJitterX(id),
+      arcXDist: makeArcXDist(colorName, args, msg),
+      stackLift: 0,
+      baseScale,
+      qualityScale: q > 1 ? 1 / q : 1,
+      color: colorName,
+      ...typeof mergeAmount === "number" ? { mergeAmount } : parsed ? { mergeAmount: parsed.amount } : {}
+    };
+    text.last_fade = /* @__PURE__ */ new Date();
+    text.anim_time = 1e3;
+    text.disp_m = 0;
+    if (typeof text.updateText === "function") {
+      try {
+        text.updateText();
+      } catch (e2) {
+      }
+    }
+    return text;
+  }
+  function tryMergeIntoExisting(list, message, colorName, args, nowMs4) {
+    const parsed = parseMergeableFloater(message);
+    if (!parsed) return false;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const live2 = list[i];
+      const meta2 = live2 == null ? void 0 : live2.__ecuCombat;
+      if (!live2 || !meta2) continue;
+      if (meta2.color !== colorName) continue;
+      if (typeof meta2.mergeAmount !== "number") continue;
+      const age = nowMs4 - meta2.bornAt;
+      if (age < 0 || age > FLOATER_MERGE_WINDOW_MS) continue;
+      meta2.mergeAmount += parsed.amount;
+      const next = formatMergedFloater(meta2.mergeAmount, parsed.amount);
+      meta2.bornAt = nowMs4;
+      meta2.baseScale = Math.max(
+        meta2.baseScale,
+        computeBaseScale(next, colorName, args)
+      );
+      refreshFloaterText(live2, next);
+      live2.alpha = 1;
+      setScale(live2, meta2.baseScale * meta2.qualityScale * floatPopScale(0));
+      return true;
+    }
+    return false;
+  }
+  function clearPendingCrit(entity) {
+    const pending2 = pendingCritByEntity.get(entity);
+    if (!pending2) return;
+    pendingCritByEntity.delete(entity);
+  }
+  function stashPendingCrit(entity, label, args) {
+    clearPendingCrit(entity);
+    pendingCritFlushSeq += 1;
+    const flushId = pendingCritFlushSeq;
+    const atMs = performance.now();
+    pendingCritByEntity.set(entity, { label, atMs, args, flushId });
+    window.setTimeout(() => {
+      var _a, _b, _c, _d;
+      const pending2 = pendingCritByEntity.get(entity);
+      if (!pending2 || pending2.flushId !== flushId) return;
+      pendingCritByEntity.delete(entity);
+      spawnOnEntityFresh(pending2.label, entity, {
+        ...pending2.args,
+        color: "crit",
+        scale: (_b = (_a = pending2.args) == null ? void 0 : _a.scale) != null ? _b : 1.65,
+        size: (_d = (_c = pending2.args) == null ? void 0 : _c.size) != null ? _d : "huge"
+      });
+    }, CRIT_PAIR_WINDOW_MS);
+  }
+  function spawnOnEntityFresh(message, entity, args) {
+    var _a;
+    const w = host5();
+    const colorName = resolveColorName(args);
+    const text = createFloaterText(message, colorName, args);
+    if (!text || !text.__ecuCombat) return;
+    const meta2 = text.__ecuCombat;
+    meta2.followX = 0;
+    meta2.followY = headLocalY(entity, colorName, args);
+    const list = ensureEntityTexts(entity);
+    applyFloatStackLift(
+      stackEntriesFrom(list),
+      meta2.followX,
+      meta2.followY,
+      stackGapForScale(meta2.baseScale)
+    );
+    text.x = Math.round(meta2.followX + meta2.jitterX);
+    text.y = Math.round(meta2.followY);
+    setScale(text, meta2.baseScale * meta2.qualityScale);
+    (_a = entity.addChild) == null ? void 0 : _a.call(entity, text);
+    list.splice(0, 0, text);
+    if ((args == null ? void 0 : args.s) && typeof w.sfx === "function") {
+      w.sfx(args.s, text.x, text.y);
+    }
+  }
+  function spawnOnEntity(message, entity, args) {
+    var _a;
+    const w = host5();
+    if (w.no_graphics || w.paused || entity._destroyed) return;
+    if (w.pixel_fonts && typeof w.pixel_fonts.defer === "function" && w.pixel_fonts.defer(message, () => spawnOnEntity(message, entity, args))) {
+      return;
+    }
+    if (w.mode && w.mode.dom_tests_pixi) return;
+    const msg = String(message != null ? message : "");
+    const colorName = resolveColorName(args);
+    const now = performance.now();
+    if (isCritMultiplierLabel(msg) && colorName === "crit") {
+      stashPendingCrit(entity, msg.trim(), args);
+      return;
+    }
+    const parsed = parseMergeableFloater(msg);
+    const pending2 = pendingCritByEntity.get(entity);
+    if (parsed && parsed.amount < 0 && pending2 && now - pending2.atMs <= CRIT_PAIR_WINDOW_MS) {
+      clearPendingCrit(entity);
+      const combined = formatCritFloater(parsed.amount, pending2.label);
+      spawnOnEntityFresh(combined, entity, {
+        ...args,
+        color: "crit",
+        scale: 1.65,
+        size: (args == null ? void 0 : args.size) || ((_a = pending2.args) == null ? void 0 : _a.size) || "huge",
+        kind: "crit"
+      });
+      return;
+    }
+    const list = ensureEntityTexts(entity);
+    if (tryMergeIntoExisting(list, msg, colorName, args, now)) return;
+    spawnOnEntityFresh(msg, entity, args);
+  }
+  function spawnOnMap(message, x, y, args) {
+    var _a;
+    const w = host5();
+    if (w.no_graphics || w.paused) return;
+    if (w.pixel_fonts && typeof w.pixel_fonts.defer === "function" && w.pixel_fonts.defer(message, () => spawnOnMap(message, x, y, args))) {
+      return;
+    }
+    if (w.mode && w.mode.dom_tests_pixi) return;
+    const msg = String(message != null ? message : "");
+    const colorName = resolveColorName(args);
+    const now = performance.now();
+    const parsed = parseMergeableFloater(msg);
+    if (parsed) {
+      for (const live2 of orphanFloaters) {
+        const meta3 = live2.__ecuCombat;
+        if (!meta3) continue;
+        if (meta3.color !== colorName) continue;
+        if (typeof meta3.mergeAmount !== "number") continue;
+        const age = now - meta3.bornAt;
+        if (age < 0 || age > FLOATER_MERGE_WINDOW_MS) continue;
+        const dx = meta3.followX - x;
+        const dy = meta3.followY - y;
+        if (dx * dx + dy * dy > 18 * 18) continue;
+        meta3.mergeAmount += parsed.amount;
+        const next = formatMergedFloater(meta3.mergeAmount, parsed.amount);
+        meta3.bornAt = now;
+        meta3.baseScale = Math.max(
+          meta3.baseScale,
+          computeBaseScale(next, colorName, args)
+        );
+        refreshFloaterText(live2, next);
+        live2.alpha = 1;
+        setScale(live2, meta3.baseScale * meta3.qualityScale * floatPopScale(0));
+        return;
+      }
+    }
+    const text = createFloaterText(msg, colorName, args);
+    if (!text || !text.__ecuCombat) return;
+    let yy = y;
+    if (typeof (args == null ? void 0 : args.y) === "number") yy -= args.y;
+    if (typeof (args == null ? void 0 : args.offset) === "number") yy += args.offset;
+    const meta2 = text.__ecuCombat;
+    meta2.followX = x;
+    meta2.followY = yy;
+    const orphans = [];
+    for (const live2 of orphanFloaters) {
+      if (live2.__ecuCombat) orphans.push(live2.__ecuCombat);
+    }
+    applyFloatStackLift(
+      orphans,
+      meta2.followX,
+      meta2.followY,
+      stackGapForScale(meta2.baseScale)
+    );
+    text.x = Math.round(meta2.followX + meta2.jitterX);
+    text.y = Math.round(meta2.followY);
+    setScale(text, meta2.baseScale * meta2.qualityScale);
+    const parent = (args == null ? void 0 : args.parent) || w.map;
+    (_a = parent == null ? void 0 : parent.addChild) == null ? void 0 : _a.call(parent, text);
+    orphanFloaters.add(text);
+    ensureOrphanTicker();
+    if ((args == null ? void 0 : args.s) && typeof w.sfx === "function") {
+      w.sfx(args.s, text.x, text.y);
+    }
+  }
+  function tickOrphans(nowMs4) {
+    if (orphanFloaters.size === 0) return;
+    const dead = [];
+    for (const text of orphanFloaters) {
+      if (applyMotion(text, nowMs4)) dead.push(text);
+    }
+    for (let i = 0; i < dead.length; i++) orphanFloaters.delete(dead[i]);
+  }
+  function ensureOrphanTicker() {
+    if (orphanRaf) return;
+    const loop = () => {
+      orphanRaf = 0;
+      tickOrphans(performance.now());
+      if (orphanFloaters.size > 0) {
+        orphanRaf = window.requestAnimationFrame(loop);
+      }
+    };
+    orphanRaf = window.requestAnimationFrame(loop);
+  }
+  function wrappedDTextNew(message, entity, args) {
+    if (!isCombatTextEnabled()) {
+      stockDTextNew == null ? void 0 : stockDTextNew(message, entity, args);
+      return;
+    }
+    spawnOnEntity(message, entity, args);
+  }
+  function wrappedDText(message, x, y, args) {
+    if (!isCombatTextEnabled()) {
+      stockDText == null ? void 0 : stockDText(message, x, y, args);
+      return;
+    }
+    const w = host5();
+    if (w.mode && w.mode.dom_tests_pixi) return;
+    if (w.no_graphics || w.paused) return;
+    if (isObject(x) && x._destroyed) return;
+    if (isObject(x)) {
+      const entity = x;
+      if (entity.type && w.mode && w.mode.use_new_d_texts) {
+        wrappedDTextNew(message, entity, y || void 0);
+        return;
+      }
+      if (typeof entity.addChild === "function") {
+        spawnOnEntity(message, entity, y || void 0);
+        return;
+      }
+      const gx = typeof w.get_x === "function" ? w.get_x(entity) : typeof entity.real_x === "number" ? entity.real_x : typeof entity.x === "number" ? entity.x : 0;
+      const gy = typeof w.get_y === "function" ? w.get_y(entity) : typeof entity.real_y === "number" ? entity.real_y : typeof entity.y === "number" ? entity.y : 0;
+      const h = entity.aheight || entity.height || 14;
+      let yy = gy - h - (entity.hp_bar && 15 || 2);
+      if (entity.mscale === 2) yy += 14;
+      spawnOnMap(message, gx, yy, y || void 0);
+      return;
+    }
+    spawnOnMap(
+      message,
+      typeof x === "number" ? x : 0,
+      typeof y === "number" ? y : 0,
+      args
+    );
+  }
+  function wrappedStepDTexts(entity, add) {
+    if (!entity || !entity.texts || !entity.texts.length) return;
+    const now = performance.now();
+    const toRemove = [];
+    let hasStock = false;
+    for (let i = 0; i < entity.texts.length; i++) {
+      const text = entity.texts[i];
+      if (!text) continue;
+      if (text.__ecuCombat) {
+        if (applyMotion(text, now)) toRemove.push(i);
+        continue;
+      }
+      hasStock = true;
+    }
+    for (let i = toRemove.length - 1; i >= 0; i--) {
+      entity.texts.splice(toRemove[i], 1);
+    }
+    if (hasStock && stockStepDTexts) {
+      stockStepDTexts(entity, add);
+    }
+  }
+  function isOurDText(fn) {
+    return fn === wrappedDText;
+  }
+  function isOurDTextNew(fn) {
+    return fn === wrappedDTextNew;
+  }
+  function isOurStep(fn) {
+    return fn === wrappedStepDTexts;
+  }
+  function tryBind2() {
+    const w = host5();
+    let bound = false;
+    if (typeof w.d_text === "function") {
+      if (isOurDText(w.d_text)) {
+        stockDText = w.__ecuDTextStock || stockDText;
+        bound = true;
+      } else {
+        stockDText = w.d_text;
+        w.__ecuDTextStock = w.d_text;
+        w.d_text = wrappedDText;
+        bound = true;
+      }
+    }
+    if (typeof w.d_text_new === "function") {
+      if (isOurDTextNew(w.d_text_new)) {
+        stockDTextNew = w.__ecuDTextNewStock || stockDTextNew;
+      } else {
+        stockDTextNew = w.d_text_new;
+        w.__ecuDTextNewStock = w.d_text_new;
+        w.d_text_new = wrappedDTextNew;
+      }
+      bound = true;
+    }
+    if (typeof w.step_d_texts === "function") {
+      if (isOurStep(w.step_d_texts)) {
+        stockStepDTexts = w.__ecuStepDTextsStock || stockStepDTexts;
+      } else {
+        stockStepDTexts = w.step_d_texts;
+        w.__ecuStepDTextsStock = w.step_d_texts;
+        w.step_d_texts = wrappedStepDTexts;
+      }
+      bound = true;
+    }
+    return bound && typeof w.d_text === "function";
+  }
+  function reassertWrap3() {
+    const w = host5();
+    if (typeof w.d_text === "function" && !isOurDText(w.d_text)) tryBind2();
+    if (typeof w.d_text_new === "function" && !isOurDTextNew(w.d_text_new)) {
+      tryBind2();
+    }
+    if (typeof w.step_d_texts === "function" && !isOurStep(w.step_d_texts)) {
+      tryBind2();
+    }
+  }
+  function fullyBound() {
+    const w = host5();
+    return typeof w.d_text === "function" && isOurDText(w.d_text) && typeof w.step_d_texts === "function" && isOurStep(w.step_d_texts);
+  }
+  function emitSyntheticFloaters(data) {
+    if (!isCombatTextEnabled()) return;
+    const w = host5();
+    if (w.no_graphics || w.paused) return;
+    const crumbs = syntheticFloatersFromHit(data);
+    if (!crumbs.length) return;
+    const dText = w.d_text;
+    if (typeof dText !== "function") return;
+    for (let i = 0; i < crumbs.length; i++) {
+      const crumb = crumbs[i];
+      const ent = findEntityById(crumb.targetId);
+      if (!ent || typeof ent.addChild !== "function" || ent._destroyed) continue;
+      dText(crumb.text, ent, {
+        color: crumb.color,
+        kind: crumb.kind
+      });
+    }
+  }
+  function onHitSynthetic(data) {
+    const w = host5();
+    const run = () => emitSyntheticFloaters(data);
+    if (typeof w.draw_trigger === "function") w.draw_trigger(run);
+    else run();
+  }
+  function tryBindHitSynth() {
+    const w = host5();
+    if (hitSynthBound) return true;
+    const socket = w.socket;
+    if (!socket || typeof socket.on !== "function") return false;
+    socket.on("hit", onHitSynthetic);
+    hitSynthBound = true;
+    return true;
+  }
+  function installCombatText() {
+    if (installed15) return;
+    installed15 = true;
+    const w = host5();
+    w.__ecuCombatTextInstalled = true;
+    tryBind2();
+    tryBindHitSynth();
+    reassertId3 = window.setInterval(reassertWrap3, 5e3);
+    if (!fullyBound()) {
+      const started2 = Date.now();
+      pollId4 = window.setInterval(() => {
+        tryBind2();
+        if (fullyBound() || Date.now() - started2 > 6e4) {
+          if (pollId4 != null) {
+            window.clearInterval(pollId4);
+            pollId4 = null;
+          }
+        }
+      }, 250);
+    }
+    if (!hitSynthBound) {
+      const started2 = Date.now();
+      socketPollId = window.setInterval(() => {
+        if (tryBindHitSynth() || Date.now() - started2 > 6e4) {
+          if (socketPollId != null) {
+            window.clearInterval(socketPollId);
+            socketPollId = null;
+          }
+        }
+      }, 250);
+    }
+  }
+
   // src/debug/phoneOverlayFixtures.ts
   var BAG_SYNC_STAMP_KEY2 = "__ecuBagSyncedAt";
   function seedObservingBag() {
@@ -105733,6 +106634,7 @@ progress.comm-ui-mp-bar::-webkit-progress-value {
     installGameFpsCap();
     installGameRenderScale();
     installEmoteFxMute();
+    installCombatText();
     seedPhoneOverlayFixtures();
     installFarmPreviewSeedHook();
     let domContainer = document.querySelector("#comm-ui");

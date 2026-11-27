@@ -118,6 +118,28 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.20.0",
+    title: "0.20.0",
+    date: "2026-11-27",
+    summary:
+      "Modern combat text with arcs, merged hits, and shield MP feedback — toggle under Settings → Drawings.",
+    highlights: [
+      {
+        label: "Combat text",
+        detail:
+          "Hits and heals float with a clean rise, side arc, and spawn punch. Bigger hits read bigger, rapid hits on the same target merge, and crits show as one crumb (like −288 2X). Settings → Drawings → Combat text turns it off for stock Adventure Land floaters.",
+        kind: "feature",
+      },
+      {
+        label: "Shield & steal feedback",
+        detail:
+          "Mana Shield shows a blue −MP when it absorbs a hit. Aether Shield and Guardian's Oath restore float as +MP. Lifesteal and manasteal float on the attacker.",
+        kind: "feature",
+      },
+    ],
+    items: [],
+  },
+  {
     id: "0.19.5",
     title: "0.19.5",
     date: "2026-11-18",

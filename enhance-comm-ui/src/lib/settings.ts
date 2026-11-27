@@ -289,6 +289,11 @@ export type CommUiSettings = {
    */
   worldOverlayEnabled: boolean;
   /**
+   * Modern scrolling combat text (Prism SCT juice on stock `d_text`).
+   * Off restores Adventure Land's stock floaters.
+   */
+  combatTextEnabled: boolean;
+  /**
    * Fixed stock `draw()` FPS while focused (0 = off). Experimental.
    */
   gameFpsCap: GameFpsCap;
@@ -393,6 +398,7 @@ const DEFAULTS: CommUiSettings = {
   setupWizardDone: false,
   hudDensity: "auto",
   worldOverlayEnabled: true,
+  combatTextEnabled: true,
   gameFpsCap: GAME_FPS_CAP_OFF,
   gameFpsCapWhenHidden: false,
   gameFpsCapWhenBlurred: false,
@@ -734,6 +740,7 @@ function migrate(parsed: any): CommUiSettings {
     metersHidden: !!parsed.metersHidden,
     hudDensity: normalizeHudDensity(parsed.hudDensity),
     worldOverlayEnabled: parsed.worldOverlayEnabled !== false,
+    combatTextEnabled: parsed.combatTextEnabled !== false,
     gameFpsCap: normalizeGameFpsCap(parsed.gameFpsCap),
     gameFpsCapWhenHidden: !!parsed.gameFpsCapWhenHidden,
     gameFpsCapWhenBlurred: !!parsed.gameFpsCapWhenBlurred,
@@ -873,6 +880,7 @@ function freshDefaults(): CommUiSettings {
     metersHidden: false,
     hudDensity: "auto",
     worldOverlayEnabled: true,
+    combatTextEnabled: true,
     worldWheelZoomEnabled: true,
     cameraJoystickSide: "left",
     phoneHudVisible: {},
@@ -989,6 +997,9 @@ export function patchSettings(partial: SettingsPatch): CommUiSettings {
   }
   if (typeof partial.worldOverlayEnabled === "boolean") {
     next.worldOverlayEnabled = partial.worldOverlayEnabled;
+  }
+  if (typeof partial.combatTextEnabled === "boolean") {
+    next.combatTextEnabled = partial.combatTextEnabled;
   }
   if (partial.gameFpsCap != null) {
     next.gameFpsCap = normalizeGameFpsCap(partial.gameFpsCap);
