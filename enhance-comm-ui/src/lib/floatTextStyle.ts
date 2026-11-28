@@ -5,8 +5,8 @@
 
 import { detectViewportProfile } from "./viewport";
 
-/** Floater life matches Prism `FLOATER_LIFE_MS`. */
-export const FLOAT_TEXT_LIFE_MS = 1100;
+/** Floater life — long enough to read the whole fountain arc. */
+export const FLOAT_TEXT_LIFE_MS = 2000;
 
 /** AL `d_text` named colors → 0xRRGGBB (expanded for Prism SCT). */
 export function floatTextTint(color: string | undefined): number {

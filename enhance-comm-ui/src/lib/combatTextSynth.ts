@@ -14,6 +14,8 @@ export type HitLike = {
   avoid?: unknown;
   heal?: unknown;
   damage?: unknown;
+  /** Hit tag — `"burn"` for G.conditions.burned ticks. */
+  source?: unknown;
   mp_damage?: unknown;
   /** Aether Shield MP restore on the hit target. */
   mp_restored?: unknown;

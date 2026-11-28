@@ -57,7 +57,7 @@ function simulateEntityCrumbs(
         if (age < 0 || age > FLOATER_MERGE_WINDOW_MS) continue;
         cur.mergeAmount += parsed.amount;
         cur.text = formatMergedFloater(cur.mergeAmount, parsed.amount);
-        cur.bornAt = call.atMs;
+        // Keep bornAt — rewinding snaps the fountain back to spawn.
         merged = true;
         break;
       }

@@ -38,6 +38,11 @@ import {
   normalizeMinimapBgMode,
   type MinimapBgMode,
 } from "./minimapPrefs";
+import {
+  COMBAT_TEXT_PREFS_CURRENT,
+  normalizeCombatTextPrefs,
+  type CombatTextPrefs,
+} from "./combatTextSettings";
 import { clampWorldFov } from "./worldFov";
 import { clampWorldZoom } from "./worldZoom";
 import {
@@ -293,6 +298,8 @@ export type CommUiSettings = {
    * Off restores Adventure Land's stock floaters.
    */
   combatTextEnabled: boolean;
+  /** NameplateSCT-shaped SCT knobs (size/α/off-target/small hits/merge). */
+  combatText: CombatTextPrefs;
   /**
    * Fixed stock `draw()` FPS while focused (0 = off). Experimental.
    */
@@ -399,6 +406,7 @@ const DEFAULTS: CommUiSettings = {
   hudDensity: "auto",
   worldOverlayEnabled: true,
   combatTextEnabled: true,
+  combatText: { ...COMBAT_TEXT_PREFS_CURRENT },
   gameFpsCap: GAME_FPS_CAP_OFF,
   gameFpsCapWhenHidden: false,
   gameFpsCapWhenBlurred: false,
@@ -741,6 +749,7 @@ function migrate(parsed: any): CommUiSettings {
     hudDensity: normalizeHudDensity(parsed.hudDensity),
     worldOverlayEnabled: parsed.worldOverlayEnabled !== false,
     combatTextEnabled: parsed.combatTextEnabled !== false,
+    combatText: normalizeCombatTextPrefs(parsed.combatText),
     gameFpsCap: normalizeGameFpsCap(parsed.gameFpsCap),
     gameFpsCapWhenHidden: !!parsed.gameFpsCapWhenHidden,
     gameFpsCapWhenBlurred: !!parsed.gameFpsCapWhenBlurred,
@@ -881,6 +890,7 @@ function freshDefaults(): CommUiSettings {
     hudDensity: "auto",
     worldOverlayEnabled: true,
     combatTextEnabled: true,
+    combatText: { ...COMBAT_TEXT_PREFS_CURRENT },
     worldWheelZoomEnabled: true,
     cameraJoystickSide: "left",
     phoneHudVisible: {},
@@ -1000,6 +1010,12 @@ export function patchSettings(partial: SettingsPatch): CommUiSettings {
   }
   if (typeof partial.combatTextEnabled === "boolean") {
     next.combatTextEnabled = partial.combatTextEnabled;
+  }
+  if (partial.combatText != null) {
+    next.combatText = normalizeCombatTextPrefs({
+      ...current.combatText,
+      ...partial.combatText,
+    });
   }
   if (partial.gameFpsCap != null) {
     next.gameFpsCap = normalizeGameFpsCap(partial.gameFpsCap);

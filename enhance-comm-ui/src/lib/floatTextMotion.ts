@@ -4,21 +4,45 @@
  * Renderer applies these on top of AL `d_text` intent.
  */
 
-export const FLOAT_RISE_WORLD = 36;
+import { magnitudeScaleFromAvg } from "./combatTextSettings";
+
+/** End rise above the entity head — keep short so arcs stay near the body. */
+export const FLOAT_RISE_WORLD = 34;
 /** Soft gap when stacking floaters on the same target (AL `shift_d_texts`). */
-export const FLOAT_STACK_GAP_WORLD = 12;
+export const FLOAT_STACK_GAP_WORLD = 14;
 /** Cluster radius for stack detection (world units). */
-export const FLOAT_STACK_RADIUS_WORLD = 18;
-export const FLOAT_JITTER_RANGE = 12;
+export const FLOAT_STACK_RADIUS_WORLD = 22;
+/** Wider scatter so packed AoE floaters don't sit on one pixel. */
+export const FLOAT_JITTER_RANGE = 28;
 export const FLOAT_POP_MS = 140;
 export const FLOAT_POP_PEAK = 1.28;
-/** Hold full opacity until this life fraction, then fade. */
-export const FLOAT_FADE_START = 0.65;
+/** Hold full opacity until this life fraction, then fade (while still drifting). */
+export const FLOAT_FADE_START = 0.72;
 
 /** Cubic ease-out for rise (reads heavier than linear). */
 export function floatEaseOutCubic(t: number): number {
   const u = Math.min(1, Math.max(0, t));
   return 1 - (1 - u) ** 3;
+}
+
+/** Smooth fountain travel — not front-loaded like ease-out alone. */
+export function floatEaseInOutCubic(t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  if (u < 0.5) return 4 * u * u * u;
+  return 1 - (-2 * u + 2) ** 3 / 2;
+}
+
+/** Gentler than cubic — keeps mid-life near mid-path. */
+export function floatEaseInOutQuad(t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  if (u < 0.5) return 2 * u * u;
+  return 1 - (-2 * u + 2) ** 2 / 2;
+}
+
+/** Fast launch, soft settle — milder than cubic so the end doesn't race. */
+export function floatEaseOutQuad(t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  return 1 - (1 - u) * (1 - u);
 }
 
 /** Two-stage alpha: readable longer, then a clean exit. */
@@ -48,35 +72,47 @@ export function floatJitterX(id: string, range = FLOAT_JITTER_RANGE): number {
   return ((h >>> 0) % span) - range;
 }
 
+/** Parse a signed dig / heal amount from floater text; 0 if none. */
+export function parseMagnitudeAmount(text: string | undefined): number {
+  if (!text) return 0;
+  const trimmed = text.trim();
+  if (/^\d+(\.\d+)?X$/i.test(trimmed)) return 0;
+  const m = trimmed.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /**
- * Bigger hits read bigger (D3 / Destiny-style magnitude tiers).
+ * Bigger hits read bigger relative to the target's recent average.
+ * Absolute dig size alone made high-level farms all-large.
  * Skips multiplier labels (`2X`) and non-numeric crumbs (`EVADE`).
  */
-export function magnitudeScaleFromText(text: string | undefined): number {
-  if (!text) return 1;
-  const trimmed = text.trim();
-  if (/^\d+(\.\d+)?X$/i.test(trimmed)) return 1;
-  const m = trimmed.match(/(\d+(?:\.\d+)?)/);
-  if (!m) return 1;
-  const n = Number(m[1]);
-  if (!Number.isFinite(n)) return 1;
-  if (n < 25) return 0.92;
-  if (n < 80) return 1;
-  if (n < 200) return 1.12;
-  if (n < 500) return 1.28;
-  if (n < 1500) return 1.45;
-  return 1.6;
+export function magnitudeScaleFromText(
+  text: string | undefined,
+  avg = 0,
+): number {
+  return magnitudeScaleFromAvg(parseMagnitudeAmount(text), avg);
 }
 
 /**
  * Crit / importance × magnitude. Explicit `scale` is the importance base;
- * magnitude still soft-scales numeric amounts so huge hits read huge.
+ * magnitude soft-scales vs recent hit average when provided.
  */
 export function resolveFloatScale(input: {
   scale?: number;
   kind?: string;
   color?: string;
   text?: string;
+  /** Miss / aggro / status / shout callout (vertical + embiggen). */
+  status?: boolean;
+  /** Recent damage average for this target (0 = cold / neutral). */
+  avg?: number;
+  /**
+   * Explicit amount for relative magnitude (e.g. burn intensity).
+   * When set, overrides parsing `text`.
+   */
+  magnitudeAmount?: number;
 }): number {
   let importance = 1;
   if (typeof input.scale === "number" && input.scale > 0) {
@@ -85,14 +121,29 @@ export function resolveFloatScale(input: {
     importance = 1.6;
   } else if (input.color === "crit") {
     importance = 1.55;
+  } else if (
+    input.status ||
+    input.kind === "status" ||
+    input.kind === "aggro" ||
+    input.kind === "miss"
+  ) {
+    // EVADE / GRR / RESIST / stun / shouts — bigger than digs.
+    importance = 1.65;
   } else if (input.color === "stun" && input.text && /X$/i.test(input.text)) {
     importance = 1.45;
   } else if (input.color === "stun") {
     importance = 1.35;
   } else if (input.color === "burst" || input.color === "poison") {
     importance = 1.25;
+  } else if (input.color === "burn" || input.kind === "burn") {
+    // Mild bump so burn ticks read as DoT, not white-hit twins.
+    importance = 1.12;
   }
-  return importance * magnitudeScaleFromText(input.text);
+  const avg = typeof input.avg === "number" && input.avg > 0 ? input.avg : 0;
+  if (typeof input.magnitudeAmount === "number" && input.magnitudeAmount > 0) {
+    return importance * magnitudeScaleFromAvg(input.magnitudeAmount, avg);
+  }
+  return importance * magnitudeScaleFromText(input.text, avg);
 }
 
 export function floatRiseOffset(t: number, riseWorld = FLOAT_RISE_WORLD): number {
@@ -100,14 +151,36 @@ export function floatRiseOffset(t: number, riseWorld = FLOAT_RISE_WORLD): number
 }
 
 /**
- * NameplateSCT fountain X travel (defaults: ability/auto → fountain,
- * crit/miss → verticalUp with no lateral arc).
- * We keep the sideways sweep while rising; no fountain Y fall-back (AL top-down).
+ * NameplateSCT fountain: alternate L/R, linear X, Y parabola (up then fall).
+ * Crits get a short L/R fan. Packs widen normal arcs.
+ * (Mik's SCT is mostly straight scroll lanes — fountain is the NameplateSCT feel.)
  */
-export const FLOAT_ARC_X_MIN = 22;
-export const FLOAT_ARC_X_MAX = 48;
+export const FLOAT_ARC_X_MIN = 40;
+export const FLOAT_ARC_X_MAX = 90;
+/** Crits: narrow L/R fan — mainly up, enough to unstack the column. */
+export const FLOAT_CRIT_ARC_X_MIN = 10;
+export const FLOAT_CRIT_ARC_X_MAX = 22;
+/** NameplateSCT ANIMATION_ARC_Y_TOP_* (world units). */
+export const FLOAT_ARC_TOP_MIN = 14;
+export const FLOAT_ARC_TOP_MAX = 36;
+/** NameplateSCT ANIMATION_ARC_Y_BOTTOM_* as negative end rise. */
+export const FLOAT_ARC_BOTTOM_MIN = 8;
+export const FLOAT_ARC_BOTTOM_MAX = 28;
+/** World radius for “other targets nearby” (arc widen + pack Y). */
+export const FLOAT_ARC_CROWD_RADIUS = 64;
+/** Local Y gap between packed targets so their numbers don't share one column. */
+export const FLOAT_PACK_Y_GAP = 12;
 
-/** NameplateSCT-style alternating left/right for fountain spawns. */
+/**
+ * NameplateSCT fountain Y anchors (rise space: +up).
+ * Mid peaking at `arcTop`, ending at `arcBottom` (usually below spawn).
+ */
+export type FloatArcShape = {
+  arcTop: number;
+  arcBottom: number;
+};
+
+/** NameplateSCT-style alternating left/right. */
 let arcDirection: 1 | -1 = 1;
 
 /** Test / harness reset. */
@@ -116,22 +189,172 @@ export function __resetFloatArcDirectionForTests(): void {
 }
 
 /**
- * Next fountain arc X distance (signed). Crits return 0 (verticalUp).
- * Non-crits flip `arcDirection` like NameplateSCT's `arcDirection = arcDirection * -1`.
+ * Widen only from nearby *other* targets — not your own live crumbs.
+ * 0–1 neighbours → base arc; packs push the outer end target out.
  */
-export function nextFloatArcXDist(opts?: { crit?: boolean }): number {
-  if (opts?.crit) return 0;
-  const sign = arcDirection;
-  arcDirection = arcDirection === 1 ? -1 : 1;
-  const span = FLOAT_ARC_X_MAX - FLOAT_ARC_X_MIN + 1;
-  const dist =
-    FLOAT_ARC_X_MIN + Math.floor(Math.random() * span);
-  return sign * dist;
+export function floatDensityArcMul(nearbyTargets: number): number {
+  if (nearbyTargets >= 12) return 2.1;
+  if (nearbyTargets >= 8) return 1.75;
+  if (nearbyTargets >= 5) return 1.45;
+  if (nearbyTargets >= 3) return 1.25;
+  if (nearbyTargets >= 2) return 1.12;
+  return 1;
 }
 
-/** Ease-out lateral offset for life fraction `t` (0→1). */
+export type FloatMotionLane = "fountain" | "critFan" | "vertical" | "heal";
+
+/**
+ * Next fountain end X (signed).
+ * Vertical / heal → 0. Crit fan → short L/R. Else density fountain.
+ */
+export function nextFloatArcXDist(opts?: {
+  lane?: FloatMotionLane;
+  /** @deprecated prefer `lane: "critFan"` */
+  crit?: boolean;
+  /** @deprecated prefer `lane: "vertical"` */
+  vertical?: boolean;
+  /** Other mobs in the farm blob (not self floaters). */
+  crowd?: number;
+  /** Optional explicit density multiplier (defaults from `crowd`). */
+  density?: number;
+}): number {
+  const lane =
+    opts?.lane ||
+    (opts?.vertical ? "vertical" : opts?.crit ? "critFan" : "fountain");
+  if (lane === "vertical" || lane === "heal") return 0;
+  const side = arcDirection;
+  arcDirection = arcDirection === 1 ? -1 : 1;
+  if (lane === "critFan") {
+    const dist =
+      FLOAT_CRIT_ARC_X_MIN +
+      Math.random() * (FLOAT_CRIT_ARC_X_MAX - FLOAT_CRIT_ARC_X_MIN);
+    return Math.round(side * dist);
+  }
+  const crowd =
+    typeof opts?.crowd === "number" && opts.crowd > 0 ? opts.crowd : 0;
+  const density =
+    typeof opts?.density === "number" && opts.density > 0
+      ? opts.density
+      : floatDensityArcMul(crowd);
+  const min = FLOAT_ARC_X_MIN;
+  const max = Math.max(min + 1, Math.round(FLOAT_ARC_X_MAX * density));
+  const dist = min + Math.random() * (max - min);
+  return Math.round(side * dist);
+}
+
+/**
+ * Random NameplateSCT Y anchors by lane.
+ * Vertical/status: tall rise. Heal: shorter classic rise. Crit: mild fountain.
+ */
+export function nextFloatArcShape(opts?: {
+  lane?: FloatMotionLane;
+  /** @deprecated prefer `lane` */
+  crit?: boolean;
+  /** @deprecated prefer `lane` */
+  vertical?: boolean;
+}): FloatArcShape {
+  const lane =
+    opts?.lane ||
+    (opts?.vertical ? "vertical" : opts?.crit ? "critFan" : "fountain");
+  if (lane === "vertical") {
+    return {
+      arcTop: Math.round(42 + Math.random() * 14),
+      arcBottom: 0,
+    };
+  }
+  if (lane === "heal") {
+    return {
+      arcTop: Math.round(26 + Math.random() * 10),
+      arcBottom: 0,
+    };
+  }
+  if (lane === "critFan") {
+    return {
+      arcTop: Math.round(20 + Math.random() * 16),
+      arcBottom: -Math.round(4 + Math.random() * 10),
+    };
+  }
+  return {
+    arcTop: Math.round(
+      FLOAT_ARC_TOP_MIN +
+        Math.random() * (FLOAT_ARC_TOP_MAX - FLOAT_ARC_TOP_MIN),
+    ),
+    arcBottom: -Math.round(
+      FLOAT_ARC_BOTTOM_MIN +
+        Math.random() * (FLOAT_ARC_BOTTOM_MAX - FLOAT_ARC_BOTTOM_MIN),
+    ),
+  };
+}
+
+/**
+ * Vertical band for a target inside a packed group (sorted by world Y, then id).
+ * index 0..(n-1) → centered offsets so each mob's SCT aligns on its own row.
+ */
+export function floatPackYOffset(index: number, packSize: number, gap = FLOAT_PACK_Y_GAP): number {
+  if (packSize <= 1) return 0;
+  const mid = (packSize - 1) / 2;
+  return Math.round((index - mid) * gap);
+}
+
+/** Ease-out lateral only (kept for tests / simple callers). */
 export function floatArcOffsetX(t: number, arcXDist: number): number {
   return floatEaseOutCubic(t) * arcXDist;
+}
+
+/**
+ * NameplateSCT path:
+ * - vertical (`arcXDist === 0`): ease-out rise to `arcTop` (status / aggro)
+ * - fountain: linear X + quadratic Y through (0 → top @ mid → bottom)
+ * `t` is life fraction (0…1). Positive `rise` is up (AL subtracts from followY).
+ */
+export function floatFountainOffset(
+  t: number,
+  arcXDist: number,
+  shape?: FloatArcShape,
+): { x: number; rise: number } {
+  const progress = Math.min(1, Math.max(0, t));
+  const yTop = shape?.arcTop ?? FLOAT_ARC_TOP_MIN + 8;
+  if (!arcXDist) {
+    return {
+      x: 0,
+      rise: floatEaseOutQuad(progress) * yTop,
+    };
+  }
+  const yStart = 0;
+  const yBottom = shape?.arcBottom ?? -FLOAT_ARC_BOTTOM_MIN;
+  // Same coefficients as NameplateSCT.lua `arcPath`.
+  const a = -2 * yStart + 4 * yTop - 2 * yBottom;
+  const b = -3 * yStart + 4 * yTop - yBottom;
+  const rise = -a * progress * progress + b * progress + yStart;
+  return {
+    x: progress * arcXDist,
+    rise,
+  };
+}
+
+/**
+ * Map floater life fraction → fountain progress.
+ * Full-life travel so crumbs don't park at the end then vanish.
+ */
+export function floatMotionProgress(lifeT: number): number {
+  return Math.min(1, Math.max(0, lifeT));
+}
+
+/**
+ * Soft life bump on merge — never rewind past current fountain progress.
+ * Only pulls age back when already in the fade window so the total stays readable.
+ */
+export function bumpFloaterBornAtOnMerge(
+  bornAt: number,
+  nowMs: number,
+  lifeMs: number,
+  fadeStart = FLOAT_FADE_START,
+): number {
+  const age = nowMs - bornAt;
+  if (!(lifeMs > 0) || age <= 0) return bornAt;
+  const softAge = lifeMs * fadeStart;
+  if (age <= softAge) return bornAt;
+  return nowMs - softAge;
 }
 
 /**

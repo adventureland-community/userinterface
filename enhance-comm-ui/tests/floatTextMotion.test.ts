@@ -2,18 +2,32 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyFloatStackLift,
+  bumpFloaterBornAtOnMerge,
   floatAlpha,
   floatArcOffsetX,
+  floatEaseInOutCubic,
+  floatEaseInOutQuad,
   floatEaseOutCubic,
+  floatEaseOutQuad,
+  floatFountainOffset,
   floatJitterX,
+  floatMotionProgress,
   floatPopScale,
   floatRiseOffset,
+  FLOAT_ARC_TOP_MAX,
+  FLOAT_ARC_TOP_MIN,
+  FLOAT_ARC_X_MAX,
+  FLOAT_ARC_X_MIN,
+  FLOAT_CRIT_ARC_X_MAX,
+  FLOAT_CRIT_ARC_X_MIN,
   FLOAT_FADE_START,
   FLOAT_POP_MS,
   FLOAT_POP_PEAK,
   FLOAT_RISE_WORLD,
   __resetFloatArcDirectionForTests,
+  floatPackYOffset,
   magnitudeScaleFromText,
+  nextFloatArcShape,
   nextFloatArcXDist,
   resolveFloatScale,
 } from "../src/lib/floatTextMotion";
@@ -23,6 +37,32 @@ describe("floatEaseOutCubic", () => {
     assert.equal(floatEaseOutCubic(0), 0);
     assert.equal(floatEaseOutCubic(1), 1);
     assert.ok(floatEaseOutCubic(0.5) > 0.5);
+  });
+});
+
+describe("floatEaseInOutCubic", () => {
+  it("starts at 0, ends at 1, and is symmetric around mid", () => {
+    assert.equal(floatEaseInOutCubic(0), 0);
+    assert.equal(floatEaseInOutCubic(1), 1);
+    assert.ok(Math.abs(floatEaseInOutCubic(0.5) - 0.5) < 1e-9);
+    assert.ok(floatEaseInOutCubic(0.25) < 0.25);
+  });
+});
+
+describe("floatEaseInOutQuad", () => {
+  it("is gentler than cubic at quarter life", () => {
+    assert.equal(floatEaseInOutQuad(0), 0);
+    assert.equal(floatEaseInOutQuad(1), 1);
+    assert.ok(floatEaseInOutQuad(0.25) > floatEaseInOutCubic(0.25));
+  });
+});
+
+describe("floatEaseOutQuad", () => {
+  it("launches faster than ease-in-out, milder than cubic out", () => {
+    assert.equal(floatEaseOutQuad(0), 0);
+    assert.equal(floatEaseOutQuad(1), 1);
+    assert.ok(floatEaseOutQuad(0.2) > floatEaseInOutQuad(0.2));
+    assert.ok(floatEaseOutQuad(0.2) < floatEaseOutCubic(0.2));
   });
 });
 
@@ -50,19 +90,23 @@ describe("floatJitterX", () => {
     assert.equal(floatJitterX("float-1"), floatJitterX("float-1"));
     assert.notEqual(floatJitterX("float-1"), floatJitterX("float-2"));
     const j = floatJitterX("float-9");
-    assert.ok(j >= -12 && j <= 12);
+    assert.ok(j >= -28 && j <= 28);
   });
 });
 
 describe("magnitudeScaleFromText", () => {
-  it("tiers numeric hits and ignores multiplier labels", () => {
+  it("scales vs average and ignores multiplier labels", () => {
     assert.equal(magnitudeScaleFromText("EVADE"), 1);
     assert.equal(magnitudeScaleFromText("2X"), 1);
-    assert.ok(magnitudeScaleFromText("-10")! < 1);
-    assert.equal(magnitudeScaleFromText("-50"), 1);
-    assert.ok(magnitudeScaleFromText("-142")! > 1);
-    assert.ok(magnitudeScaleFromText("-288")! > magnitudeScaleFromText("-142")!);
-    assert.ok(magnitudeScaleFromText("+2000")! >= 1.45);
+    // Cold avg → neutral (no absolute dig tiers).
+    assert.equal(magnitudeScaleFromText("-40000"), 1);
+    assert.ok(magnitudeScaleFromText("-10", 1000) < 1);
+    assert.equal(magnitudeScaleFromText("-1000", 1000), 1);
+    assert.ok(magnitudeScaleFromText("-3000", 1000) > 1);
+    assert.ok(
+      magnitudeScaleFromText("-40000", 35000)! <=
+        magnitudeScaleFromText("-40000", 10000)!,
+    );
   });
 });
 
@@ -73,16 +117,44 @@ describe("resolveFloatScale", () => {
     assert.equal(resolveFloatScale({ color: "crit" }), 1.55);
     assert.equal(resolveFloatScale({ color: "stun", text: "2X" }), 1.45);
     assert.equal(resolveFloatScale({ color: "damage" }), 1);
+    assert.equal(resolveFloatScale({ status: true, text: "GRR.." }), 1.65);
+    assert.equal(resolveFloatScale({ kind: "miss", text: "EVADE" }), 1.65);
   });
 
-  it("multiplies importance by magnitude for numeric hits", () => {
-    const small = resolveFloatScale({ color: "damage", text: "-10" });
-    const big = resolveFloatScale({ color: "damage", text: "-400" });
+  it("multiplies importance by relative magnitude", () => {
+    const avg = 1000;
+    const small = resolveFloatScale({
+      color: "damage",
+      text: "-200",
+      avg,
+    });
+    const big = resolveFloatScale({
+      color: "damage",
+      text: "-3000",
+      avg,
+    });
     assert.ok(big > small);
     assert.ok(
-      resolveFloatScale({ scale: 1.65, text: "-288" }) >
-        resolveFloatScale({ scale: 1.65 }),
+      resolveFloatScale({ scale: 1.65, text: "-3000", avg }) >
+        resolveFloatScale({ scale: 1.65, text: "-1000", avg }),
     );
+  });
+
+  it("sizes burn ticks from intensity vs recent burn average", () => {
+    const soft = resolveFloatScale({
+      color: "burn",
+      kind: "burn",
+      magnitudeAmount: 200,
+      avg: 800,
+    });
+    const hot = resolveFloatScale({
+      color: "burn",
+      kind: "burn",
+      magnitudeAmount: 2400,
+      avg: 800,
+    });
+    assert.ok(hot > soft);
+    assert.ok(soft < resolveFloatScale({ color: "burn", kind: "burn" }));
   });
 });
 
@@ -105,19 +177,95 @@ describe("applyFloatStackLift", () => {
 });
 
 describe("floatArc", () => {
-  it("alternates fountain direction and keeps crits vertical", () => {
+  it("alternates side, keeps solo short, and crits fan a little", () => {
     __resetFloatArcDirectionForTests();
-    const a = nextFloatArcXDist();
-    const b = nextFloatArcXDist();
-    assert.ok(Math.abs(a) >= 22);
-    assert.ok(Math.abs(b) >= 22);
-    assert.ok(a * b < 0, "NameplateSCT flips left/right each fountain");
-    assert.equal(nextFloatArcXDist({ crit: true }), 0);
+    const a = nextFloatArcXDist({ crowd: 0 });
+    const b = nextFloatArcXDist({ crowd: 0 });
+    assert.ok(Math.abs(a) >= FLOAT_ARC_X_MIN && Math.abs(a) <= FLOAT_ARC_X_MAX);
+    assert.ok(Math.abs(b) >= FLOAT_ARC_X_MIN && Math.abs(b) <= FLOAT_ARC_X_MAX);
+    assert.ok(a * b < 0, "alternates left/right");
+    const c = nextFloatArcXDist({ crit: true });
+    const d = nextFloatArcXDist({ crit: true });
+    assert.ok(Math.abs(c) >= FLOAT_CRIT_ARC_X_MIN);
+    assert.ok(Math.abs(c) <= FLOAT_CRIT_ARC_X_MAX);
+    assert.ok(Math.abs(d) >= FLOAT_CRIT_ARC_X_MIN);
+    assert.ok(Math.abs(d) <= FLOAT_CRIT_ARC_X_MAX);
+    assert.ok(c * d < 0, "crits alternate left/right");
+  });
+
+  it("widens only when other targets are nearby", () => {
+    let maxSolo = 0;
+    let maxDense = 0;
+    for (let i = 0; i < 40; i++) {
+      maxSolo = Math.max(maxSolo, Math.abs(nextFloatArcXDist({ crowd: 0 })));
+      maxDense = Math.max(maxDense, Math.abs(nextFloatArcXDist({ crowd: 10 })));
+    }
+    assert.ok(maxSolo <= FLOAT_ARC_X_MAX, "solo stays short");
+    assert.ok(maxDense > maxSolo, "packs throw farther");
   });
 
   it("eases lateral travel out to the arc distance", () => {
     assert.equal(floatArcOffsetX(0, 40), 0);
     assert.equal(floatArcOffsetX(1, 40), 40);
     assert.ok(floatArcOffsetX(0.5, 40) > 20);
+  });
+
+  it("fountain follows NameplateSCT arcPath (linear X, peak then fall)", () => {
+    const shape = { arcTop: 30, arcBottom: -16 };
+    const start = floatFountainOffset(0, 40, shape);
+    const mid = floatFountainOffset(0.5, 40, shape);
+    const end = floatFountainOffset(1, 40, shape);
+    assert.equal(start.x, 0);
+    assert.equal(start.rise, 0);
+    assert.equal(end.x, 40);
+    assert.equal(end.rise, -16);
+    assert.ok(Math.abs(mid.rise - 30) < 1e-9, "peaks at arcTop mid-flight");
+    assert.equal(floatFountainOffset(0.25, 40, shape).x, 10);
+    assert.ok(mid.rise > end.rise, "falls after the peak");
+  });
+
+  it("varies fountain anchors and travels the full life", () => {
+    const low = floatFountainOffset(0.5, 40, { arcTop: 14, arcBottom: -8 });
+    const high = floatFountainOffset(0.5, 40, { arcTop: 36, arcBottom: -28 });
+    assert.ok(high.rise > low.rise, "taller peak mid-flight");
+
+    const a = nextFloatArcShape({ lane: "fountain" });
+    const b = nextFloatArcShape({ lane: "critFan" });
+    const v = nextFloatArcShape({ lane: "vertical" });
+    const h = nextFloatArcShape({ lane: "heal" });
+    assert.ok(a.arcTop >= FLOAT_ARC_TOP_MIN && a.arcTop <= FLOAT_ARC_TOP_MAX);
+    assert.ok(a.arcBottom < 0);
+    assert.ok(b.arcTop >= 20 && b.arcTop <= 36);
+    assert.ok(b.arcBottom < 0 && b.arcBottom >= -14);
+    assert.equal(nextFloatArcXDist({ lane: "vertical" }), 0);
+    assert.equal(nextFloatArcXDist({ lane: "heal" }), 0);
+    assert.equal(v.arcBottom, 0);
+    assert.equal(h.arcBottom, 0);
+    assert.ok(h.arcTop < v.arcTop || h.arcTop <= 36);
+    const critX = nextFloatArcXDist({ lane: "critFan" });
+    assert.ok(Math.abs(critX) >= FLOAT_CRIT_ARC_X_MIN);
+    assert.ok(Math.abs(critX) <= FLOAT_CRIT_ARC_X_MAX);
+    const vert = floatFountainOffset(1, 0, { arcTop: 48, arcBottom: 0 });
+    assert.equal(vert.x, 0);
+    assert.equal(vert.rise, 48);
+
+    assert.equal(floatMotionProgress(0), 0);
+    assert.equal(floatMotionProgress(0.5), 0.5);
+    assert.equal(floatMotionProgress(1), 1);
+    assert.ok(floatMotionProgress(FLOAT_FADE_START) < 1);
+
+    const life = 2000;
+    assert.equal(bumpFloaterBornAtOnMerge(1000, 1200, life), 1000);
+    const faded = bumpFloaterBornAtOnMerge(0, life * 0.9, life);
+    assert.equal(faded, life * 0.9 - life * FLOAT_FADE_START);
+  });
+});
+
+describe("floatPackYOffset", () => {
+  it("centers pack rows so each target gets its own band", () => {
+    assert.equal(floatPackYOffset(0, 1), 0);
+    assert.equal(floatPackYOffset(0, 3), -12);
+    assert.equal(floatPackYOffset(1, 3), 0);
+    assert.equal(floatPackYOffset(2, 3), 12);
   });
 });

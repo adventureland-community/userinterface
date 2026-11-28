@@ -6,6 +6,11 @@
 import { e, getReact } from "../../../host/react";
 import { getSettings, patchSettings } from "../../../lib/settings";
 import {
+  COMBAT_TEXT_PREFS_CURRENT,
+  COMBAT_TEXT_PREFS_QUIET_FARM,
+  type CombatTextPrefs,
+} from "../../../lib/combatTextSettings";
+import {
   overlayToggleSectionsForPane,
   type OverlayToggleDef,
   type OverlayToggleSection,
@@ -42,6 +47,7 @@ import {
 function buildDrawingsSubsections(): readonly SettingsSubsection[] {
   const out: SettingsSubsection[] = [
     { id: settingsSectionId("Master"), label: "Master" },
+    { id: settingsSectionId("Combat text"), label: "Combat text" },
   ];
   const drawing = overlayToggleSectionsForPane("drawings");
   for (let i = 0; i < drawing.length; i++) {
@@ -72,7 +78,238 @@ function worldOverlayMatches(query: string): boolean {
 function combatTextMatches(query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return "combat text damage floater floating sct hit numbers".includes(q);
+  return (
+    "combat text damage floater floating sct hit numbers " +
+    "base size alpha off-target crits small hits merge heal mp nameplatesct"
+  ).includes(q);
+}
+
+function combatTextPrefs(): CombatTextPrefs {
+  return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
+}
+
+function patchCombatText(
+  partial: Partial<CombatTextPrefs>,
+  bump: () => void,
+): void {
+  patchSettings({
+    combatText: {
+      ...combatTextPrefs(),
+      ...partial,
+    },
+  });
+  bump();
+}
+
+function combatTextNumberRow(
+  key: string,
+  label: string,
+  value: number,
+  opts: {
+    min: number;
+    max: number;
+    step: number;
+    help?: string;
+    format?: (n: number) => string;
+    onChange: (n: number) => void;
+  },
+): any {
+  return e(
+    "div",
+    { key, className: "ecu-settings-row" },
+    e(
+      "div",
+      { className: "ecu-settings-row-copy" },
+      e("span", { className: "ecu-settings-row-label" }, label),
+      opts.help
+        ? e("span", { className: "ecu-settings-help" }, opts.help)
+        : null,
+    ),
+    e("input", {
+      type: "number",
+      min: opts.min,
+      max: opts.max,
+      step: opts.step,
+      value: opts.format ? opts.format(value) : String(value),
+      onChange: (ev: { target: { value: string } }) => {
+        const n = Number(ev.target.value);
+        if (!Number.isFinite(n)) return;
+        opts.onChange(n);
+      },
+    }),
+  );
+}
+
+function renderCombatTextKnobRows(bump: () => void): any[] {
+  const ct = combatTextPrefs();
+  const rows: any[] = [
+    settingsSection("Combat text"),
+    combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
+      min: 8,
+      max: 28,
+      step: 1,
+      help: "NameplateSCT formatting.size — PIXI font size before quality.",
+      onChange: (n) => patchCombatText({ baseSize: n }, bump),
+    }),
+    combatTextNumberRow("ct-alpha", "Alpha", ct.alpha, {
+      min: 0.2,
+      max: 1,
+      step: 0.05,
+      help: "Global floater opacity.",
+      onChange: (n) => patchCombatText({ alpha: n }, bump),
+    }),
+    settingsCheckboxRow(
+      "ct-off-target",
+      "Off-target look",
+      !!ct.offTargetEnabled,
+      (next) => patchCombatText({ offTargetEnabled: next }, bump),
+      {
+        help: "Dim floaters on entities that are not your current target.",
+      },
+    ),
+  ];
+  if (ct.offTargetEnabled) {
+    rows.push(
+      combatTextNumberRow("ct-off-size", "Off-target size ×", ct.offTargetSize, {
+        min: 0.3,
+        max: 1,
+        step: 0.05,
+        onChange: (n) => patchCombatText({ offTargetSize: n }, bump),
+      }),
+      combatTextNumberRow(
+        "ct-off-alpha",
+        "Off-target alpha ×",
+        ct.offTargetAlpha,
+        {
+          min: 0.2,
+          max: 1,
+          step: 0.05,
+          onChange: (n) => patchCombatText({ offTargetAlpha: n }, bump),
+        },
+      ),
+    );
+  }
+  rows.push(
+    settingsCheckboxRow(
+      "ct-embiggen",
+      "Embiggen crits",
+      ct.embiggenCrits !== false,
+      (next) => patchCombatText({ embiggenCrits: next }, bump),
+    ),
+  );
+  if (ct.embiggenCrits !== false) {
+    rows.push(
+      combatTextNumberRow("ct-crits-scale", "Crits scale", ct.critsScale, {
+        min: 1,
+        max: 2.5,
+        step: 0.05,
+        onChange: (n) => patchCombatText({ critsScale: n }, bump),
+      }),
+    );
+  }
+  rows.push(
+    combatTextNumberRow(
+      "ct-small-scale",
+      "Small hits scale",
+      ct.smallHitsScale,
+      {
+        min: 0.33,
+        max: 1,
+        step: 0.01,
+        help: "Shrink hits below half your recent average. Merge already folds same-target spam.",
+        onChange: (n) => patchCombatText({ smallHitsScale: n }, bump),
+      },
+    ),
+    combatTextNumberRow(
+      "ct-hide-thresh",
+      "Hide below",
+      ct.hideHitsThreshold,
+      {
+        min: 0,
+        max: 100000,
+        step: 10,
+        help: "Hard drop damage under this amount (0 = never).",
+        onChange: (n) => patchCombatText({ hideHitsThreshold: n }, bump),
+      },
+    ),
+    combatTextNumberRow("ct-merge", "Merge window (ms)", ct.mergeWindowMs, {
+      min: 80,
+      max: 500,
+      step: 10,
+      help: "Rapid same-target hits collapse into one floater.",
+      onChange: (n) => patchCombatText({ mergeWindowMs: n }, bump),
+    }),
+    settingsCheckboxRow(
+      "ct-clump-merge",
+      "Clump merge",
+      ct.clumpMerge === true,
+      (next) => patchCombatText({ clumpMerge: next }, bump),
+      {
+        help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only.",
+      },
+    ),
+    settingsCheckboxRow(
+      "ct-show-dmg",
+      "Show damage",
+      ct.showDamage !== false,
+      (next) => patchCombatText({ showDamage: next }, bump),
+    ),
+    settingsCheckboxRow(
+      "ct-show-heal",
+      "Show heals",
+      ct.showHeal !== false,
+      (next) => patchCombatText({ showHeal: next }, bump),
+    ),
+    settingsCheckboxRow(
+      "ct-show-mp",
+      "Show MP",
+      ct.showMp !== false,
+      (next) => patchCombatText({ showMp: next }, bump),
+    ),
+    e(
+      "div",
+      { key: "ct-presets", className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Presets"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Default = AoE-friendly. Dense = tighter for multi-bot packs.",
+        ),
+      ),
+      e(
+        "div",
+        { className: "ecu-settings-seg", role: "group", "aria-label": "Presets" },
+        e(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              patchSettings({ combatText: { ...COMBAT_TEXT_PREFS_CURRENT } });
+              bump();
+            },
+          },
+          "Default",
+        ),
+        e(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              patchSettings({
+                combatText: { ...COMBAT_TEXT_PREFS_QUIET_FARM },
+              });
+              bump();
+            },
+          },
+          "Dense",
+        ),
+      ),
+    ),
+  );
+  return rows;
 }
 
 export type InGameSettingsPaneProps = {
@@ -258,6 +495,10 @@ function InGameSettingsPaneView(props: InGameSettingsPaneProps): any {
           ),
         );
       }
+    }
+    if (ecuSettings.combatTextEnabled !== false && combatTextMatches(query)) {
+      const knobRows = renderCombatTextKnobRows(forceBump);
+      for (let i = 0; i < knobRows.length; i++) nextKids.push(knobRows[i]);
     }
     for (let i = 0; i < IN_GAME_SECTIONS.length; i++) {
       const section = IN_GAME_SECTIONS[i];

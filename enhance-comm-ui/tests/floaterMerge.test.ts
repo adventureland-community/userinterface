@@ -3,19 +3,35 @@ import { describe, it } from "node:test";
 import {
   formatCritFloater,
   formatMergedFloater,
+  isAggroCombatLabel,
   isCritMultiplierLabel,
+  isMissCombatLabel,
+  isShoutCombatLabel,
+  isStatusCombatColor,
   parseMergeableFloater,
+  resolveFloaterMotionLane,
+  sameFloaterMergeLane,
 } from "../src/lib/floaterMerge";
 
 describe("parseMergeableFloater", () => {
-  it("accepts pure signed amounts only", () => {
+  it("extracts totals from plain, merged, and crit-combined crumbs", () => {
     assert.deepEqual(parseMergeableFloater("-38"), { amount: -38 });
     assert.deepEqual(parseMergeableFloater("+40"), { amount: 40 });
     assert.deepEqual(parseMergeableFloater("12"), { amount: 12 });
-    assert.equal(parseMergeableFloater("-288 2X"), null);
-    assert.equal(parseMergeableFloater("-180 (+38)"), null);
+    assert.deepEqual(parseMergeableFloater("-288 2X"), { amount: -288 });
+    assert.deepEqual(parseMergeableFloater("-1948 11.52X"), { amount: -1948 });
+    assert.deepEqual(parseMergeableFloater("-180 (+38)"), { amount: -180 });
     assert.equal(parseMergeableFloater("EVADE"), null);
     assert.equal(parseMergeableFloater("2X"), null);
+  });
+});
+
+describe("sameFloaterMergeLane", () => {
+  it("lets damage and crit share a lane", () => {
+    assert.equal(sameFloaterMergeLane("damage", "crit"), true);
+    assert.equal(sameFloaterMergeLane("crit", "red"), true);
+    assert.equal(sameFloaterMergeLane("damage", "heal"), false);
+    assert.equal(sameFloaterMergeLane("heal", "mp"), false);
   });
 });
 
@@ -39,5 +55,53 @@ describe("isCritMultiplierLabel", () => {
     assert.equal(isCritMultiplierLabel("2.25X"), true);
     assert.equal(isCritMultiplierLabel("-288"), false);
     assert.equal(isCritMultiplierLabel("EVADE"), false);
+  });
+});
+
+describe("isAggroCombatLabel", () => {
+  it("matches AL aggro / disengage floaters", () => {
+    assert.equal(isAggroCombatLabel("GRR.."), true);
+    assert.equal(isAggroCombatLabel("GRRRR.."), true);
+    assert.equal(isAggroCombatLabel("FFT.."), true);
+    assert.equal(isAggroCombatLabel("FRENZY!"), true);
+    assert.equal(isAggroCombatLabel("Yawns.."), true);
+    assert.equal(isAggroCombatLabel("Huh?!"), true);
+    assert.equal(isAggroCombatLabel("EEP.."), true);
+    assert.equal(isAggroCombatLabel("-288"), false);
+    assert.equal(isAggroCombatLabel("EVADE"), false);
+  });
+});
+
+describe("miss / shout / status lanes", () => {
+  it("classifies NameplateSCT-style lanes for AL crumbs", () => {
+    assert.equal(isMissCombatLabel("EVADE"), true);
+    assert.equal(isMissCombatLabel("RESIST!"), true);
+    assert.equal(isShoutCombatLabel("OMG!"), true);
+    assert.equal(isShoutCombatLabel("REFLECT!"), true);
+    assert.equal(isStatusCombatColor("stun"), true);
+    assert.equal(isStatusCombatColor("burn"), false);
+    assert.equal(isStatusCombatColor("damage"), false);
+    assert.equal(
+      resolveFloaterMotionLane({ color: "burn", text: "-120" }),
+      "fountain",
+    );
+
+    assert.equal(resolveFloaterMotionLane({ text: "EVADE" }), "vertical");
+    assert.equal(resolveFloaterMotionLane({ text: "GRR.." }), "vertical");
+    assert.equal(resolveFloaterMotionLane({ color: "stun" }), "vertical");
+    assert.equal(resolveFloaterMotionLane({ color: "heal", text: "+40" }), "heal");
+    assert.equal(resolveFloaterMotionLane({ color: "mp", text: "+12" }), "heal");
+    assert.equal(
+      resolveFloaterMotionLane({ color: "crit", text: "-288 2X" }),
+      "critFan",
+    );
+    assert.equal(
+      resolveFloaterMotionLane({ color: "crit", text: "RESIST!" }),
+      "vertical",
+    );
+    assert.equal(
+      resolveFloaterMotionLane({ color: "damage", text: "-40" }),
+      "fountain",
+    );
   });
 });

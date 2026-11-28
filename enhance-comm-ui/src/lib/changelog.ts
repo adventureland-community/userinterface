@@ -118,6 +118,47 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.20.1",
+    title: "0.20.1",
+    date: "2026-11-28",
+    summary:
+      "Combat text fountains and callouts closer to NameplateSCT — clearer farms, louder status, smarter burn ticks.",
+    highlights: [
+      {
+        label: "Fountain arcs",
+        detail:
+          "Normal hits arc out and fall back like NameplateSCT. Crits keep a short left/right fan so they do not stack in one column.",
+        kind: "improve",
+      },
+      {
+        label: "Status & miss callouts",
+        detail:
+          "EVADE, RESIST, GRR, FFT, FRENZY, and similar shouts rise straight up and read larger than digs.",
+        kind: "improve",
+      },
+      {
+        label: "Hit size by context",
+        detail:
+          "Number size follows what that target usually takes — high-level farms no longer make every dig huge. Burn ticks tint orange and scale with burn intensity.",
+        kind: "improve",
+      },
+    ],
+    items: [
+      {
+        label: "Merged hits stay put",
+        detail:
+          "Rapid merged totals update in place instead of snapping back to the spawn point.",
+        kind: "fix",
+      },
+      {
+        label: "Heal floats",
+        detail:
+          "Heals and MP rise on a shorter vertical path so they do not compete with damage fountains.",
+        kind: "improve",
+      },
+    ],
+  },
+  {
     id: "0.20.0",
     title: "0.20.0",
     date: "2026-11-27",
