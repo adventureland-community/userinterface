@@ -3,11 +3,12 @@
  *
  * Live /comm hits go through map-parented `d_text` (not `d_text_new`).
  * When enabled we spawn entity-parented floaters with modern juice
- * (rise ease, spawn pop, magnitude scale, stack lift, two-stage fade)
+ * (rise ease, spawn pop, magnitude scale, two-stage fade)
  * plus Prism SCT noise control: rapid same-target merge and combined crits.
  */
 
 import { findEntityById } from "./al";
+import { isPlayerClass, resolveClassColor } from "../lib/colors";
 import { getSettings, patchSettings } from "../lib/settings";
 import {
   syntheticFloatersFromHit,
@@ -25,10 +26,9 @@ import {
 } from "../lib/combatTextSettings";
 import {
   FLOAT_ARC_CROWD_RADIUS,
-  FLOAT_STACK_GAP_WORLD,
-  applyFloatStackLift,
   bumpFloaterBornAtOnMerge,
   floatAlpha,
+  floatExitScale,
   floatFountainOffset,
   floatJitterX,
   floatMotionProgress,
@@ -42,7 +42,8 @@ import {
 import {
   CRIT_PAIR_WINDOW_MS,
   FLOATER_MERGE_WINDOW_MS,
-  formatCritFloater,
+  formatBlastFloater,
+  formatBurnFloater,
   formatMergedFloater,
   isCritMultiplierLabel,
   isEmphaticCombatLabel,
@@ -52,6 +53,7 @@ import {
   sameFloaterMergeLane,
 } from "../lib/floaterMerge";
 import {
+  FLOAT_STATUS_LIFE_MS,
   FLOAT_TEXT_LIFE_MS,
   combatTextStylePatch,
   floatTextTint,
@@ -73,6 +75,8 @@ export type DTextArgs = {
 type FloaterMeta = {
   id: string;
   bornAt: number;
+  /** Status / burn column lives longer than thrown numbers. */
+  lifeMs: number;
   followX: number;
   followY: number;
   jitterX: number;
@@ -80,7 +84,10 @@ type FloaterMeta = {
   arcXDist: number;
   /** NameplateSCT fountain Y anchors (peak + fall-back). */
   arcShape: FloatArcShape;
-  stackLift: number;
+  /** First merge time — drives the one-time x1.5 grow. */
+  mergedAt?: number;
+  /** Count-up from the shown total to the merged total. */
+  count?: { from: number; to: number; last: number; startMs: number };
   baseScale: number;
   qualityScale: number;
   /** Resolved SCT color key (`damage`, `crit`, hex, …). */
@@ -89,6 +96,20 @@ type FloaterMeta = {
   mergeAmount?: number;
   /** Extra alpha from prefs / off-target (baked at spawn). */
   alphaMul: number;
+  /** Crit number — bigger pop. */
+  crit?: boolean;
+  /** Thrown number (fountain / critFan) — shrinks on exit. */
+  thrown?: boolean;
+  /** Source glyph kept across merges. */
+  icon?: string;
+  /** Pack-total headline: targets hit by one blast. */
+  blastCount?: number;
+  /** Big faint `2X` drawn behind a crit number, synced to its motion. */
+  critBg?: { text: FloaterText; lift: number };
+  /** Landed by / on behalf of the observed character — styled to pop. */
+  mine?: boolean;
+  /** Twinkling sparkle children (priest / ranger heals). */
+  sparkles?: { text: FloaterText; phase: number }[];
 };
 
 type PendingCrit = {
@@ -116,8 +137,14 @@ type FloaterText = {
   anim_time?: number;
   disp_m?: number;
   roundPixels?: boolean;
+  /** PIXI v5+ / pixi-layers: bigger draws on top. */
+  zIndex?: number;
+  /** pixi-layers (v4): bigger draws behind. */
+  zOrder?: number;
   updateText?: () => void;
-  destroy?: (opts?: { texture?: boolean; baseTexture?: boolean }) => void;
+  destroy?: (opts?: { children?: boolean; texture?: boolean; baseTexture?: boolean }) => void;
+  addChild?: (c: FloaterText) => void;
+  getLocalBounds?: () => { height: number };
   parent?: { removeChild?: (c: FloaterText) => void } | null;
   __ecuCombat?: FloaterMeta;
 };
@@ -209,14 +236,13 @@ let orphanRaf = 0;
 /** AL emits crit label then damage in the same draw_trigger — pair them. */
 const pendingCritByEntity = new WeakMap<object, PendingCrit>();
 let pendingCritFlushSeq = 0;
-let hitSynthBound = false;
+/** Socket our `hit` listener is on — character switch replaces `window.socket`. */
+let hitSynthSocket: unknown = null;
 let socketPollId: number | null = null;
 /** Fallback avg for map-space crumbs (no entity). */
 let globalHitAvg: CombatTextAvgState = { avg: 0, n: 0, atMs: 0 };
 /** Per-target recent dig average — magnitude scale is relative to this. */
 const hitAvgByEntity = new WeakMap<object, CombatTextAvgState>();
-/** Per-target burn intensity average — burn tick size tracks fire strength. */
-const burnIntensityAvgByEntity = new WeakMap<object, CombatTextAvgState>();
 
 function pushEntityHitAvg(
   entity: object | null | undefined,
@@ -233,20 +259,6 @@ function pushEntityHitAvg(
   return next;
 }
 
-function pushBurnIntensityAvg(
-  entity: object,
-  intensity: number,
-  nowMs: number,
-): CombatTextAvgState {
-  const prev = burnIntensityAvgByEntity.get(entity) || {
-    avg: 0,
-    n: 0,
-    atMs: 0,
-  };
-  const next = pushCombatTextAvg(prev, intensity, nowMs);
-  burnIntensityAvgByEntity.set(entity, next);
-  return next;
-}
 
 function host(): CombatTextHost {
   return window as CombatTextHost;
@@ -290,7 +302,8 @@ function floaterChannel(
     colorName === "heal" ||
     colorName === "hp" ||
     colorName === "green" ||
-    kind === "heal"
+    kind === "heal" ||
+    kind === "lifesteal"
   ) {
     return "heal";
   }
@@ -326,6 +339,15 @@ function textQuality(): number {
 function destroyFloater(text: FloaterText): void {
   const w = host();
   orphanFloaters.delete(text);
+  const bg = text.__ecuCombat?.critBg?.text;
+  if (bg) {
+    try {
+      bg.parent?.removeChild?.(bg);
+      bg.destroy?.({ texture: true, baseTexture: true });
+    } catch {
+      /* ignore */
+    }
+  }
   try {
     if (typeof w.remove_sprite === "function") w.remove_sprite(text);
     else text.parent?.removeChild?.(text);
@@ -333,7 +355,7 @@ function destroyFloater(text: FloaterText): void {
     /* ignore */
   }
   try {
-    text.destroy?.({ texture: true, baseTexture: true });
+    text.destroy?.({ children: true, texture: true, baseTexture: true });
   } catch {
     /* ignore */
   }
@@ -352,38 +374,103 @@ function setScale(text: FloaterText, s: number): void {
   scale.y = s;
 }
 
+/** Newest (or freshly merged) floater draws above older ones. */
+function bringToFront(text: FloaterText, boost = 0): void {
+  floaterSeq += 1;
+  text.zIndex = floaterSeq + boost;
+  text.zOrder = -(floaterSeq + boost);
+}
+
+/** Blast headline stays above every per-mob number. */
+const BLAST_Z_BOOST = 1e6;
+
+const MERGE_GROW = 1.5;
+const MERGE_GROW_MS = 160;
+const MERGE_COUNT_MS = 220;
+
+function easeOut(p: number): number {
+  return 1 - (1 - p) ** 3;
+}
+
+/** Shown total right now (mid count-up or settled). */
+function shownMergeTotal(meta: FloaterMeta, nowMs: number): number {
+  const c = meta.count;
+  if (!c) return meta.mergeAmount ?? 0;
+  const p = Math.min(1, (nowMs - c.startMs) / MERGE_COUNT_MS);
+  return c.from + (c.to - c.from) * easeOut(p);
+}
+
+/** Merge landed: grow once to x1.5 and count up to the new total. */
+function startMergeTransition(
+  meta: FloaterMeta,
+  prevShown: number,
+  last: number,
+  nowMs: number,
+): void {
+  if (meta.mergedAt == null && meta.blastCount == null) meta.mergedAt = nowMs;
+  meta.count = { from: prevShown, to: meta.mergeAmount ?? 0, last, startMs: nowMs };
+}
+
+function applyMergeCount(text: FloaterText, meta: FloaterMeta, nowMs: number): void {
+  const c = meta.count;
+  if (!c) return;
+  const p = Math.min(1, (nowMs - c.startMs) / MERGE_COUNT_MS);
+  const e = easeOut(p);
+  const total = Math.round(c.from + (c.to - c.from) * e);
+  const label =
+    meta.blastCount != null
+      ? formatBlastFloater(total, meta.blastCount)
+      : (meta.icon ?? "") +
+        formatMergedFloater(total, Math.round(c.last * e) || Math.sign(c.last));
+  if (label !== text.text) refreshFloaterText(text, label);
+  if (p >= 1) meta.count = undefined;
+}
+
 function applyMotion(text: FloaterText, nowMs: number): boolean {
   const meta = text.__ecuCombat;
   if (!meta) return false;
   const age = nowMs - meta.bornAt;
-  if (age >= FLOAT_TEXT_LIFE_MS) {
+  if (age >= meta.lifeMs) {
     destroyFloater(text);
     return true;
   }
-  const t = Math.min(1, Math.max(0, age / FLOAT_TEXT_LIFE_MS));
+  if (age < 0) {
+    // Blast ripple: waiting for its delayed birth.
+    text.alpha = 0;
+    return false;
+  }
+  const t = Math.min(1, Math.max(0, age / meta.lifeMs));
   const path = floatFountainOffset(
     floatMotionProgress(t),
     meta.arcXDist,
     meta.arcShape,
   );
-  text.x = Math.round(meta.followX + meta.jitterX + path.x);
-  text.y = Math.round(meta.followY - path.rise - meta.stackLift);
-  const s = meta.baseScale * meta.qualityScale * floatPopScale(age);
+  // No pixel rounding: the map is scaled up, so whole-world-pixel steps stutter.
+  text.x = meta.followX + meta.jitterX + path.x;
+  text.y = meta.followY - path.rise;
+  applyMergeCount(text, meta, nowMs);
+  if (meta.sparkles) twinkleSparkles(meta.sparkles, age);
+  const grow =
+    meta.mergedAt != null
+      ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs - meta.mergedAt) / MERGE_GROW_MS))
+      : 1;
+  const s =
+    meta.baseScale *
+    meta.qualityScale *
+    grow *
+    floatPopScale(age, meta.crit) *
+    (meta.thrown ? floatExitScale(t) : 1);
   setScale(text, s);
   text.alpha = floatAlpha(t) * (meta.alphaMul ?? 1);
-  return false;
-}
-
-function stackEntriesFrom(
-  texts: FloaterText[] | undefined,
-): FloaterMeta[] {
-  const out: FloaterMeta[] = [];
-  if (!texts) return out;
-  for (let i = 0; i < texts.length; i++) {
-    const meta = texts[i]?.__ecuCombat;
-    if (meta) out.push(meta);
+  if (meta.critBg) {
+    const bg = meta.critBg.text;
+    bg.x = text.x;
+    // Centre the backdrop on the number's middle (number anchors at its bottom).
+    bg.y = text.y - meta.critBg.lift * s;
+    setScale(bg, s);
+    bg.alpha = text.alpha * CRIT_BG_ALPHA;
   }
-  return out;
+  return false;
 }
 
 function ensureEntityTexts(entity: EntityLike): FloaterText[] {
@@ -393,12 +480,12 @@ function ensureEntityTexts(entity: EntityLike): FloaterText[] {
 
 function entityHeadLocalY(entity: EntityLike): number {
   const w = host();
-  let y =
+  const h =
     typeof w.get_height === "function"
-      ? -w.get_height(entity)
-      : -((entity.aheight || entity.height || 0) as number);
-  if (entity.name_tag || entity.hp_bar) y -= 12;
-  return y;
+      ? w.get_height(entity)
+      : ((entity.aheight || entity.height || 0) as number);
+  // Spawn on the upper body (sprites anchor at the feet), not above the nameplate.
+  return -h * 0.8;
 }
 
 function resolveColorName(args?: DTextArgs): string | undefined {
@@ -407,6 +494,15 @@ function resolveColorName(args?: DTextArgs): string | undefined {
   // Stock hit path uses `"red"`; treat as damage for scale/tint.
   if (c === "red") return "damage";
   if (c === "green") return "heal";
+  // Stock passes its palette hex (e.g. pink `colors.heal`) — map back to the channel.
+  const palette = host().colors;
+  if (palette) {
+    const lc = c.toLowerCase();
+    for (const key of ["heal", "hp", "mp"]) {
+      const v = palette[key];
+      if (typeof v === "string" && v.toLowerCase() === lc) return key === "hp" ? "heal" : key;
+    }
+  }
   return c;
 }
 
@@ -424,6 +520,12 @@ type SpawnScaleOpts = {
   /** Burned condition intensity — size burn ticks vs recent intensity. */
   burnIntensity?: number;
   burnIntensityAvg?: number;
+  /** Source glyph prefixed to the number (potion / wand / bow). */
+  icon?: string;
+  /** Per-mob number inside a blast — smaller, softer spray under the headline. */
+  blast?: boolean;
+  /** Observed character's own damage / heal. */
+  mine?: boolean;
 };
 
 type PendingBurnTick = {
@@ -449,13 +551,174 @@ function stashPendingBurnTick(data: HitLike): void {
   const damage = Math.round(Math.abs(Number(data.damage)));
   if (!(damage > 0)) return;
   const ent = findEntityById(targetId) as EntityLike | undefined;
+  // Intensity only sizes the tick; a burn hit is burn even if `s.burned` is missing.
   const intensity = readBurnIntensity(ent);
-  if (!(intensity > 0)) return;
   pendingBurnByTarget.set(targetId, {
     damage,
     intensity,
     atMs: performance.now(),
   });
+}
+
+type PendingHit = {
+  hid: string;
+  amount: number;
+  heal: boolean;
+  atMs: number;
+  blast?: BlastGroup;
+};
+
+/** One attacker's damage across many targets in a short burst (AoE / multishot). */
+type BlastGroup = {
+  hid: string;
+  targets: Map<string, number>;
+  total: number;
+  firstMs: number;
+  lastMs: number;
+  text?: FloaterText;
+};
+const blastByAttacker = new Map<string, BlastGroup>();
+const BLAST_GAP_MS = 150;
+const BLAST_MAX_MS = 400;
+const BLAST_MIN_TARGETS = 3;
+const BLAST_RIPPLE_MS = 90;
+const BLAST_SPRAY_SCALE = 0.8;
+const BLAST_SPRAY_ALPHA = 0.75;
+const BLAST_HEADLINE_SCALE = 2.3;
+/** Observed character's own numbers read a notch bigger. */
+const MINE_SCALE = 1.15;
+
+function joinBlast(hid: string, targetId: string, amount: number, now: number): BlastGroup {
+  let g = blastByAttacker.get(hid);
+  if (!g || now - g.lastMs > BLAST_GAP_MS || now - g.firstMs > BLAST_MAX_MS) {
+    g = { hid, targets: new Map(), total: 0, firstMs: now, lastMs: now };
+    blastByAttacker.set(hid, g);
+  }
+  g.targets.set(targetId, (g.targets.get(targetId) || 0) + amount);
+  g.total += amount;
+  g.lastMs = now;
+  return g;
+}
+type HitSourceLike = EntityLike & {
+  ctype?: string;
+};
+type HitMatch = { found: boolean; source?: HitSourceLike; blast?: BlastGroup };
+
+/** Socket `hit` source per target, consumed by the matching stock `d_text`. */
+const pendingHitsByTarget = new Map<string, PendingHit[]>();
+const PENDING_HIT_MS = 250;
+
+function stashPendingHit(data: HitLike): void {
+  if (String(data.source ?? "") === "burn") return;
+  if (data.evade || data.miss || data.avoid) return;
+  const targetId = data.id != null && data.id !== "" ? String(data.id) : "";
+  const hid = data.hid != null && data.hid !== "" ? String(data.hid) : "";
+  const heal = data.heal != null;
+  const amount = Math.round(Math.abs(Number(heal ? data.heal : data.damage)));
+  if (!targetId || !hid || !(amount > 0)) return;
+  const now = performance.now();
+  const queue = (pendingHitsByTarget.get(targetId) || []).filter(
+    (p) => now - p.atMs <= PENDING_HIT_MS,
+  );
+  queue.push({
+    hid,
+    amount,
+    heal,
+    atMs: now,
+    blast: heal ? undefined : joinBlast(hid, targetId, amount, now),
+  });
+  pendingHitsByTarget.set(targetId, queue);
+}
+
+/** Pop the socket hit that produced this floater (matched by amount). */
+function takePendingHit(
+  entity: EntityLike | null,
+  amount: number,
+  heal: boolean,
+  nowMs: number,
+): HitMatch {
+  const amt = Math.round(Math.abs(amount));
+  const key = entity ? entityKey(entity) : "";
+  // Map-space floaters have no target: search every target's queue by amount.
+  const keys = key ? [key] : Array.from(pendingHitsByTarget.keys());
+  for (const k of keys) {
+    const queue = pendingHitsByTarget.get(k);
+    if (!queue) continue;
+    const i = queue.findIndex(
+      (p) => p.heal === heal && p.amount === amt && nowMs - p.atMs <= PENDING_HIT_MS,
+    );
+    if (i < 0) continue;
+    const hit = queue[i]!;
+    queue.splice(i, 1);
+    if (!queue.length) pendingHitsByTarget.delete(k);
+    return {
+      found: true,
+      source: findEntityById(hit.hid) as HitSourceLike | undefined,
+      blast: hit.blast,
+    };
+  }
+  return { found: false };
+}
+
+/** Class tint for player damage, source icon for heals / pots. */
+function resolveHitSource(
+  entity: EntityLike | null,
+  msg: string,
+  colorName: string | undefined,
+  args: DTextArgs | undefined,
+  nowMs: number,
+): {
+  colorName: string | undefined;
+  args: DTextArgs | undefined;
+  icon?: string;
+  blast?: BlastGroup;
+  /** Priest / ranger heal — gets sparkles. */
+  glitter?: boolean;
+  /** Observed character dealt / cast it. */
+  mine?: boolean;
+} {
+  const amt = parseAmountFromMessage(msg);
+  if (!(amt > 0)) return { colorName, args };
+  if (colorName === "damage") {
+    const hit = takePendingHit(entity, amt, false, nowMs);
+    const tint = classDamageColor(hit.source);
+    if (!tint) return { colorName, args };
+    // Player blasts only; mob AoE on the party keeps plain numbers.
+    const blast =
+      hit.blast && hit.blast.targets.size >= BLAST_MIN_TARGETS ? hit.blast : undefined;
+    return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
+  }
+  // Stock heals may be drawn unsigned ("120"), so only rule out explicit minus.
+  if (floaterChannel(colorName, args?.kind) !== "damage" && !msg.trim().startsWith("-")) {
+    const hit = takePendingHit(entity, amt, true, nowMs);
+    return { colorName, args, icon: healIcon(hit, args), glitter: hit.found, mine: isMe(hit.source) };
+  }
+  return { colorName, args };
+}
+
+function isMe(src: HitSourceLike | undefined): boolean {
+  const me = host().character?.id;
+  return !!src && me != null && String(src.id) === String(me);
+}
+
+/** Class damage hex when a player landed this hit; mob / unknown -> undefined. */
+function classDamageColor(src: HitSourceLike | undefined): string | undefined {
+  if (!src || src.type !== "character") return undefined;
+  const ctype = String(src.ctype || "").toLowerCase();
+  return isPlayerClass(ctype) ? resolveClassColor(ctype) : undefined;
+}
+
+/**
+ * Heal floater icon: bow for ranger (cupid) heals, syringe otherwise (priest);
+ * potion for unmatched stock hp/mp heals (shortcut: regen_hp/regen_mp also land here).
+ */
+function healIcon(hit: HitMatch, args: DTextArgs | undefined): string | undefined {
+  if (args?.kind === "lifesteal") return "\u{1F9DB}";
+  if (hit.found) {
+    return String(hit.source?.ctype || "").toLowerCase() === "ranger" ? "\u{1F3F9}" : "\u{1F489}";
+  }
+  // ECU synthetic crumbs (lifesteal / mp shield) carry a kind; stock pots don't.
+  return args?.kind ? undefined : "\u{1F9EA}";
 }
 
 function takePendingBurnTick(
@@ -518,7 +781,7 @@ function computeBaseScale(
             : undefined),
     color: burnIntensity ? "burn" : colorName,
     text: message,
-    status: status && !burnIntensity,
+    status: status && !burnIntensity && colorName !== "burn",
     avg: burnIntensity
       ? opts?.burnIntensityAvg
       : opts?.hitAvg,
@@ -534,6 +797,8 @@ function computeBaseScale(
   scale *= prefs.baseSize / COMBAT_TEXT_BASE_SIZE_REF;
   if (opts?.offTarget) scale *= prefs.offTargetSize;
   if (opts?.smallHit) scale *= prefs.smallHitsScale;
+  if (opts?.blast) scale *= BLAST_SPRAY_SCALE;
+  if (opts?.mine) scale *= MINE_SCALE;
   return scale;
 }
 
@@ -644,10 +909,6 @@ function makeArcShape(
   });
 }
 
-function stackGapForScale(baseScale: number): number {
-  return Math.round(FLOAT_STACK_GAP_WORLD * Math.max(1, Math.min(2.2, baseScale)));
-}
-
 function headLocalY(
   entity: EntityLike,
   colorName: string | undefined,
@@ -682,7 +943,10 @@ function createFloaterText(
   message: string,
   colorName: string | undefined,
   args: DTextArgs | undefined,
-  opts?: SpawnScaleOpts & { mergeAmount?: number; crowd?: number },
+  opts?: SpawnScaleOpts & {
+    mergeAmount?: number;
+    crowd?: number;
+  },
 ): FloaterText | null {
   const w = host();
   const Text = w.PIXI && w.PIXI.Text;
@@ -693,10 +957,23 @@ function createFloaterText(
   const tint = floatTextTint(colorName);
   const q = textQuality();
   const fontSize = prefs.baseSize * q;
-  const style = combatTextStylePatch(tint, fontSize);
-  const text = new Text(msg, style) as FloaterText;
+  const lane = motionLaneFor(colorName, args, msg);
+  const crit = lane === "critFan";
+  const thrown = crit || lane === "fountain";
+  const style = combatTextStylePatch(tint, fontSize, crit);
+  if (opts?.mine) {
+    // Own numbers: bright rim + soft glow in the number's colour.
+    style.stroke = "#ffffff";
+    style.strokeThickness = crit ? 5 : 4;
+    style.dropShadowColor = style.fill instanceof Array ? style.fill[1]! : style.fill;
+    style.dropShadowBlur = 6;
+    style.dropShadowDistance = 0;
+    style.dropShadowAlpha = 1;
+  }
+  const text = new Text((opts?.icon ?? "") + msg, style) as FloaterText;
   text.type = "text";
-  text.roundPixels = true;
+  bringToFront(text);
+  text.roundPixels = false;
   text.anchor?.set?.(0.5, 1);
   if (w.use_layers && w.text_layer) {
     text.parentGroup = text.displayGroup = w.text_layer;
@@ -706,6 +983,7 @@ function createFloaterText(
 
   let alphaMul = prefs.alpha;
   if (opts?.offTarget) alphaMul *= prefs.offTargetAlpha;
+  if (opts?.blast) alphaMul *= BLAST_SPRAY_ALPHA;
   alphaMul = Math.max(0.05, Math.min(1, alphaMul));
 
   const id = nextFloaterId();
@@ -716,16 +994,21 @@ function createFloaterText(
   text.__ecuCombat = {
     id,
     bornAt: performance.now(),
+    lifeMs: lane === "vertical" ? FLOAT_STATUS_LIFE_MS : FLOAT_TEXT_LIFE_MS,
     followX: 0,
     followY: 0,
-    jitterX: floatJitterX(id),
+    // Status / foot labels stay in a straight column on the target.
+    jitterX: thrown ? floatJitterX(id) : 0,
     arcXDist: makeArcXDist(opts?.crowd ?? 0, colorName, args, msg),
     arcShape: makeArcShape(colorName, args, msg),
-    stackLift: 0,
     baseScale,
     qualityScale: q > 1 ? 1 / q : 1,
     color: colorName,
     alphaMul,
+    crit,
+    thrown,
+    icon: opts?.icon,
+    mine: opts?.mine,
     ...(typeof mergeAmount === "number"
       ? { mergeAmount }
       : parsed
@@ -801,6 +1084,8 @@ function tryMergeIntoExisting(
   args: DTextArgs | undefined,
   nowMs: number,
   hitAvg = 0,
+  icon?: string,
+  mine?: boolean,
 ): boolean {
   const parsed = parseMergeableFloater(message);
   if (!parsed) return false;
@@ -809,25 +1094,24 @@ function tryMergeIntoExisting(
     const meta = live?.__ecuCombat;
     if (!live || !meta) continue;
     if (!sameFloaterMergeLane(meta.color, colorName)) continue;
+    if (meta.icon !== icon) continue;
+    if (!!meta.mine !== !!mine) continue;
+    if (meta.critBg) continue;
     if (typeof meta.mergeAmount !== "number") continue;
     const age = nowMs - meta.bornAt;
     if (age < 0 || age > mergeWindowMs()) continue;
 
+    const prevShown = shownMergeTotal(meta, nowMs);
     meta.mergeAmount += parsed.amount;
-    const next = formatMergedFloater(meta.mergeAmount, parsed.amount);
     // Keep fountain progress — resetting bornAt snapped crumbs back to spawn.
     meta.bornAt = bumpFloaterBornAtOnMerge(
       meta.bornAt,
       nowMs,
-      FLOAT_TEXT_LIFE_MS,
+      meta.lifeMs,
     );
-    meta.baseScale = Math.max(
-      meta.baseScale,
-      computeBaseScale(next, colorName, args, { hitAvg }),
-    );
-    refreshFloaterText(live, next);
+    bringToFront(live);
+    startMergeTransition(meta, prevShown, parsed.amount, nowMs);
     live.alpha = meta.alphaMul ?? 1;
-    setScale(live, meta.baseScale * meta.qualityScale * floatPopScale(0));
     return true;
   }
   return false;
@@ -843,6 +1127,8 @@ function tryMergeClump(
   args: DTextArgs | undefined,
   nowMs: number,
   hitAvg = 0,
+  icon?: string,
+  mine?: boolean,
 ): boolean {
   if (
     tryMergeIntoExisting(
@@ -852,6 +1138,8 @@ function tryMergeClump(
       args,
       nowMs,
       hitAvg,
+      icon,
+      mine,
     )
   ) {
     return true;
@@ -868,6 +1156,8 @@ function tryMergeClump(
         args,
         nowMs,
         hitAvg,
+        icon,
+        mine,
       )
     ) {
       return true;
@@ -911,7 +1201,7 @@ function spawnOnEntityFresh(
   entity: EntityLike,
   args?: DTextArgs,
   opts?: SpawnScaleOpts,
-): void {
+): FloaterText | null {
   const w = host();
   const burn =
     typeof opts?.burnIntensity === "number" && opts.burnIntensity > 0;
@@ -922,30 +1212,220 @@ function spawnOnEntityFresh(
     ...opts,
     crowd: crowd.crowd,
   });
-  if (!text || !text.__ecuCombat) return;
+  if (!text || !text.__ecuCombat) return null;
 
   const meta = text.__ecuCombat;
-  meta.followX = 0;
   // Pack Y: world-Y order among neighbours so stacked mobs don't share a column.
-  meta.followY = headLocalY(entity, colorName, args, message) + crowd.packY;
+  const localY = headLocalY(entity, colorName, args, message) + crowd.packY;
+  // Pinned where the target is now; the number doesn't ride along as it moves.
+  const at = entityLocalToMap(entity, localY);
+  meta.followX = at.x;
+  meta.followY = at.y;
 
-  applyFloatStackLift(
-    stackEntriesFrom(list),
-    meta.followX,
-    meta.followY,
-    stackGapForScale(meta.baseScale),
-  );
-
-  text.x = Math.round(meta.followX + meta.jitterX);
-  text.y = Math.round(meta.followY);
-  setScale(text, meta.baseScale * meta.qualityScale);
-
-  entity.addChild?.(text);
+  addOrphanFloater(text, w.map);
+  // Still listed on the entity so same-target merges can find it.
   list.splice(0, 0, text);
 
   if (args?.s && typeof w.sfx === "function") {
     w.sfx(args.s, text.x, text.y);
   }
+  return text;
+}
+
+/** Entity-local point (x 0, `localY`) in map coordinates. */
+function entityLocalToMap(entity: EntityLike, localY: number): { x: number; y: number } {
+  const map = host().map as
+    | { toLocal?: (p: { x: number; y: number }, from?: unknown) => { x: number; y: number } }
+    | undefined;
+  if (map && typeof map.toLocal === "function") {
+    try {
+      const p = map.toLocal({ x: 0, y: localY }, entity);
+      if (Number.isFinite(p.x) && Number.isFinite(p.y)) return { x: p.x, y: p.y };
+    } catch {
+      /* fall through */
+    }
+  }
+  const o = entityWorldXY(entity);
+  return { x: o.x, y: o.y + localY };
+}
+
+const CRIT_BG_ALPHA = 0.75;
+const CRIT_BG_SIZE = 2.1;
+
+/** Crit multiplier (`2X`) as a big faint backdrop behind its number. */
+function attachCritLabel(number: FloaterText, label: string): void {
+  const meta = number.__ecuCombat;
+  const parent = number.parent as
+    | {
+        addChildAt?: (c: FloaterText, i: number) => void;
+        getChildIndex?: (c: FloaterText) => number;
+        addChild?: (c: FloaterText) => void;
+      }
+    | null
+    | undefined;
+  const Text = host().PIXI?.Text;
+  if (!meta || !parent || typeof Text !== "function") return;
+  const q = textQuality();
+  const bg = new Text(
+    label,
+    combatTextStylePatch(
+      floatTextTint(meta.color),
+      combatTextPrefs().baseSize * q * CRIT_BG_SIZE,
+      true,
+    ),
+  ) as FloaterText;
+  bg.roundPixels = false;
+  bg.anchor?.set?.(0.5, 0.5);
+  bg.parentGroup = number.parentGroup;
+  bg.displayGroup = number.displayGroup;
+  // Just behind its number in both PIXI sort conventions.
+  bg.zIndex = (number.zIndex ?? 0) - 0.5;
+  bg.zOrder = (number.zOrder ?? 0) + 0.5;
+  bg.alpha = 0;
+  const idx = parent.getChildIndex?.(number);
+  if (typeof idx === "number" && idx >= 0 && parent.addChildAt) parent.addChildAt(bg, idx);
+  else parent.addChild?.(bg);
+  const h = number.getLocalBounds?.().height ?? combatTextPrefs().baseSize * q;
+  meta.critBg = { text: bg, lift: h / 2 };
+}
+
+function isBurnProcLabel(msg: string): boolean {
+  // Any wording ("BURN", "Burned!", "BURNING") — but never a numeric tick.
+  return /burn/i.test(msg) && !/\d/.test(msg);
+}
+
+/** Keep the final total readable after `s.burned` drops. */
+const FOOT_BURN_HOLD_MS = 1500;
+const FOOT_FLAMES = 3;
+/** Coop bosses / tanky mobs accumulate; everyone else shows the latest tick. */
+const BIG_BURN_MAX_HP = 100000;
+
+function isBigBurnTarget(entity: EntityLike): boolean {
+  if (entity.type === "character") return false;
+  const ent = entity as EntityLike & { mtype?: string; max_hp?: number };
+  const G = (window as { G?: { monsters?: Record<string, { cooperative?: boolean }> } }).G;
+  if (ent.mtype && G?.monsters?.[ent.mtype]?.cooperative) return true;
+  return typeof ent.max_hp === "number" && ent.max_hp >= BIG_BURN_MAX_HP;
+}
+
+type FootBurn = {
+  text: FloaterText;
+  /** `tick / intensity` under the total. */
+  detail: FloaterText;
+  flames: FloaterText[];
+  total: number;
+  /** Running total (bosses) vs latest tick only. */
+  accumulate: boolean;
+  bornAt: number;
+  endedAt?: number;
+};
+const footBurns = new Map<EntityLike, FootBurn>();
+let footBurnRaf = 0;
+
+function removeFootBurn(entity: EntityLike, fb: FootBurn): void {
+  footBurns.delete(entity);
+  try {
+    fb.text.parent?.removeChild?.(fb.text);
+    fb.text.destroy?.({ children: true, texture: true, baseTexture: true });
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Flames flicker on staggered beats, tucked left of the total. */
+function animateFootBurn(fb: FootBurn, now: number): void {
+  const age = now - fb.bornAt;
+  // Texture width = the number's own glyphs; local bounds would include the flames.
+  const tex = (fb.text as { texture?: { width?: number } }).texture;
+  const half = (tex?.width ?? 40) / 2;
+  const q = textQuality();
+  fb.flames.forEach((f, i) => {
+    const beat = Math.sin(age / 140 + i * 2.1);
+    f.x = -half - q - i * 5 * q;
+    f.y = 2 - 2 * Math.max(0, beat);
+    f.alpha = 0.55 + 0.45 * Math.max(0, beat);
+    setScale(f, 0.85 + 0.25 * Math.max(0, beat));
+  });
+}
+
+function tickFootBurns(): void {
+  footBurnRaf = 0;
+  const now = performance.now();
+  footBurns.forEach((fb, entity) => {
+    if (entity._destroyed) return removeFootBurn(entity, fb);
+    animateFootBurn(fb, now);
+    if (entity.s?.burned) {
+      fb.endedAt = undefined;
+      fb.text.alpha = 1;
+      return;
+    }
+    if (fb.endedAt == null) fb.endedAt = now;
+    const held = now - fb.endedAt;
+    if (held >= FOOT_BURN_HOLD_MS) return removeFootBurn(entity, fb);
+    // Fade over the last third of the hold.
+    fb.text.alpha = Math.min(1, (FOOT_BURN_HOLD_MS - held) / (FOOT_BURN_HOLD_MS / 3));
+  });
+  if (footBurns.size) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
+}
+
+/**
+ * Burn label pinned under the feet until the burn ends: bosses / big mobs get a
+ * running total + `tick / intensity`; characters and normal mobs the latest tick.
+ */
+function addFootBurn(entity: EntityLike, damage: number, intensity: number): void {
+  let fb = footBurns.get(entity);
+  // A fresh burn after the last one ended starts a new total.
+  if (fb && fb.endedAt != null) {
+    removeFootBurn(entity, fb);
+    fb = undefined;
+  }
+  const detail = formatBurnFloater(damage, intensity);
+  const fmt = (v: number) => Math.round(Math.abs(v)).toLocaleString("en-US");
+  if (fb) {
+    fb.total += Math.abs(damage);
+    refreshFloaterText(fb.text, fmt(fb.accumulate ? fb.total : damage));
+    if (fb.accumulate) refreshFloaterText(fb.detail, detail);
+    return;
+  }
+  const accumulate = isBigBurnTarget(entity);
+  const w = host();
+  const Text = w.PIXI?.Text;
+  if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
+  const q = textQuality();
+  const size = combatTextPrefs().baseSize * q;
+  const tint = floatTextTint("burn");
+  const total = Math.abs(damage);
+  const text = new Text(fmt(total), combatTextStylePatch(tint, size)) as FloaterText;
+  text.roundPixels = false;
+  text.anchor?.set?.(0.5, 0);
+  if (w.use_layers && w.text_layer) text.parentGroup = text.displayGroup = w.text_layer;
+  else if (w.text_layer) text.displayGroup = w.text_layer;
+  // Entity sprites anchor at the feet (local y 0).
+  text.x = 0;
+  text.y = 4;
+  setScale(text, q > 1 ? 1 / q : 1);
+
+  const sub = new Text(detail, combatTextStylePatch(tint, size * 0.62)) as FloaterText;
+  sub.roundPixels = false;
+  sub.anchor?.set?.(0.5, 0);
+  sub.y = (text.getLocalBounds?.().height ?? size) - 2 * q;
+  // Tick-only targets: the number already is the tick.
+  if (accumulate) text.addChild?.(sub);
+
+  const flames: FloaterText[] = [];
+  for (let i = 0; i < FOOT_FLAMES; i++) {
+    const f = new Text("\u{1F525}", combatTextStylePatch(tint, size * 0.8)) as FloaterText;
+    f.roundPixels = false;
+    f.anchor?.set?.(1, 0);
+    text.addChild?.(f);
+    flames.push(f);
+  }
+
+  entity.addChild(text);
+  const created: FootBurn = { text, detail: sub, flames, total, accumulate, bornAt: performance.now() };
+  footBurns.set(entity, created);
+  animateFootBurn(created, created.bornAt);
+  if (!footBurnRaf) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
 }
 
 function spawnOnEntity(
@@ -965,6 +1445,8 @@ function spawnOnEntity(
   if (w.mode && w.mode.dom_tests_pixi) return;
 
   const msg = String(message ?? "");
+  // Stock "BURN" proc label — the orange 🔥 ticks already say it.
+  if (isBurnProcLabel(msg)) return;
   let colorName = resolveColorName(args);
   const channel = floaterChannel(colorName, args?.kind);
   if (!shouldShowChannel(channel)) return;
@@ -976,16 +1458,14 @@ function spawnOnEntity(
   const critish = isCritish(colorName, args, msg);
   let smallHit = false;
   let hitAvg = 0;
-  let burnIntensity = 0;
-  let burnIntensityAvg = 0;
   const burnTick =
     channel === "damage" && parsedAmt > 0
       ? takePendingBurnTick(entity, parsedAmt, now)
       : null;
   if (burnTick) {
-    colorName = "burn";
-    burnIntensity = burnTick.intensity;
-    burnIntensityAvg = pushBurnIntensityAvg(entity, burnIntensity, now).avg;
+    // No per-tick head spam: one animated label under the feet.
+    addFootBurn(entity, burnTick.damage, burnTick.intensity);
+    return;
   }
   if (channel === "damage" && parsedAmt > 0) {
     if (prefs.hideHitsThreshold > 0 && parsedAmt < prefs.hideHitsThreshold) {
@@ -1014,34 +1494,116 @@ function spawnOnEntity(
     now - pending.atMs <= CRIT_PAIR_WINDOW_MS
   ) {
     clearPendingCrit(entity);
-    const combined = formatCritFloater(parsed.amount, pending.label);
-    spawnOnEntityFresh(
-      combined,
+    const critHit = takePendingHit(entity, parsed.amount, false, now);
+    const critColor = classDamageColor(critHit.source);
+    const critBlast =
+      critColor && critHit.blast && critHit.blast.targets.size >= BLAST_MIN_TARGETS
+        ? critHit.blast
+        : undefined;
+    if (critBlast) showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+    // Number flies as a crit in the attacker's class colour, `2X` behind it.
+    const critText = spawnOnEntityFresh(
+      msg,
       entity,
       {
         ...args,
-        color: "crit",
+        color: critColor || "crit",
         scale: 1.65,
         size: args?.size || pending.args?.size || "huge",
         kind: "crit",
       },
-      { offTarget, smallHit, hitAvg },
+      {
+        offTarget,
+        smallHit,
+        hitAvg,
+        mine: isMe(critHit.source),
+      },
     );
+    const critMeta = critText?.__ecuCombat;
+    if (critText && critMeta && critBlast) {
+      // Blast crit: same wide arc + ripple as the spray; crit styling keeps it distinct.
+      critMeta.arcXDist = nextFloatArcXDist({ lane: "fountain", crowd: critBlast.targets.size });
+      critMeta.arcShape = nextFloatArcShape({ lane: "fountain" });
+      const delay = blastRippleDelay(critBlast, entity);
+      critMeta.bornAt += delay;
+      if (delay > 0) critText.alpha = 0;
+    }
+    if (critText) attachCritLabel(critText, pending.label);
     return;
   }
 
-  const spawnArgs = burnTick
-    ? { ...args, color: "burn", kind: "burn" }
-    : args;
-  if (tryMergeClump(entity, msg, colorName, spawnArgs, now, hitAvg)) return;
+  // Player-landed hits wear the attacker's class tint; mob hits stay white.
+  const src = resolveHitSource(entity, msg, colorName, args, now);
+  colorName = src.colorName;
+  args = src.args;
+  const icon = src.icon;
+  if (src.blast) {
+    showBlastHeadline(src.blast, colorName, now, src.mine);
+    // Every mob keeps its own number (the flood), rippling out from the centre.
+    const spray = spawnOnEntityFresh(msg, entity, args, {
+      mine: src.mine,
+      offTarget,
+      hitAvg,
+      blast: true,
+    });
+    const meta = spray?.__ecuCombat;
+    if (spray && meta) {
+      const delay = blastRippleDelay(src.blast, entity);
+      meta.bornAt += delay;
+      if (delay > 0) spray.alpha = 0;
+    }
+    return;
+  }
+  const mine = src.mine;
+  if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine)) return;
 
-  spawnOnEntityFresh(msg, entity, spawnArgs, {
+  const fresh = spawnOnEntityFresh(msg, entity, args, {
+    icon,
+    mine,
     offTarget,
     smallHit,
     hitAvg,
-    burnIntensity,
-    burnIntensityAvg,
   });
+  if (fresh && src.glitter) attachSparkles(fresh);
+}
+
+/** Sparkle spots around a heal number (local px, before the number's scale). */
+const SPARKLE_SPOTS: [number, number][] = [
+  [-0.62, -0.95],
+  [0.58, -0.7],
+  [-0.4, -0.15],
+  [0.66, -0.05],
+];
+
+/** A few twinkling ✦ around priest / ranger heals. */
+function attachSparkles(number: FloaterText): void {
+  const meta = number.__ecuCombat;
+  const Text = host().PIXI?.Text;
+  if (!meta || typeof Text !== "function" || typeof number.addChild !== "function") return;
+  const q = textQuality();
+  const bounds = number.getLocalBounds?.() as { width?: number; height: number } | undefined;
+  const w = bounds?.width ?? combatTextPrefs().baseSize * q * 2;
+  const h = bounds?.height ?? combatTextPrefs().baseSize * q;
+  const style = combatTextStylePatch(0xfff3b0, combatTextPrefs().baseSize * q * 0.55);
+  meta.sparkles = SPARKLE_SPOTS.map(([fx, fy], i) => {
+    const s = new Text("✦", style) as FloaterText;
+    s.roundPixels = false;
+    s.anchor?.set?.(0.5, 0.5);
+    s.x = fx * w;
+    s.y = fy * h;
+    s.alpha = 0;
+    number.addChild?.(s);
+    return { text: s, phase: i * 1.7 };
+  });
+}
+
+/** Staggered twinkle: each sparkle flashes and shrinks on its own beat. */
+function twinkleSparkles(sparkles: { text: FloaterText; phase: number }[], ageMs: number): void {
+  for (const sp of sparkles) {
+    const v = Math.max(0, Math.sin(ageMs / 110 + sp.phase));
+    sp.text.alpha = v;
+    setScale(sp.text, 0.6 + 0.6 * v);
+  }
 }
 
 function spawnOnMap(
@@ -1062,10 +1624,14 @@ function spawnOnMap(
   if (w.mode && w.mode.dom_tests_pixi) return;
 
   const msg = String(message ?? "");
-  const colorName = resolveColorName(args);
-  const channel = floaterChannel(colorName, args?.kind);
+  if (isBurnProcLabel(msg)) return;
+  const channel = floaterChannel(resolveColorName(args), args?.kind);
   if (!shouldShowChannel(channel)) return;
   const now = performance.now();
+  const src = resolveHitSource(null, msg, resolveColorName(args), args, now);
+  const colorName = src.colorName;
+  args = src.args;
+  const icon = src.icon;
 
   // Map-space rapid merge by lane + nearby position.
   const parsed = parseMergeableFloater(msg);
@@ -1074,27 +1640,25 @@ function spawnOnMap(
       const meta = live.__ecuCombat;
       if (!meta) continue;
       if (!sameFloaterMergeLane(meta.color, colorName)) continue;
+      if (meta.icon !== icon) continue;
+      if (meta.blastCount != null) continue;
       if (typeof meta.mergeAmount !== "number") continue;
       const age = now - meta.bornAt;
       if (age < 0 || age > mergeWindowMs()) continue;
       const dx = meta.followX - x;
       const dy = meta.followY - y;
       if (dx * dx + dy * dy > 18 * 18) continue;
+      const prevShown = shownMergeTotal(meta, now);
       meta.mergeAmount += parsed.amount;
-      const next = formatMergedFloater(meta.mergeAmount, parsed.amount);
       meta.bornAt = bumpFloaterBornAtOnMerge(
         meta.bornAt,
         now,
-        FLOAT_TEXT_LIFE_MS,
+        meta.lifeMs,
       );
-      const mapAvg = pushEntityHitAvg(null, Math.abs(parsed.amount), now);
-      meta.baseScale = Math.max(
-        meta.baseScale,
-        computeBaseScale(next, colorName, args, { hitAvg: mapAvg.avg }),
-      );
-      refreshFloaterText(live, next);
+      bringToFront(live);
+      pushEntityHitAvg(null, Math.abs(parsed.amount), now);
+      startMergeTransition(meta, prevShown, parsed.amount, now);
       live.alpha = meta.alphaMul;
-      setScale(live, meta.baseScale * meta.qualityScale * floatPopScale(0));
       return;
     }
   }
@@ -1107,6 +1671,7 @@ function spawnOnMap(
   const text = createFloaterText(msg, colorName, args, {
     crowd: orphanFloaters.size,
     hitAvg: mapHitAvg,
+    icon,
   });
   if (!text || !text.__ecuCombat) return;
 
@@ -1118,29 +1683,88 @@ function spawnOnMap(
   meta.followX = x;
   meta.followY = yy;
 
-  const orphans: FloaterMeta[] = [];
-  for (const live of orphanFloaters) {
-    if (live.__ecuCombat) orphans.push(live.__ecuCombat);
-  }
-  applyFloatStackLift(
-    orphans,
-    meta.followX,
-    meta.followY,
-    stackGapForScale(meta.baseScale),
-  );
-
-  text.x = Math.round(meta.followX + meta.jitterX);
-  text.y = Math.round(meta.followY);
-  setScale(text, meta.baseScale * meta.qualityScale);
-
-  const parent = args?.parent || w.map;
-  parent?.addChild?.(text);
-  orphanFloaters.add(text);
-  ensureOrphanTicker();
+  addOrphanFloater(text, args?.parent || w.map);
 
   if (args?.s && typeof w.sfx === "function") {
     w.sfx(args.s, text.x, text.y);
   }
+}
+
+function addOrphanFloater(
+  text: FloaterText,
+  parent: { addChild?: (c: FloaterText) => void } | undefined,
+): void {
+  const meta = text.__ecuCombat;
+  if (!meta) return;
+  text.x = meta.followX + meta.jitterX;
+  text.y = meta.followY;
+  setScale(text, meta.baseScale * meta.qualityScale);
+  parent?.addChild?.(text);
+  orphanFloaters.add(text);
+  ensureOrphanTicker();
+}
+
+/** World centre of a blast's targets, plus the highest head among them. */
+function blastCentroid(g: BlastGroup): { x: number; y: number; top: number } | null {
+  let sx = 0;
+  let sy = 0;
+  let top = Infinity;
+  let n = 0;
+  g.targets.forEach((_amt, id) => {
+    const ent = findEntityById(id) as EntityLike | undefined;
+    if (!ent) return;
+    const p = entityWorldXY(ent);
+    sx += p.x;
+    sy += p.y;
+    top = Math.min(top, p.y - ((ent.aheight || ent.height || 20) as number));
+    n += 1;
+  });
+  if (!n) return null;
+  return { x: sx / n, y: sy / n, top };
+}
+
+/** Farther from the blast centre → later pop, so the numbers wash outward. */
+function blastRippleDelay(g: BlastGroup, entity: EntityLike): number {
+  const c = blastCentroid(g);
+  if (!c) return 0;
+  const p = entityWorldXY(entity);
+  return Math.min(BLAST_RIPPLE_MS, Math.hypot(p.x - c.x, p.y - c.y) * 1.2);
+}
+
+/** Big `-48,210 ×12` over the pack; later hits of the same blast count it up. */
+function showBlastHeadline(
+  g: BlastGroup,
+  color: string | undefined,
+  nowMs: number,
+  mine?: boolean,
+): void {
+  const count = g.targets.size;
+  const total = -g.total;
+  const live = g.text?.__ecuCombat;
+  if (g.text && live && orphanFloaters.has(g.text)) {
+    if (live.blastCount === count && live.mergeAmount === total) return;
+    const prev = shownMergeTotal(live, nowMs);
+    live.mergeAmount = total;
+    live.blastCount = count;
+    startMergeTransition(live, prev, 0, nowMs);
+    bringToFront(g.text, BLAST_Z_BOOST);
+    return;
+  }
+  const c = blastCentroid(g);
+  if (!c) return;
+  const args: DTextArgs = { color, kind: "blast", scale: BLAST_HEADLINE_SCALE };
+  const text = createFloaterText(formatBlastFloater(total, count), color, args, { mine });
+  const meta = text?.__ecuCombat;
+  if (!text || !meta) return;
+  meta.followX = c.x;
+  meta.followY = c.top - 10;
+  meta.mergeAmount = total;
+  meta.blastCount = count;
+  // Count up from zero as it lands.
+  startMergeTransition(meta, 0, 0, nowMs);
+  bringToFront(text, BLAST_Z_BOOST);
+  addOrphanFloater(text, host().map);
+  g.text = text;
 }
 
 function tickOrphans(nowMs: number): void {
@@ -1190,6 +1814,7 @@ function wrappedDText(
   if (w.mode && w.mode.dom_tests_pixi) return;
   if (w.no_graphics || w.paused) return;
   if (isObject(x) && (x as EntityLike)._destroyed) return;
+  if (w.socket !== hitSynthSocket) tryBindHitSynth();
 
   if (isObject(x)) {
     const entity = x as EntityLike;
@@ -1246,7 +1871,8 @@ function wrappedStepDTexts(entity: EntityLike, add?: number): void {
     const text = entity.texts[i];
     if (!text) continue;
     if (text.__ecuCombat) {
-      if (applyMotion(text, now)) toRemove.push(i);
+      // Map-pinned: the orphan ticker animates it; forget it once it's gone.
+      if (!orphanFloaters.has(text)) toRemove.push(i);
       continue;
     }
     hasStock = true;
@@ -1324,6 +1950,7 @@ function reassertWrap(): void {
   if (typeof w.step_d_texts === "function" && !isOurStep(w.step_d_texts)) {
     tryBind();
   }
+  tryBindHitSynth();
 }
 
 function fullyBound(): boolean {
@@ -1349,7 +1976,16 @@ function emitSyntheticFloaters(data: HitLike): void {
     const crumb = crumbs[i]!;
     const ent = findEntityById(crumb.targetId) as EntityLike | undefined;
     if (!ent || typeof ent.addChild !== "function" || ent._destroyed) continue;
-    dText(crumb.text, ent, {
+    let text = crumb.text;
+    if (crumb.kind === "lifesteal") {
+      // Only what actually refills HP; at full HP lifesteal does nothing.
+      const me = ent as EntityLike & { hp?: number; max_hp?: number };
+      const missing =
+        typeof me.hp === "number" && typeof me.max_hp === "number" ? me.max_hp - me.hp : 0;
+      if (!(missing > 0)) continue;
+      text = "+" + Math.min(parseAmountFromMessage(text), Math.round(missing));
+    }
+    dText(text, ent, {
       color: crumb.color,
       kind: crumb.kind,
     });
@@ -1359,6 +1995,7 @@ function emitSyntheticFloaters(data: HitLike): void {
 function onHitSynthetic(data: HitLike): void {
   // Stash before draw_trigger so the matching stock d_text can tint/scale.
   stashPendingBurnTick(data);
+  stashPendingHit(data);
   const w = host();
   const run = () => emitSyntheticFloaters(data);
   // Match stock hit FX timing (same draw_trigger as d_text damage).
@@ -1368,11 +2005,17 @@ function onHitSynthetic(data: HitLike): void {
 
 function tryBindHitSynth(): boolean {
   const w = host();
-  if (hitSynthBound) return true;
   const socket = w.socket;
   if (!socket || typeof socket.on !== "function") return false;
+  if (socket === hitSynthSocket) return true;
   socket.on("hit", onHitSynthetic);
-  hitSynthBound = true;
+  // Run before stock's hit handler so the attacker is stashed before its d_text.
+  const cbs = (socket as { _callbacks?: Record<string, unknown[]> })._callbacks?.["$hit"];
+  if (Array.isArray(cbs) && cbs[cbs.length - 1] === onHitSynthetic) {
+    cbs.pop();
+    cbs.unshift(onHitSynthetic);
+  }
+  hitSynthSocket = socket;
   return true;
 }
 
@@ -1483,7 +2126,7 @@ export function installCombatText(): void {
     }, 250);
   }
 
-  if (!hitSynthBound) {
+  if (!hitSynthSocket) {
     const started = Date.now();
     socketPollId = window.setInterval(() => {
       if (tryBindHitSynth() || Date.now() - started > 60000) {
@@ -1530,15 +2173,22 @@ export function __resetCombatTextForTests(): void {
     window.clearInterval(socketPollId);
     socketPollId = null;
   }
-  const sock = w.socket;
-  if (hitSynthBound && sock && typeof sock.off === "function") {
+  const sock = hitSynthSocket as CombatTextHost["socket"];
+  if (sock && typeof sock.off === "function") {
     sock.off("hit", onHitSynthetic);
   }
-  hitSynthBound = false;
+  hitSynthSocket = null;
   orphanFloaters.clear();
   floaterSeq = 0;
   pendingCritFlushSeq = 0;
   globalHitAvg = { avg: 0, n: 0, atMs: 0 };
   pendingBurnByTarget.clear();
+  pendingHitsByTarget.clear();
+  blastByAttacker.clear();
+  footBurns.forEach((fb, ent) => removeFootBurn(ent, fb));
+  if (footBurnRaf) {
+    window.cancelAnimationFrame(footBurnRaf);
+    footBurnRaf = 0;
+  }
   installed = false;
 }

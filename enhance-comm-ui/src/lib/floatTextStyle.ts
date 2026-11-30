@@ -7,24 +7,29 @@ import { detectViewportProfile } from "./viewport";
 
 /** Floater life — long enough to read the whole fountain arc. */
 export const FLOAT_TEXT_LIFE_MS = 2000;
+/** Status / burn column — slower read than thrown numbers. */
+export const FLOAT_STATUS_LIFE_MS = 2800;
 
 /** AL `d_text` named colors → 0xRRGGBB (expanded for Prism SCT). */
 export function floatTextTint(color: string | undefined): number {
   const named: Record<string, number> = {
-    damage: 0xc80000,
+    /** Neutral damage (mob hits, unknown attacker). */
+    damage: 0xf4f4f4,
     /** Stock hit path passes `color: "red"` for damage. */
     red: 0xc80000,
     hp: 0x00aa00,
     green: 0x00aa00,
     mp: 0x317188,
     heal: 0x00aa00,
+    /** Vampiric self-heal — red so it never reads as a priest heal. */
+    lifesteal: 0xe0303a,
     "+gold": 0xffd700,
     gold: 0xffd700,
     stun: 0xff9601,
     crit: 0xd32d51,
     evade: 0x808b94,
     freeze: 0x53c1ff,
-    burn: 0xfd9644,
+    burn: 0xff8a1f,
     poison: 0x149414,
     burst: 0x2a8a9a,
     reflect: 0x6d62a2,
@@ -104,7 +109,8 @@ export type CombatTextStylePatch = {
   fontFamily: string;
   fontSize: number;
   fontWeight: string;
-  fill: string;
+  /** Array = vertical gradient (PIXI.Text). */
+  fill: string | string[];
   align: string;
   stroke: string;
   strokeThickness: number;
@@ -114,26 +120,59 @@ export type CombatTextStylePatch = {
   dropShadowBlur: number;
   dropShadowAlpha: number;
   dropShadowAngle: number;
+  lineJoin: string;
+  miterLimit?: number;
+  fillGradientStops?: number[];
 };
+
+/** Mix a tint toward white (0…1) for the crit gradient highlight. */
+function lightenTint(tint: number, amt: number): number {
+  const ch = (shift: number) => {
+    const c = (tint >> shift) & 0xff;
+    return Math.round(c + (255 - c) * amt) << shift;
+  };
+  return ch(16) | ch(8) | ch(0);
+}
+
+/** Mix a tint toward black (0…1) — outline in the text's own hue. */
+function darkenTint(tint: number, amt: number): number {
+  const ch = (shift: number) =>
+    Math.round(((tint >> shift) & 0xff) * (1 - amt)) << shift;
+  return ch(16) | ch(8) | ch(0);
+}
 
 /** Bold floater style for stock AL PIXI.Text (v4/v5 stroke API). */
 export function combatTextStylePatch(
   tint: number,
   fontSize = 14,
+  crit = false,
 ): CombatTextStylePatch {
-  return {
+  const base = {
     fontFamily: resolveCombatTextFontFamily(),
     fontSize,
     fontWeight: "bold",
     fill: tintToCssHex(tint),
     align: "center",
-    stroke: "#0a0f18",
+    stroke: tintToCssHex(darkenTint(tint, 0.75)),
     strokeThickness: 3,
+    lineJoin: "round",
     dropShadow: true,
-    dropShadowColor: "#0a0f18",
+    dropShadowColor: tintToCssHex(darkenTint(tint, 0.9)),
     dropShadowDistance: 1,
     dropShadowBlur: 0,
     dropShadowAlpha: 0.9,
     dropShadowAngle: Math.PI / 2,
+  };
+  if (!crit) return base;
+  // Crit: thicker mitered stroke (sharp corners) + light-top gradient fill.
+  return {
+    ...base,
+    fill: [tintToCssHex(lightenTint(tint, 0.55)), tintToCssHex(tint)],
+    fillGradientStops: [0.15, 0.75],
+    stroke: tintToCssHex(darkenTint(tint, 0.82)),
+    strokeThickness: 5,
+    lineJoin: "miter",
+    miterLimit: 10,
+    dropShadowDistance: 2,
   };
 }

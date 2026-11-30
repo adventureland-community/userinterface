@@ -55,7 +55,11 @@ export function isStatusCombatColor(color: string | undefined): boolean {
  * NameplateSCT-ish motion lane for AL `d_text`.
  * Crits stay on a short L/R fan (not pure vertical).
  */
-export type FloaterMotionLane = "fountain" | "critFan" | "vertical" | "heal";
+export type FloaterMotionLane =
+  | "fountain"
+  | "critFan"
+  | "vertical"
+  | "heal";
 
 export function resolveFloaterMotionLane(input: {
   color?: string;
@@ -68,20 +72,27 @@ export function resolveFloaterMotionLane(input: {
   if (
     isAggroCombatLabel(text) ||
     isMissCombatLabel(text) ||
-    isShoutCombatLabel(text)
+    isShoutCombatLabel(text) ||
+    isCritMultiplierLabel(text)
   ) {
     return "vertical";
   }
+  // Blast headline arcs like a thrown number.
+  if (kind === "blast") return "fountain";
+  // Burn ticks rise in the head column with status callouts.
+  if (kind === "burn" || color === "burn") return "vertical";
   if (isStatusCombatColor(color)) return "vertical";
+  // HP heals / lifesteal arc like thrown numbers; MP keeps the straight rise.
   if (
     kind === "heal" ||
+    kind === "lifesteal" ||
     color === "heal" ||
     color === "hp" ||
-    color === "green" ||
-    color === "mp"
+    color === "green"
   ) {
-    return "heal";
+    return "fountain";
   }
+  if (color === "mp") return "heal";
   if (
     kind === "crit" ||
     color === "crit" ||
@@ -161,6 +172,18 @@ export function formatMergedFloater(total: number, last: number): string {
   const absLast = Math.abs(Math.round(last));
   if (absLast === absTotal) return `${sign}${absTotal}`;
   return `${sign}${absTotal} (+${absLast})`;
+}
+
+/** Burn detail line: `tick / intensity` (`85 / 1,200`). */
+export function formatBurnFloater(tick: number, intensity: number): string {
+  const n = (v: number) => Math.round(Math.abs(v)).toLocaleString("en-US");
+  return `${n(tick)} / ${n(intensity)}`;
+}
+
+/** Pack-total headline: `-48,210 12👾` (count of mobs hit, not a multiplier). */
+export function formatBlastFloater(total: number, targets: number): string {
+  const sign = total < 0 ? "-" : "";
+  return `${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")} ${targets}\u{1F47E}`;
 }
 
 /** AL-style combined crit crumb (one floater instead of dig + `2X`). */

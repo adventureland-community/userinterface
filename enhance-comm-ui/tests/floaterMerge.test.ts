@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  formatBlastFloater,
+  formatBurnFloater,
   formatCritFloater,
   formatMergedFloater,
   isAggroCombatLabel,
@@ -83,13 +85,20 @@ describe("miss / shout / status lanes", () => {
     assert.equal(isStatusCombatColor("damage"), false);
     assert.equal(
       resolveFloaterMotionLane({ color: "burn", text: "-120" }),
-      "fountain",
+      "vertical",
     );
 
     assert.equal(resolveFloaterMotionLane({ text: "EVADE" }), "vertical");
+    assert.equal(
+      resolveFloaterMotionLane({ color: "crit", text: "2.25X" }),
+      "vertical",
+    );
+    assert.equal(formatBurnFloater(-85, 1200.4), "85 / 1,200");
     assert.equal(resolveFloaterMotionLane({ text: "GRR.." }), "vertical");
+    assert.equal(resolveFloaterMotionLane({ kind: "blast", color: "#3e6eed" }), "fountain");
+    assert.equal(formatBlastFloater(-48210.4, 12), "-48,210 12\u{1F47E}");
     assert.equal(resolveFloaterMotionLane({ color: "stun" }), "vertical");
-    assert.equal(resolveFloaterMotionLane({ color: "heal", text: "+40" }), "heal");
+    assert.equal(resolveFloaterMotionLane({ color: "heal", text: "+40" }), "fountain");
     assert.equal(resolveFloaterMotionLane({ color: "mp", text: "+12" }), "heal");
     assert.equal(
       resolveFloaterMotionLane({ color: "crit", text: "-288 2X" }),

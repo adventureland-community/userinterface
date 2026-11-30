@@ -99,8 +99,8 @@ export function syntheticFloatersFromHit(data: HitLike | null | undefined): Synt
     out.push({
       targetId: actorId,
       text: "+" + life,
-      color: "heal",
-      kind: "heal",
+      color: "lifesteal",
+      kind: "lifesteal",
     });
   }
 

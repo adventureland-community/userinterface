@@ -37,7 +37,7 @@ describe("syntheticFloatersFromHit", () => {
       manasteal: 8,
     });
     assert.deepEqual(crumbs, [
-      { targetId: "rogue", text: "+12", color: "heal", kind: "heal" },
+      { targetId: "rogue", text: "+12", color: "lifesteal", kind: "lifesteal" },
       { targetId: "rogue", text: "+8", color: "mp", kind: "status" },
     ]);
   });
