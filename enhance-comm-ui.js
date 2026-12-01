@@ -34084,7 +34084,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:54:52.240Z" : "unknown";
+    const builtAt = true ? "2026-12-01T18:56:19.922Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -106862,8 +106862,8 @@ ${ESTIMATE_HINT}`,
     const o = entityWorldXY(entity);
     return { x: o.x, y: o.y + localY };
   }
-  var CRIT_BG_ALPHA = 0.38;
-  var CRIT_BG_SIZE = 1.85;
+  var CRIT_BG_ALPHA = 0.26;
+  var CRIT_BG_SIZE = 1.7;
   function attachCritLabel(number, label) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i;
     const meta2 = number.__ecuCombat;
