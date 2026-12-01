@@ -190,6 +190,8 @@ export const FLOAT_PACK_Y_GAP = 12;
 export type FloatArcShape = {
   arcTop: number;
   arcBottom: number;
+  /** Straight eased glide to (arcXDist, arcTop) — no apex, no fall. */
+  diagonal?: boolean;
 };
 
 /** NameplateSCT-style alternating left/right. */
@@ -217,7 +219,8 @@ export type FloatMotionLane =
   | "fountain"
   | "critFan"
   | "vertical"
-  | "heal";
+  | "heal"
+  | "diagonal";
 
 /**
  * Next fountain end X (signed).
@@ -241,6 +244,7 @@ export function nextFloatArcXDist(opts?: {
   if (lane === "vertical") return 0;
   const side = arcDirection;
   arcDirection = arcDirection === 1 ? -1 : 1;
+  if (lane === "diagonal") return Math.round(side * (28 + Math.random() * 12));
   if (lane === "heal") {
     // Narrow drift — shorter heal rise still needs horizontal room from digs.
     return Math.round(side * (10 + Math.random() * 8));
@@ -282,6 +286,9 @@ export function nextFloatArcShape(opts?: {
       arcTop: Math.round(42 + Math.random() * 14),
       arcBottom: 0,
     };
+  }
+  if (lane === "diagonal") {
+    return { arcTop: Math.round(38 + Math.random() * 10), arcBottom: 0, diagonal: true };
   }
   if (lane === "heal") {
     return {
@@ -341,6 +348,10 @@ export function floatFountainOffset(
 ): { x: number; rise: number } {
   const progress = Math.min(1, Math.max(0, t));
   const yTop = shape?.arcTop ?? FLOAT_ARC_TOP_MIN + 8;
+  if (shape?.diagonal) {
+    const e = floatEaseOutCubic(progress);
+    return { x: e * arcXDist, rise: e * yTop };
+  }
   if (!arcXDist) {
     return {
       x: 0,

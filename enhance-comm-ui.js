@@ -9672,7 +9672,7 @@ ${fightHoverTip(src)}`
         },
         {
           label: "Compact AoE packs",
-          detail: "True cleave / aoe hits fold into one pack total. Ranger 3shot and 5shot stay as separate numbers. Toggle under Settings \u2192 Combat text \u2192 AOE mode.",
+          detail: "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings \u2192 Combat text \u2192 AOE mode.",
           kind: "improve"
         },
         {
@@ -12318,6 +12318,15 @@ ${fightHoverTip(src)}`
     mergeWindowMs: 340,
     clumpMerge: false,
     blastMode: "compact",
+    packCleave: true,
+    packSplash: true,
+    packMinTargets: 2,
+    blastMotion: "away",
+    effectIcons: true,
+    burnFootLabel: true,
+    healIcons: true,
+    critBackdropAlpha: 0.36,
+    classColors: true,
     showDamage: true,
     showHeal: true,
     showMp: true
@@ -12335,6 +12344,15 @@ ${fightHoverTip(src)}`
     mergeWindowMs: 400,
     clumpMerge: false,
     blastMode: "compact",
+    packCleave: true,
+    packSplash: true,
+    packMinTargets: 2,
+    blastMotion: "away",
+    effectIcons: true,
+    burnFootLabel: true,
+    healIcons: true,
+    critBackdropAlpha: 0.36,
+    classColors: true,
     showDamage: true,
     showHeal: true,
     showMp: true
@@ -12366,6 +12384,21 @@ ${fightHoverTip(src)}`
       mergeWindowMs: Math.round(clamp2(Number(o.mergeWindowMs), 80, 500)),
       clumpMerge: o.clumpMerge === true,
       blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
+      packCleave: o.packCleave !== false,
+      packSplash: o.packSplash !== false,
+      packMinTargets: Math.round(
+        clamp2(o.packMinTargets == null ? d.packMinTargets : Number(o.packMinTargets), 2, 5)
+      ),
+      blastMotion: o.blastMotion === "alternate" || o.blastMotion === "arc" || o.blastMotion === "pinned" ? o.blastMotion : "away",
+      effectIcons: o.effectIcons !== false,
+      burnFootLabel: o.burnFootLabel !== false,
+      healIcons: o.healIcons !== false,
+      critBackdropAlpha: clamp2(
+        o.critBackdropAlpha == null ? d.critBackdropAlpha : Number(o.critBackdropAlpha),
+        0,
+        0.8
+      ),
+      classColors: o.classColors !== false,
       showDamage: o.showDamage !== false,
       showHeal: o.showHeal !== false,
       showMp: o.showMp !== false
@@ -34084,7 +34117,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:57:24.454Z" : "unknown";
+    const builtAt = true ? "2026-12-01T22:04:31.552Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -66794,7 +66827,7 @@ html.ecu-phone-dock-on body {
   function combatTextMatches(query) {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return "combat text damage floater floating sct hit numbers base size alpha off-target crits small hits merge heal mp nameplatesct".includes(q);
+    return "combat text damage floater floating sct hit numbers base size alpha off-target crits small hits merge heal mp nameplatesct aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop".includes(q);
   }
   function combatTextPrefs() {
     return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
@@ -66833,6 +66866,7 @@ html.ecu-phone-dock-on body {
     );
   }
   function renderCombatTextKnobRows(bump) {
+    var _a, _b, _c;
     const ct = combatTextPrefs();
     const rows = [
       settingsSection("Combat text"),
@@ -66957,8 +66991,8 @@ html.ecu-phone-dock-on body {
           "div",
           { className: "ecu-settings-seg", role: "group", "aria-label": "AoE blasts" },
           ...["compact", "explicit"].map((mode) => {
-            var _a;
-            const on = ((_a = ct.blastMode) != null ? _a : "compact") === mode;
+            var _a2;
+            const on = ((_a2 = ct.blastMode) != null ? _a2 : "compact") === mode;
             return e(
               "button",
               {
@@ -66972,6 +67006,96 @@ html.ecu-phone-dock-on body {
             );
           })
         )
+      ),
+      ...((_a = ct.blastMode) != null ? _a : "compact") === "compact" ? [
+        settingsCheckboxRow(
+          "ct-pack-cleave",
+          "Combine cleave / shadowstrike",
+          ct.packCleave !== false,
+          (next) => patchCombatText({ packCleave: next }, bump)
+        ),
+        settingsCheckboxRow(
+          "ct-pack-splash",
+          "Combine explosion / blast splash",
+          ct.packSplash !== false,
+          (next) => patchCombatText({ packSplash: next }, bump),
+          { help: "One total per attack \u2014 each 3shot / 5shot arrow gets its own." }
+        ),
+        e(
+          "div",
+          { key: "ct-blast-motion", className: "ecu-settings-row" },
+          e(
+            "div",
+            { className: "ecu-settings-row-copy" },
+            e("span", { className: "ecu-settings-row-label" }, "AoE total motion"),
+            e(
+              "span",
+              { className: "ecu-settings-help" },
+              "Away = diagonal, away from the attacker. Alternate = diagonal, left/right in turn. Arc = up then falls. Pinned = stays over the pack."
+            )
+          ),
+          e(
+            "div",
+            { className: "ecu-settings-seg", role: "group", "aria-label": "AoE total motion" },
+            ...["away", "alternate", "arc", "pinned"].map((m) => {
+              var _a2;
+              const on = ((_a2 = ct.blastMotion) != null ? _a2 : "away") === m;
+              return e(
+                "button",
+                {
+                  key: "blast-motion-" + m,
+                  type: "button",
+                  className: on ? "is-on" : "",
+                  "aria-pressed": on ? "true" : "false",
+                  onClick: () => patchCombatText({ blastMotion: m }, bump)
+                },
+                m === "away" ? "Away" : m === "alternate" ? "Alternate" : m === "arc" ? "Arc" : "Pinned"
+              );
+            })
+          )
+        ),
+        combatTextNumberRow("ct-pack-min", "Combine from", (_b = ct.packMinTargets) != null ? _b : 2, {
+          min: 2,
+          max: 5,
+          step: 1,
+          help: "Mobs one attack must hit before it becomes a total.",
+          onChange: (n) => patchCombatText({ packMinTargets: n }, bump)
+        })
+      ] : [],
+      settingsCheckboxRow(
+        "ct-class-colors",
+        "Class-colored damage",
+        ct.classColors !== false,
+        (next) => patchCombatText({ classColors: next }, bump),
+        { help: "Party hits use the attacker's class color. Off = stock white." }
+      ),
+      combatTextNumberRow("ct-crit-backdrop", "Crit 2X backdrop opacity", (_c = ct.critBackdropAlpha) != null ? _c : 0.36, {
+        min: 0,
+        max: 0.8,
+        step: 0.02,
+        help: "Faint 2X behind crit numbers. 0 = off.",
+        onChange: (n) => patchCombatText({ critBackdropAlpha: n }, bump)
+      }),
+      settingsCheckboxRow(
+        "ct-burn-foot",
+        "Burn total under feet",
+        ct.burnFootLabel !== false,
+        (next) => patchCombatText({ burnFootLabel: next }, bump),
+        { help: "Running total while burning, popped once at the end. Off = every tick floats." }
+      ),
+      settingsCheckboxRow(
+        "ct-effect-icons",
+        "Effect icons under feet",
+        ct.effectIcons !== false,
+        (next) => patchCombatText({ effectIcons: next }, bump),
+        { help: "Debuffs (stun, poison, \u2026) pop their name once, then sit as an icon under the feet until they wear off." }
+      ),
+      settingsCheckboxRow(
+        "ct-heal-icons",
+        "Icons + heal sparkles",
+        ct.healIcons !== false,
+        (next) => patchCombatText({ healIcons: next }, bump),
+        { help: "Heal source icons and sparkles, plus \u{1FA93} cleave / \u{1F5E1}\uFE0F shadowstrike / \u{1F4A5} splash on AoE totals." }
       ),
       settingsCheckboxRow(
         "ct-show-dmg",
@@ -105671,11 +105795,15 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/lib/combatTextSynth.ts
-  function hitQualifiesForAoePack(data) {
+  function aoePackKey(data, opts = { cleave: true, splash: true }) {
     var _a;
-    if (!data) return false;
-    if (data.aoe) return true;
-    return String((_a = data.source) != null ? _a : "") === "cleave";
+    if (!data || data.hid == null || data.hid === "") return null;
+    const cleave = !!data.aoe || String((_a = data.source) != null ? _a : "") === "cleave";
+    if (cleave && !opts.cleave) return null;
+    if (data.splash && !opts.splash) return null;
+    const hid = String(data.hid);
+    if (cleave) return hid;
+    return data.pid != null && data.pid !== "" ? hid + ":" + String(data.pid) : null;
   }
   function positiveInt(raw) {
     const n = Math.abs(Number(raw));
@@ -105846,6 +105974,7 @@ ${ESTIMATE_HINT}`,
     if (lane === "vertical") return 0;
     const side = arcDirection;
     arcDirection = arcDirection === 1 ? -1 : 1;
+    if (lane === "diagonal") return Math.round(side * (28 + Math.random() * 12));
     if (lane === "heal") {
       return Math.round(side * (10 + Math.random() * 8));
     }
@@ -105867,6 +105996,9 @@ ${ESTIMATE_HINT}`,
         arcTop: Math.round(42 + Math.random() * 14),
         arcBottom: 0
       };
+    }
+    if (lane === "diagonal") {
+      return { arcTop: Math.round(38 + Math.random() * 10), arcBottom: 0, diagonal: true };
     }
     if (lane === "heal") {
       return {
@@ -105899,6 +106031,10 @@ ${ESTIMATE_HINT}`,
     var _a, _b;
     const progress = Math.min(1, Math.max(0, t));
     const yTop = (_a = shape == null ? void 0 : shape.arcTop) != null ? _a : FLOAT_ARC_TOP_MIN + 8;
+    if (shape == null ? void 0 : shape.diagonal) {
+      const e2 = floatEaseOutCubic(progress);
+      return { x: e2 * arcXDist, rise: e2 * yTop };
+    }
     if (!arcXDist) {
       return {
         x: 0,
@@ -105956,7 +106092,7 @@ ${ESTIMATE_HINT}`,
     if (isAggroCombatLabel(text) || isMissCombatLabel(text) || isShoutCombatLabel(text) || isCritMultiplierLabel(text)) {
       return "vertical";
     }
-    if (kind === "blast") return "fountain";
+    if (kind === "blast") return "diagonal";
     if (kind === "burn" || color === "burn") return "vertical";
     if (isStatusCombatColor(color)) return "vertical";
     if (kind === "heal" || kind === "lifesteal" || color === "heal" || color === "hp" || color === "green") {
@@ -106291,9 +106427,13 @@ ${ESTIMATE_HINT}`,
     const p = Math.min(1, (nowMs4 - c.startMs) / MERGE_COUNT_MS);
     const e2 = easeOut(p);
     const total = Math.round(c.from + (c.to - c.from) * e2);
-    const label = meta2.blastCount != null ? formatBlastFloater(total, meta2.blastCount) : ((_a = meta2.icon) != null ? _a : "") + formatMergedFloater(total, Math.round(c.last * e2) || Math.sign(c.last));
+    const label = ((_a = meta2.icon) != null ? _a : "") + (meta2.blastCount != null ? formatBlastFloater(total, meta2.blastCount) : formatMergedFloater(total, Math.round(c.last * e2) || Math.sign(c.last)));
     if (label !== text.text) refreshFloaterText(text, label);
     if (p >= 1) meta2.count = void 0;
+  }
+  var MISS_POP_LIFE_MS = 800;
+  function missShake(age) {
+    return age < 300 ? Math.sin(age / 22) * 3 * (1 - age / 300) : 0;
   }
   function applyMotion(text, nowMs4) {
     var _a;
@@ -106319,7 +106459,7 @@ ${ESTIMATE_HINT}`,
       meta2.arcXDist,
       meta2.arcShape
     );
-    text.x = meta2.followX + meta2.jitterX + path.x;
+    text.x = meta2.followX + meta2.jitterX + path.x + (meta2.shake ? missShake(age) : 0);
     text.y = meta2.followY - path.rise;
     applyMergeCount(text, meta2, nowMs4);
     if (meta2.sparkles) twinkleSparkles(meta2.sparkles, age);
@@ -106332,7 +106472,7 @@ ${ESTIMATE_HINT}`,
       bg.x = text.x;
       bg.y = text.y - meta2.critBg.lift * s;
       setScale(bg, s);
-      bg.alpha = text.alpha * CRIT_BG_ALPHA;
+      bg.alpha = text.alpha * combatTextPrefs2().critBackdropAlpha;
     }
     return false;
   }
@@ -106391,7 +106531,6 @@ ${ESTIMATE_HINT}`,
   var blastByAttacker = /* @__PURE__ */ new Map();
   var BLAST_GAP_MS = 150;
   var BLAST_MAX_MS = 400;
-  var BLAST_MIN_TARGETS = 3;
   var BLAST_HEADLINE_SCALE = 2.3;
   var MINE_SCALE = 1.15;
   var REGULAR_SIZE_BOOST = 1.15;
@@ -106400,24 +106539,33 @@ ${ESTIMATE_HINT}`,
   var HEAL_Z_BOOST = 5e5;
   var HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
   function packBlast(g) {
-    if (!g || g.targets.size < BLAST_MIN_TARGETS) return void 0;
-    return combatTextPrefs2().blastMode === "explicit" ? void 0 : g;
+    const prefs = combatTextPrefs2();
+    if (!g || g.targets.size < prefs.packMinTargets) return void 0;
+    return prefs.blastMode === "explicit" ? void 0 : g;
   }
-  function joinBlast(hid, targetId, amount, now) {
-    let g = blastByAttacker.get(hid);
+  function joinBlast(key, targetId, amount, now, splash, source) {
+    let g = blastByAttacker.get(key);
     if (!g || now - g.lastMs > BLAST_GAP_MS || now - g.firstMs > BLAST_MAX_MS) {
-      g = { hid, targets: /* @__PURE__ */ new Map(), total: 0, firstMs: now, lastMs: now };
-      blastByAttacker.set(hid, g);
+      g = { hid: key.split(":")[0], targets: /* @__PURE__ */ new Map(), total: 0, firstMs: now, lastMs: now };
+      blastByAttacker.set(key, g);
     }
     g.targets.set(targetId, (g.targets.get(targetId) || 0) + amount);
     g.total += amount;
     g.lastMs = now;
+    if (splash) g.splash = true;
+    if (!g.icon || splash) g.icon = packIcon(source, splash);
     return g;
+  }
+  function packIcon(source, splash) {
+    if (splash) return "\u{1F4A5}";
+    if (source === "cleave") return "\u{1FA93}";
+    if (source === "shadowstrike") return "\u{1F5E1}\uFE0F";
+    return void 0;
   }
   var pendingHitsByTarget = /* @__PURE__ */ new Map();
   var PENDING_HIT_MS = 250;
   function stashPendingHit(data) {
-    var _a;
+    var _a, _b;
     if (String((_a = data.source) != null ? _a : "") === "burn") return;
     if (data.evade || data.miss || data.avoid) return;
     const targetId = data.id != null && data.id !== "" ? String(data.id) : "";
@@ -106425,6 +106573,8 @@ ${ESTIMATE_HINT}`,
     const heal = data.heal != null;
     const amount = Math.round(Math.abs(Number(heal ? data.heal : data.damage)));
     if (!targetId || !hid || !(amount > 0)) return;
+    const prefs = combatTextPrefs2();
+    const packKey = aoePackKey(data, { cleave: prefs.packCleave, splash: prefs.packSplash });
     const now = performance.now();
     const queue = (pendingHitsByTarget.get(targetId) || []).filter(
       (p) => now - p.atMs <= PENDING_HIT_MS
@@ -106434,8 +106584,8 @@ ${ESTIMATE_HINT}`,
       amount,
       heal,
       atMs: now,
-      // Compact pack only for true AoE packets — not Ranger 3shot/5shot.
-      blast: !heal && hitQualifiesForAoePack(data) ? joinBlast(hid, targetId, amount, now) : void 0
+      // Per attack (pid): cleave, or one arrow's explosion — never a whole 3shot volley.
+      blast: !heal && packKey ? joinBlast(packKey, targetId, amount, now, !!data.splash, String((_b = data.source) != null ? _b : "")) : void 0
     });
     pendingHitsByTarget.set(targetId, queue);
   }
@@ -106495,12 +106645,13 @@ ${ESTIMATE_HINT}`,
     return !!src && me != null && String(src.id) === String(me);
   }
   function classDamageColor(src) {
-    if (!src || src.type !== "character") return void 0;
+    if (!src || src.type !== "character" || !combatTextPrefs2().classColors) return void 0;
     const ctype = String(src.ctype || "").toLowerCase();
     return isPlayerClass(ctype) ? resolveClassColor(ctype) : void 0;
   }
   function healIcon(hit, args) {
     var _a;
+    if (!combatTextPrefs2().healIcons) return void 0;
     if ((args == null ? void 0 : args.kind) === "lifesteal") return "\u{1F9DB}";
     if (hit.found) {
       return String(((_a = hit.source) == null ? void 0 : _a.ctype) || "").toLowerCase() === "ranger" ? "\u{1F3F9}" : "\u{1F489}";
@@ -106527,11 +106678,7 @@ ${ESTIMATE_HINT}`,
     } else if (critish && prefs.embiggenCrits && ((args == null ? void 0 : args.scale) == null || args.scale === 1.65)) {
       scaleArgs = { ...args, scale: prefs.critsScale };
     }
-    const lane = resolveFloaterMotionLane({
-      color: colorName,
-      kind: args == null ? void 0 : args.kind,
-      text: message
-    });
+    const lane = motionLaneFor(colorName, args, message);
     const status = lane === "vertical" || isEmphaticCombatLabel(message) || isStatusCombatColor(colorName);
     const burnIntensity = typeof (opts == null ? void 0 : opts.burnIntensity) === "number" && opts.burnIntensity > 0 ? opts.burnIntensity : 0;
     const importance = resolveFloatScale({
@@ -106548,7 +106695,7 @@ ${ESTIMATE_HINT}`,
     if (opts == null ? void 0 : opts.offTarget) scale *= prefs.offTargetSize;
     if (opts == null ? void 0 : opts.smallHit) scale *= prefs.smallHitsScale;
     if (critish) scale *= CRIT_SIZE_TRIM;
-    else if (lane === "fountain") scale *= REGULAR_SIZE_BOOST;
+    else if (lane === "fountain" || lane === "diagonal") scale *= REGULAR_SIZE_BOOST;
     if (colorName === "heal") scale *= HEAL_SIZE_BOOST;
     if (opts == null ? void 0 : opts.mine) scale *= MINE_SCALE;
     return scale;
@@ -106604,11 +106751,12 @@ ${ESTIMATE_HINT}`,
     };
   }
   function motionLaneFor(colorName, args, message) {
-    return resolveFloaterMotionLane({
+    const lane = resolveFloaterMotionLane({
       color: colorName,
       kind: args == null ? void 0 : args.kind,
       text: message
     });
+    return lane === "diagonal" && combatTextPrefs2().blastMotion === "arc" ? "fountain" : lane;
   }
   function makeArcXDist(crowd = 0, colorName, args, message) {
     return nextFloatArcXDist({
@@ -106650,8 +106798,8 @@ ${ESTIMATE_HINT}`,
     const fontSize = prefs.baseSize * q;
     const lane = motionLaneFor(colorName, args, msg);
     const crit = lane === "critFan";
-    const thrown = crit || lane === "fountain";
-    const style = combatTextStylePatch(tint, fontSize, crit);
+    const thrown = crit || lane === "fountain" || lane === "diagonal";
+    const style = combatTextStylePatch(tint, fontSize, crit || !!(opts == null ? void 0 : opts.critStyle));
     if (colorName === "heal") {
       style.fill = HEAL_GRADIENT;
       style.fillGradientStops = [0.2, 0.85];
@@ -106682,18 +106830,20 @@ ${ESTIMATE_HINT}`,
     alphaMul = Math.max(0.05, Math.min(1, alphaMul));
     const id = nextFloaterId();
     const baseScale = computeBaseScale(msg, colorName, args, opts);
+    const missPop = isMissCombatLabel(msg);
     const mergeAmount = opts == null ? void 0 : opts.mergeAmount;
     const parsed = typeof mergeAmount === "number" ? null : parseMergeableFloater(msg);
     text.__ecuCombat = {
       id,
       bornAt: performance.now(),
-      lifeMs: lane === "vertical" ? FLOAT_STATUS_LIFE_MS : FLOAT_TEXT_LIFE_MS,
+      lifeMs: missPop ? MISS_POP_LIFE_MS : lane === "vertical" ? FLOAT_STATUS_LIFE_MS : FLOAT_TEXT_LIFE_MS,
       followX: 0,
       followY: 0,
       // Status / foot labels stay in a straight column on the target.
       jitterX: thrown ? floatJitterX(id) : 0,
-      arcXDist: makeArcXDist((_d = opts == null ? void 0 : opts.crowd) != null ? _d : 0, colorName, args, msg),
-      arcShape: makeArcShape(colorName, args, msg),
+      arcXDist: missPop ? 0 : makeArcXDist((_d = opts == null ? void 0 : opts.crowd) != null ? _d : 0, colorName, args, msg),
+      arcShape: missPop ? { arcTop: 6, arcBottom: 0, diagonal: true } : makeArcShape(colorName, args, msg),
+      shake: missPop,
       baseScale,
       qualityScale: q > 1 ? 1 / q : 1,
       color: colorName,
@@ -106865,10 +107015,10 @@ ${ESTIMATE_HINT}`,
     const o = entityWorldXY(entity);
     return { x: o.x, y: o.y + localY };
   }
-  var CRIT_BG_ALPHA = 0.26;
   var CRIT_BG_SIZE = 1.7;
   function attachCritLabel(number, label) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    if (!(combatTextPrefs2().critBackdropAlpha > 0)) return;
     const meta2 = number.__ecuCombat;
     const parent = number.parent;
     const Text = (_a = host5().PIXI) == null ? void 0 : _a.Text;
@@ -107015,10 +107165,109 @@ ${ESTIMATE_HINT}`,
     animateFootBurn(created, created.bornAt);
     if (!footBurnRaf) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
   }
+  var EFFECT_EMOJI = {
+    stunned: "\u{1F4AB}",
+    frozen: "\u2744\uFE0F",
+    deepfreezed: "\u{1F9CA}",
+    poisoned: "\u2620\uFE0F",
+    cursed: "\u{1F441}\uFE0F",
+    sleeping: "\u{1F4A4}",
+    marked: "\u{1F3AF}",
+    fingered: "\u{1F449}",
+    tangled: "\u{1F578}\uFE0F",
+    shocked: "\u26A1",
+    sick: "\u{1F922}",
+    weakness: "\u{1F940}"
+  };
+  var EFFECT_FALLBACK = "\u{1F53B}";
+  var EFFECT_IDLE_MS = 5e3;
+  var effectRows = /* @__PURE__ */ new Map();
+  var effectRaf = 0;
+  function activeDebuffs(entity) {
+    const s = entity.s || {};
+    return Object.keys(s).filter((k) => k !== "burned" && s[k] && isConditionDebuff(k));
+  }
+  function watchEffects(entity) {
+    if (!combatTextPrefs2().effectIcons) return;
+    const row3 = effectRows.get(entity);
+    if (row3) row3.lastHitMs = performance.now();
+    else effectRows.set(entity, { shown: "", known: /* @__PURE__ */ new Set(), lastHitMs: performance.now() });
+    if (!effectRaf) effectRaf = window.requestAnimationFrame(tickEffects);
+  }
+  function dropEffectRow(entity, row3) {
+    var _a, _b, _c, _d;
+    if (row3.text) {
+      (_b = (_a = row3.text.parent) == null ? void 0 : _a.removeChild) == null ? void 0 : _b.call(_a, row3.text);
+      (_d = (_c = row3.text).destroy) == null ? void 0 : _d.call(_c);
+    }
+    effectRows.delete(entity);
+  }
+  function tickEffects() {
+    var _a;
+    effectRaf = 0;
+    const now = performance.now();
+    const on = combatTextPrefs2().effectIcons;
+    for (const [entity, row3] of [...effectRows]) {
+      const keys = on && !entity._destroyed ? activeDebuffs(entity) : [];
+      if (!keys.length && (!on || entity._destroyed || now - row3.lastHitMs > EFFECT_IDLE_MS)) {
+        dropEffectRow(entity, row3);
+        continue;
+      }
+      for (const k of keys) {
+        if (row3.known.has(k)) continue;
+        spawnOnEntityFresh(
+          ((_a = EFFECT_EMOJI[k]) != null ? _a : EFFECT_FALLBACK) + " " + conditionDisplayName(k).toUpperCase(),
+          entity,
+          { color: "stun" }
+        );
+      }
+      row3.known = new Set(keys);
+      const label = keys.map((k) => {
+        var _a2;
+        return (_a2 = EFFECT_EMOJI[k]) != null ? _a2 : EFFECT_FALLBACK;
+      }).join("");
+      if (label !== row3.shown) {
+        row3.shown = label;
+        drawEffectRow(entity, row3);
+      }
+      if (row3.text) {
+        row3.text.y = footBurns.has(entity) ? 4 + combatTextPrefs2().baseSize * 2.2 : 4;
+      }
+    }
+    if (effectRows.size) effectRaf = window.requestAnimationFrame(tickEffects);
+  }
+  function drawEffectRow(entity, row3) {
+    var _a, _b, _c;
+    if (!row3.shown) {
+      if (row3.text) row3.text.visible = false;
+      return;
+    }
+    if (row3.text) {
+      refreshFloaterText(row3.text, row3.shown);
+      row3.text.visible = true;
+      return;
+    }
+    const w = host5();
+    const Text = (_a = w.PIXI) == null ? void 0 : _a.Text;
+    if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
+    const q = textQuality();
+    const text = new Text(
+      row3.shown,
+      combatTextStylePatch(floatTextTint("stun"), combatTextPrefs2().baseSize * q * 0.9)
+    );
+    text.roundPixels = false;
+    (_c = (_b = text.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 0);
+    if (w.use_layers && w.text_layer) text.parentGroup = text.displayGroup = w.text_layer;
+    else if (w.text_layer) text.displayGroup = w.text_layer;
+    setScale(text, q > 1 ? 1 / q : 1);
+    entity.addChild(text);
+    row3.text = text;
+  }
   function spawnOnEntity(message, entity, args) {
     var _a, _b, _c;
     const w = host5();
     if (w.no_graphics || w.paused || entity._destroyed) return;
+    watchEffects(entity);
     if (w.pixel_fonts && typeof w.pixel_fonts.defer === "function" && w.pixel_fonts.defer(message, () => spawnOnEntity(message, entity, args))) {
       return;
     }
@@ -107037,7 +107286,13 @@ ${ESTIMATE_HINT}`,
     let hitAvg = 0;
     const burnTick = channel === "damage" && parsedAmt > 0 ? takePendingBurnTick(entity, parsedAmt, now) : null;
     if (burnTick) {
-      addFootBurn(entity, burnTick.damage, burnTick.intensity);
+      if (prefs.burnFootLabel) addFootBurn(entity, burnTick.damage, burnTick.intensity);
+      else {
+        spawnOnEntityFresh(msg, entity, { ...args, color: "burn", kind: "burn" }, {
+          offTarget,
+          burnIntensity: burnTick.intensity
+        });
+      }
       return;
     }
     if (channel === "damage" && parsedAmt > 0) {
@@ -107059,8 +107314,16 @@ ${ESTIMATE_HINT}`,
       const critHit = takePendingHit(entity, parsed.amount, false, now);
       const critColor = classDamageColor(critHit.source);
       const critBlast = ((_a = critHit.source) == null ? void 0 : _a.type) === "character" ? packBlast(critHit.blast) : void 0;
-      if (critBlast) {
-        showBlastHeadline(critBlast, critColor || "crit", now, isMe(critHit.source));
+      if (critBlast && !critBlast.splash) {
+        const k = entityKey(entity);
+        const amt = critBlast.targets.get(k);
+        if (amt != null) {
+          critBlast.targets.delete(k);
+          critBlast.total -= amt;
+          if (critBlast.text) showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+        }
+      } else if (critBlast) {
+        showBlastHeadline(critBlast, critColor || "crit", now, isMe(critHit.source), critBlast.splash);
         if (critBlast.text && !((_b = critBlast.text.__ecuCombat) == null ? void 0 : _b.critBg)) {
           attachCritLabel(critBlast.text, pending2.label);
         }
@@ -107116,6 +107379,7 @@ ${ESTIMATE_HINT}`,
     const meta2 = number.__ecuCombat;
     const Text = (_a = host5().PIXI) == null ? void 0 : _a.Text;
     if (!meta2 || typeof Text !== "function" || typeof number.addChild !== "function") return;
+    if (!combatTextPrefs2().healIcons) return;
     const q = textQuality();
     const bounds = (_b = number.getLocalBounds) == null ? void 0 : _b.call(number);
     const w = (_c = bounds == null ? void 0 : bounds.width) != null ? _c : combatTextPrefs2().baseSize * q * 2;
@@ -107244,11 +107508,23 @@ ${ESTIMATE_HINT}`,
     if (!n) return null;
     return { x: sx / n, y: sy / n, top };
   }
-  function showBlastHeadline(g, color, nowMs4, mine) {
-    var _a;
+  function awayFromAttacker(hid, packX) {
+    const attacker = findEntityById(hid);
+    if (!attacker) return 0;
+    const dx = packX - entityWorldXY(attacker).x;
+    if (Math.abs(dx) < 8) return 0;
+    return dx > 0 ? 1 : -1;
+  }
+  function showBlastHeadline(g, color, nowMs4, mine, critStyle) {
+    var _a, _b;
     const count = g.targets.size;
+    const liveMeta = (_a = g.text) == null ? void 0 : _a.__ecuCombat;
+    if (critStyle && g.text && liveMeta && !liveMeta.critStyled) {
+      g.text.style = combatTextStylePatch(floatTextTint(color), combatTextPrefs2().baseSize * textQuality(), true);
+      liveMeta.critStyled = true;
+    }
     const total = -g.total;
-    const live2 = (_a = g.text) == null ? void 0 : _a.__ecuCombat;
+    const live2 = (_b = g.text) == null ? void 0 : _b.__ecuCombat;
     if (g.text && live2 && orphanFloaters.has(g.text)) {
       if (live2.blastCount === count && live2.mergeAmount === total) return;
       const prev = shownMergeTotal(live2, nowMs4);
@@ -107261,13 +107537,27 @@ ${ESTIMATE_HINT}`,
     const c = blastCentroid(g);
     if (!c) return;
     const args = { color, kind: "blast", scale: BLAST_HEADLINE_SCALE };
-    const text = createFloaterText(formatBlastFloater(total, count), color, args, { mine });
+    const icon = combatTextPrefs2().healIcons ? g.icon : void 0;
+    const text = createFloaterText(formatBlastFloater(total, count), color, args, {
+      mine,
+      critStyle,
+      icon
+    });
     const meta2 = text == null ? void 0 : text.__ecuCombat;
     if (!text || !meta2) return;
     meta2.followX = c.x;
     meta2.followY = c.top - 10;
+    const motion = combatTextPrefs2().blastMotion;
+    if (motion === "pinned") {
+      meta2.arcXDist = 0;
+      meta2.arcShape = { arcTop: 8, arcBottom: 0, diagonal: true };
+    } else if (motion === "away") {
+      const away = awayFromAttacker(g.hid, c.x);
+      if (away) meta2.arcXDist = away * Math.abs(meta2.arcXDist);
+    }
     meta2.mergeAmount = total;
     meta2.blastCount = count;
+    meta2.critStyled = !!critStyle;
     startMergeTransition(meta2, 0, 0, nowMs4);
     bringToFront(text, BLAST_Z_BOOST);
     addOrphanFloater(text, host5().map);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  hitQualifiesForAoePack,
+  aoePackKey,
   syntheticFloatersFromHit,
 } from "../src/lib/combatTextSynth";
 
@@ -88,12 +88,23 @@ describe("syntheticFloatersFromHit", () => {
   });
 });
 
-describe("hitQualifiesForAoePack", () => {
-  it("accepts server aoe / cleave, rejects multishot", () => {
-    assert.equal(hitQualifiesForAoePack({ aoe: true, source: "shadowstrike" }), true);
-    assert.equal(hitQualifiesForAoePack({ source: "cleave" }), true);
-    assert.equal(hitQualifiesForAoePack({ source: "3shot" }), false);
-    assert.equal(hitQualifiesForAoePack({ source: "5shot" }), false);
-    assert.equal(hitQualifiesForAoePack({ source: "attack", damage: 10 }), false);
+describe("aoePackKey", () => {
+  it("keys by attack pid, falls back to attacker for aoe / cleave", () => {
+    assert.equal(aoePackKey({ hid: "r", pid: "a1", source: "3shot" }), "r:a1");
+    assert.equal(aoePackKey({ hid: "r", pid: "a1", source: "3shot", splash: true }), "r:a1");
+    assert.equal(aoePackKey({ hid: "w", aoe: true, source: "shadowstrike" }), "w");
+    assert.equal(aoePackKey({ hid: "w", source: "cleave" }), "w");
+    // Server gives every cleave target its own pid; still one pack per attacker.
+    assert.equal(aoePackKey({ hid: "w", source: "cleave", aoe: true, pid: "x1" }), "w");
+    assert.equal(aoePackKey({ hid: "r", source: "5shot" }), null);
+    assert.equal(aoePackKey({ source: "cleave" }), null);
+  });
+
+  it("honours the cleave / splash toggles", () => {
+    const off = { cleave: false, splash: false };
+    assert.equal(aoePackKey({ hid: "w", source: "cleave", pid: "c" }, off), null);
+    assert.equal(aoePackKey({ hid: "r", pid: "a", splash: true }, off), null);
+    // Primary stays keyed but alone in its pid group → never packs.
+    assert.equal(aoePackKey({ hid: "r", pid: "a" }, off), "r:a");
   });
 });

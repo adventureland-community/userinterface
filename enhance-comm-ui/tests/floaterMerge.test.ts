@@ -95,7 +95,7 @@ describe("miss / shout / status lanes", () => {
     );
     assert.equal(formatBurnFloater(-85, 1200.4), "85 / 1,200");
     assert.equal(resolveFloaterMotionLane({ text: "GRR.." }), "vertical");
-    assert.equal(resolveFloaterMotionLane({ kind: "blast", color: "#3e6eed" }), "fountain");
+    assert.equal(resolveFloaterMotionLane({ kind: "blast", color: "#3e6eed" }), "diagonal");
     assert.equal(formatBlastFloater(-48210.4, 12), "12\u{1F47E} -48,210");
     assert.equal(resolveFloaterMotionLane({ color: "stun" }), "vertical");
     assert.equal(resolveFloaterMotionLane({ color: "heal", text: "+40" }), "fountain");

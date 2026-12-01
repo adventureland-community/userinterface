@@ -133,7 +133,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         label: "Compact AoE packs",
         detail:
-          "True cleave / aoe hits fold into one pack total. Ranger 3shot and 5shot stay as separate numbers. Toggle under Settings → Combat text → AOE mode.",
+          "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings → Combat text → AOE mode.",
         kind: "improve",
       },
       {

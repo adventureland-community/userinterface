@@ -268,3 +268,19 @@ describe("floatPackYOffset", () => {
     assert.equal(floatPackYOffset(2, 3), 12);
   });
 });
+
+describe("diagonal lane (blast / cleave totals)", () => {
+  it("glides straight up-and-out and never falls back", () => {
+    const shape = nextFloatArcShape({ lane: "diagonal" });
+    assert.equal(shape.diagonal, true);
+    let prev = floatFountainOffset(0, -30, shape);
+    for (let t = 0.1; t <= 1.0001; t += 0.1) {
+      const p = floatFountainOffset(t, -30, shape);
+      assert.ok(p.rise >= prev.rise, "rise never drops");
+      assert.ok(p.x <= prev.x, "x keeps heading the same way");
+      prev = p;
+    }
+    assert.equal(Math.round(prev.rise), shape.arcTop);
+    assert.equal(Math.round(prev.x), -30);
+  });
+});

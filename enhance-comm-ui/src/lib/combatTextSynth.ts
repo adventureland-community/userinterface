@@ -18,6 +18,10 @@ export type HitLike = {
   source?: unknown;
   /** Server flag for true AoE (cleave / shadowstrike) — not multishot. */
   aoe?: unknown;
+  /** Per-attack id; splash hits share their primary's pid. */
+  pid?: unknown;
+  /** Explosion / blast secondary target. */
+  splash?: unknown;
   mp_damage?: unknown;
   /** Aether Shield MP restore on the hit target. */
   mp_restored?: unknown;
@@ -30,14 +34,24 @@ export type HitLike = {
 };
 
 /**
- * Whether a socket `hit` belongs in the compact AoE pack total.
- * Matches meter `deriveChannel` AoE bucket: `aoe` flag or `cleave` source.
- * Ranger 3shot/5shot hit many targets but never set `aoe` on the server.
+ * Group key for the compact AoE pack total, or null when the hit never packs.
+ * Server gives every attack (each 3shot/5shot arrow included) its own `pid`, and
+ * explosion/blast splash reuses it — so one pid across 2+ targets is one AoE.
+ * No pid: fall back to the attacker for `aoe` / `cleave` packets.
  */
-export function hitQualifiesForAoePack(data: HitLike | null | undefined): boolean {
-  if (!data) return false;
-  if (data.aoe) return true;
-  return String(data.source ?? "") === "cleave";
+export function aoePackKey(
+  data: HitLike | null | undefined,
+  opts: { cleave: boolean; splash: boolean } = { cleave: true, splash: true },
+): string | null {
+  if (!data || data.hid == null || data.hid === "") return null;
+  const cleave = !!data.aoe || String(data.source ?? "") === "cleave";
+  if (cleave && !opts.cleave) return null;
+  if (data.splash && !opts.splash) return null;
+  const hid = String(data.hid);
+  // Server runs cleave / shadowstrike as one attack per mob (own pid each), so key by attacker.
+  if (cleave) return hid;
+  // A primary hit with packing off for its splash stays alone in its pid group → no pack.
+  return data.pid != null && data.pid !== "" ? hid + ":" + String(data.pid) : null;
 }
 
 export type SyntheticFloater = {

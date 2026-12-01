@@ -49,6 +49,23 @@ describe("normalizeCombatTextPrefs", () => {
     assert.equal(COMBAT_TEXT_PREFS_CURRENT.showMp, true);
   });
 
+  it("defaults new toggles on and clamps pack min targets to 2–5", () => {
+    const n = normalizeCombatTextPrefs({});
+    assert.equal(n.packMinTargets, 2);
+    assert.equal(n.packSplash && n.packCleave && n.burnFootLabel && n.healIcons, true);
+    assert.equal(n.classColors, true);
+    assert.equal(n.critBackdropAlpha, 0.36);
+    assert.equal(normalizeCombatTextPrefs({ critBackdropAlpha: 2 }).critBackdropAlpha, 0.8);
+    assert.equal(normalizeCombatTextPrefs({ packMinTargets: 9 }).packMinTargets, 5);
+    assert.equal(n.blastMotion, "away");
+    assert.equal(normalizeCombatTextPrefs({ blastMotion: "arc" }).blastMotion, "arc");
+    assert.equal(normalizeCombatTextPrefs({ blastMotion: "junk" }).blastMotion, "away");
+    assert.equal(normalizeCombatTextPrefs({ blastMotion: "pinned" }).blastMotion, "pinned");
+    assert.equal(n.effectIcons, true);
+    assert.equal(normalizeCombatTextPrefs({ packMinTargets: 0 }).packMinTargets, 2);
+    assert.equal(normalizeCombatTextPrefs({ classColors: false }).classColors, false);
+  });
+
   it("treats missing clumpMerge as off (opt-in)", () => {
     const n = normalizeCombatTextPrefs({ baseSize: 10 });
     assert.equal(n.clumpMerge, false);

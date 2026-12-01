@@ -59,7 +59,8 @@ export type FloaterMotionLane =
   | "fountain"
   | "critFan"
   | "vertical"
-  | "heal";
+  | "heal"
+  | "diagonal";
 
 export function resolveFloaterMotionLane(input: {
   color?: string;
@@ -77,8 +78,8 @@ export function resolveFloaterMotionLane(input: {
   ) {
     return "vertical";
   }
-  // Blast headline arcs like a thrown number.
-  if (kind === "blast") return "fountain";
+  // Blast / cleave totals glide diagonally up-and-out — no fall back through the pack.
+  if (kind === "blast") return "diagonal";
   // Burn ticks rise in the head column with status callouts.
   if (kind === "burn" || color === "burn") return "vertical";
   if (isStatusCombatColor(color)) return "vertical";

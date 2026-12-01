@@ -4,6 +4,8 @@
  */
 
 export type CombatTextBlastMode = "compact" | "explicit";
+/** AoE total motion: diagonal away from attacker's facing, diagonal alternating, or classic arc. */
+export type CombatTextBlastMotion = "away" | "alternate" | "arc" | "pinned";
 
 export type CombatTextPrefs = {
   /** Base PIXI font size before text_quality (NameplateSCT formatting.size). */
@@ -39,6 +41,23 @@ export type CombatTextPrefs = {
    * explicit: per-mob numbers (still merged within the window), no blast total.
    */
   blastMode: CombatTextBlastMode;
+  /** Compact packs include cleave / shadowstrike (server aoe). */
+  packCleave: boolean;
+  /** Compact packs include explosion / blast splash (one pack per attack). */
+  packSplash: boolean;
+  /** Mobs one attack must hit before it packs. */
+  packMinTargets: number;
+  blastMotion: CombatTextBlastMotion;
+  /** Debuff icons under the feet (pop the name once, icon until it wears off). */
+  effectIcons: boolean;
+  /** Burn: running total under the feet + finale. Off = plain burn ticks. */
+  burnFootLabel: boolean;
+  /** Source icons (💉 🏹 🧪) and ✦ sparkles on heals. */
+  healIcons: boolean;
+  /** Opacity of the `2X` watermark behind crit numbers (0 = off). */
+  critBackdropAlpha: number;
+  /** Party damage in the attacker's class colour; off = stock white. */
+  classColors: boolean;
   showDamage: boolean;
   showHeal: boolean;
   showMp: boolean;
@@ -68,6 +87,15 @@ export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
   mergeWindowMs: 340,
   clumpMerge: false,
   blastMode: "compact",
+  packCleave: true,
+  packSplash: true,
+  packMinTargets: 2,
+  blastMotion: "away",
+  effectIcons: true,
+  burnFootLabel: true,
+  healIcons: true,
+  critBackdropAlpha: 0.36,
+  classColors: true,
   showDamage: true,
   showHeal: true,
   showMp: true,
@@ -87,6 +115,15 @@ export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
   mergeWindowMs: 400,
   clumpMerge: false,
   blastMode: "compact",
+  packCleave: true,
+  packSplash: true,
+  packMinTargets: 2,
+  blastMotion: "away",
+  effectIcons: true,
+  burnFootLabel: true,
+  healIcons: true,
+  critBackdropAlpha: 0.36,
+  classColors: true,
   showDamage: true,
   showHeal: true,
   showMp: true,
@@ -128,6 +165,24 @@ export function normalizeCombatTextPrefs(
     mergeWindowMs: Math.round(clamp(Number(o.mergeWindowMs), 80, 500)),
     clumpMerge: o.clumpMerge === true,
     blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
+    packCleave: o.packCleave !== false,
+    packSplash: o.packSplash !== false,
+    packMinTargets: Math.round(
+      clamp(o.packMinTargets == null ? d.packMinTargets : Number(o.packMinTargets), 2, 5),
+    ),
+    blastMotion:
+      o.blastMotion === "alternate" || o.blastMotion === "arc" || o.blastMotion === "pinned"
+        ? o.blastMotion
+        : "away",
+    effectIcons: o.effectIcons !== false,
+    burnFootLabel: o.burnFootLabel !== false,
+    healIcons: o.healIcons !== false,
+    critBackdropAlpha: clamp(
+      o.critBackdropAlpha == null ? d.critBackdropAlpha : Number(o.critBackdropAlpha),
+      0,
+      0.8,
+    ),
+    classColors: o.classColors !== false,
     showDamage: o.showDamage !== false,
     showHeal: o.showHeal !== false,
     showMp: o.showMp !== false,

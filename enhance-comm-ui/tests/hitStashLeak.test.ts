@@ -90,7 +90,7 @@ describe("combat text hit stashes", () => {
         }
         assert.equal(__combatTextStashSizes().blasts, 0);
 
-        // True AoE: server sets aoe (cleave / shadowstrike).
+        // True AoE: server sets aoe, and runs one attack (own pid) per mob.
         for (let i = 0; i < 4; i++) {
           socket.emit("hit", {
             id: "c" + i,
@@ -98,10 +98,18 @@ describe("combat text hit stashes", () => {
             damage: 20,
             source: "cleave",
             aoe: true,
+            pid: "cl" + i,
           });
           t += 10;
         }
         assert.equal(__combatTextStashSizes().blasts, 1);
+
+        // 3shot with explosion: each arrow (pid) + its splash is its own pack.
+        for (const pid of ["p1", "p2", "p3"]) {
+          socket.emit("hit", { id: pid + "-main", hid: "ranger2", damage: 50, source: "3shot", pid });
+          socket.emit("hit", { id: pid + "-s", hid: "ranger2", damage: 9, source: "3shot", pid, splash: true });
+        }
+        assert.equal(__combatTextStashSizes().blasts, 4);
         __resetCombatTextForTests();
       });
     } finally {
