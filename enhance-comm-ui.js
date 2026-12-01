@@ -34084,7 +34084,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:52:09.654Z" : "unknown";
+    const builtAt = true ? "2026-12-01T18:52:42.765Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -106909,13 +106909,12 @@ ${ESTIMATE_HINT}`,
   }
   function showBurnFinale(entity, total) {
     if (!(total > 0) || !shouldShowChannel("damage")) return;
-    const text = spawnOnEntityFresh(
+    spawnOnEntityFresh(
       "-" + Math.round(total).toLocaleString("en-US"),
       entity,
       { color: "burn", kind: "burn", scale: 2 },
       { icon: "\u{1F525} " }
     );
-    if (text) attachSparkles(text);
   }
   function animateFootBurn(fb, now) {
     var _a;
@@ -107103,17 +107102,13 @@ ${ESTIMATE_HINT}`,
     if (fresh && src.glitter) attachSparkles(fresh);
   }
   var SPARKLE_SPOTS = [
-    [-0.62, -0.95],
-    [0.58, -0.7],
-    [-0.4, -0.15],
-    [0.66, -0.05],
-    [0.05, -1.15],
-    [-0.78, -0.5],
-    [0.82, -1],
-    [-0.15, 0.1]
+    [-0.55, -0.9],
+    [0.55, -0.75],
+    [-0.35, -0.1],
+    [0.6, -0.05]
   ];
   function attachSparkles(number) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e, _f, _g;
     const meta2 = number.__ecuCombat;
     const Text = (_a = host5().PIXI) == null ? void 0 : _a.Text;
     if (!meta2 || typeof Text !== "function" || typeof number.addChild !== "function") return;
@@ -107126,17 +107121,19 @@ ${ESTIMATE_HINT}`,
     style.dropShadowBlur = 6;
     style.dropShadowDistance = 0;
     style.dropShadowAlpha = 1;
-    meta2.sparkles = SPARKLE_SPOTS.map(([fx2, fy], i) => {
-      var _a2, _b2, _c2;
+    const sparkles = [];
+    for (let i = 0; i < SPARKLE_SPOTS.length; i++) {
+      const [fx2, fy] = SPARKLE_SPOTS[i];
       const s = new Text(i % 2 ? "\u2727" : "\u2726", style);
       s.roundPixels = false;
-      (_b2 = (_a2 = s.anchor) == null ? void 0 : _a2.set) == null ? void 0 : _b2.call(_a2, 0.5, 0.5);
+      (_f = (_e = s.anchor) == null ? void 0 : _e.set) == null ? void 0 : _f.call(_e, 0.5, 0.5);
       s.x = fx2 * w;
       s.y = fy * h;
       s.alpha = 0;
-      (_c2 = number.addChild) == null ? void 0 : _c2.call(number, s);
-      return { text: s, phase: i * 1.7 };
-    });
+      (_g = number.addChild) == null ? void 0 : _g.call(number, s);
+      sparkles.push({ text: s, phase: i * 1.7 });
+    }
+    meta2.sparkles = sparkles;
   }
   function twinkleSparkles(sparkles, ageMs) {
     for (const sp of sparkles) {

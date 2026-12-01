@@ -1381,16 +1381,15 @@ function removeFootBurn(entity: EntityLike, fb: FootBurn): void {
   }
 }
 
-/** Burn just ran out: pop the whole burn's damage over the head, big and sparkly. */
+/** Burn just ran out: pop the whole burn's damage over the head. */
 function showBurnFinale(entity: EntityLike, total: number): void {
   if (!(total > 0) || !shouldShowChannel("damage")) return;
-  const text = spawnOnEntityFresh(
+  spawnOnEntityFresh(
     "-" + Math.round(total).toLocaleString("en-US"),
     entity,
     { color: "burn", kind: "burn", scale: 2 },
     { icon: "\u{1F525} " },
   );
-  if (text) attachSparkles(text);
 }
 
 /** Flames flicker on staggered beats, tucked left of the total. */
@@ -1626,14 +1625,10 @@ function spawnOnEntity(
 
 /** Sparkle spots around a heal number (local px, before the number's scale). */
 const SPARKLE_SPOTS: [number, number][] = [
-  [-0.62, -0.95],
-  [0.58, -0.7],
-  [-0.4, -0.15],
-  [0.66, -0.05],
-  [0.05, -1.15],
-  [-0.78, -0.5],
-  [0.82, -1.0],
-  [-0.15, 0.1],
+  [-0.55, -0.9],
+  [0.55, -0.75],
+  [-0.35, -0.1],
+  [0.6, -0.05],
 ];
 
 /** A few twinkling ✦ around priest / ranger heals. */
@@ -1651,7 +1646,9 @@ function attachSparkles(number: FloaterText): void {
   style.dropShadowBlur = 6;
   style.dropShadowDistance = 0;
   style.dropShadowAlpha = 1;
-  meta.sparkles = SPARKLE_SPOTS.map(([fx, fy], i) => {
+  const sparkles: { text: FloaterText; phase: number }[] = [];
+  for (let i = 0; i < SPARKLE_SPOTS.length; i++) {
+    const [fx, fy] = SPARKLE_SPOTS[i]!;
     const s = new Text(i % 2 ? "✧" : "✦", style) as FloaterText;
     s.roundPixels = false;
     s.anchor?.set?.(0.5, 0.5);
@@ -1659,8 +1656,9 @@ function attachSparkles(number: FloaterText): void {
     s.y = fy * h;
     s.alpha = 0;
     number.addChild?.(s);
-    return { text: s, phase: i * 1.7 };
-  });
+    sparkles.push({ text: s, phase: i * 1.7 });
+  }
+  meta.sparkles = sparkles;
 }
 
 /** Staggered twinkle: each sparkle flashes and shrinks on its own beat. */
