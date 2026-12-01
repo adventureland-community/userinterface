@@ -248,6 +248,38 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
         help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only.",
       },
     ),
+    e(
+      "div",
+      { key: "ct-blast-mode", className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "AoE blasts"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Compact = one pack total (2X behind it on crit). Explicit = every mob's number, no total.",
+        ),
+      ),
+      e(
+        "div",
+        { className: "ecu-settings-seg", role: "group", "aria-label": "AoE blasts" },
+        ...(["compact", "explicit"] as const).map((mode) => {
+          const on = (ct.blastMode ?? "compact") === mode;
+          return e(
+            "button",
+            {
+              key: "blast-" + mode,
+              type: "button",
+              className: on ? "is-on" : "",
+              "aria-pressed": on ? "true" : "false",
+              onClick: () => patchCombatText({ blastMode: mode }, bump),
+            },
+            mode === "compact" ? "Compact" : "Explicit",
+          );
+        }),
+      ),
+    ),
     settingsCheckboxRow(
       "ct-show-dmg",
       "Show damage",

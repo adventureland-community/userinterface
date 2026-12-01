@@ -34,8 +34,8 @@ describe("combatTextStylePatch", () => {
     assert.equal(style.strokeThickness, 3);
     assert.equal(style.dropShadow, true);
     assert.equal(style.lineJoin, "round");
-    // Border is a deeper shade of the fill, not flat black.
-    assert.equal(style.stroke, "#320000");
+    // Border is the fill a little dimmed, not near-black.
+    assert.equal(style.stroke, "#820000");
   });
 
   it("gives crits a sharper, thicker border and gradient fill", () => {

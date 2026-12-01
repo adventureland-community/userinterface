@@ -21,6 +21,12 @@ describe("normalizeCombatTextPrefs", () => {
     );
   });
 
+  it("defaults blast mode to compact and keeps explicit", () => {
+    assert.equal(normalizeCombatTextPrefs({}).blastMode, "compact");
+    assert.equal(normalizeCombatTextPrefs({ blastMode: "junk" }).blastMode, "compact");
+    assert.equal(normalizeCombatTextPrefs({ blastMode: "explicit" }).blastMode, "explicit");
+  });
+
   it("clamps and keeps quiet-farm shape", () => {
     const n = normalizeCombatTextPrefs({
       ...COMBAT_TEXT_PREFS_QUIET_FARM,

@@ -1182,7 +1182,7 @@ var EnhanceCommUI = (() => {
   var gameResponseCh = createChannel();
   var lootCh = createChannel();
   var uiCh = createChannel();
-  var lastSocketId = null;
+  var lastSocket = null;
   var hubStarted = false;
   var pollTimer = null;
   function onDeath(data) {
@@ -1350,8 +1350,8 @@ var EnhanceCommUI = (() => {
   function maybeResubscribe() {
     const socket = getSocket();
     if (!socket || !socket.id) return;
-    if (socket.id === lastSocketId) return;
-    lastSocketId = socket.id;
+    if (socket === lastSocket) return;
+    lastSocket = socket;
     socket.on("death", onDeath);
     socket.on("hit", onHit);
     socket.on("action", onAction);
@@ -1386,7 +1386,7 @@ var EnhanceCommUI = (() => {
         pollTimer = null;
       }
       hubStarted = false;
-      lastSocketId = null;
+      lastSocket = null;
     };
   }
 
@@ -12287,6 +12287,7 @@ ${fightHoverTip(src)}`
     hideHitsThreshold: 0,
     mergeWindowMs: 340,
     clumpMerge: false,
+    blastMode: "compact",
     showDamage: true,
     showHeal: true,
     showMp: true
@@ -12303,6 +12304,7 @@ ${fightHoverTip(src)}`
     hideHitsThreshold: 0,
     mergeWindowMs: 400,
     clumpMerge: false,
+    blastMode: "compact",
     showDamage: true,
     showHeal: true,
     showMp: true
@@ -12333,6 +12335,7 @@ ${fightHoverTip(src)}`
       hideHitsThreshold: clamp2(Number(o.hideHitsThreshold), 0, 1e5),
       mergeWindowMs: Math.round(clamp2(Number(o.mergeWindowMs), 80, 500)),
       clumpMerge: o.clumpMerge === true,
+      blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
       showDamage: o.showDamage !== false,
       showHeal: o.showHeal !== false,
       showMp: o.showMp !== false
@@ -17908,13 +17911,21 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     );
     noteFollowSubjectSample(at, now);
     if (hardSnap) {
+      const needRetile = observedChanged || !hasFollowRetileMark || followShouldForceRetileAhead(
+        at.x,
+        at.y,
+        lastFollowRetileX,
+        lastFollowRetileY,
+        followRetileStepWorld(half.halfW, half.halfH)
+      );
       lockX = at.x;
       lockY = at.y;
       clearFollowRecenter();
       clearFollowIdleTracking();
       followSubjectLastX = at.x;
       followSubjectLastY = at.y;
-      forceFollowRetileAtLock();
+      if (needRetile) forceFollowRetileAtLock();
+      else hasFollowRetileMark = true;
       emitObserveHome();
       return;
     }
@@ -18292,6 +18303,7 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
   function onKeyDown(ev) {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (typingTarget(ev.target)) return;
+    if (typeof ev.key !== "string") return;
     const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
     let used = false;
     if (k === "w" || k === "ArrowUp") {
@@ -18313,6 +18325,7 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     ensureRaf();
   }
   function onKeyUp(ev) {
+    if (typeof ev.key !== "string") return;
     const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
     if (k === "w" || k === "ArrowUp") keyUp = false;
     else if (k === "s" || k === "ArrowDown") keyDown = false;
@@ -34041,7 +34054,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.1" : "unknown";
-    const builtAt = true ? "2026-11-30T22:11:09.415Z" : "unknown";
+    const builtAt = true ? "2026-12-01T15:38:57.667Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -66896,6 +66909,39 @@ html.ecu-phone-dock-on body {
         {
           help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only."
         }
+      ),
+      e(
+        "div",
+        { key: "ct-blast-mode", className: "ecu-settings-row" },
+        e(
+          "div",
+          { className: "ecu-settings-row-copy" },
+          e("span", { className: "ecu-settings-row-label" }, "AoE blasts"),
+          e(
+            "span",
+            { className: "ecu-settings-help" },
+            "Compact = one pack total (2X behind it on crit). Explicit = every mob's number, no total."
+          )
+        ),
+        e(
+          "div",
+          { className: "ecu-settings-seg", role: "group", "aria-label": "AoE blasts" },
+          ...["compact", "explicit"].map((mode) => {
+            var _a;
+            const on = ((_a = ct.blastMode) != null ? _a : "compact") === mode;
+            return e(
+              "button",
+              {
+                key: "blast-" + mode,
+                type: "button",
+                className: on ? "is-on" : "",
+                "aria-pressed": on ? "true" : "false",
+                onClick: () => patchCombatText({ blastMode: mode }, bump)
+              },
+              mode === "compact" ? "Compact" : "Explicit"
+            );
+          })
+        )
       ),
       settingsCheckboxRow(
         "ct-show-dmg",
@@ -105131,6 +105177,8 @@ ${ESTIMATE_HINT}`,
   };
   var nextDueMs = 0;
   var skipScheduled = false;
+  var drawFramePending = false;
+  var pendingDrawId = 0;
   var pollId2 = null;
   var reassertId2 = null;
   var statsRuns = 0;
@@ -105258,11 +105306,15 @@ ${ESTIMATE_HINT}`,
     nativeRaf = nativeRafRaw.bind(window);
     rafPatched = true;
     window.requestAnimationFrame = function ecuFpsCapRaf(cb) {
-      if (stockDraw && typeof cb === "function" && cb === stockDraw) {
-        return nativeRaf(function ecuFpsCapTick(time) {
+      if (stockDraw && typeof cb === "function" && (cb === stockDraw || cb === wrappedDraw)) {
+        if (drawFramePending) return pendingDrawId;
+        drawFramePending = true;
+        pendingDrawId = nativeRaf(function ecuFpsCapTick(time) {
           void time;
+          drawFramePending = false;
           runStockDraw(host3(), []);
         });
+        return pendingDrawId;
       }
       return nativeRaf(cb);
     };
@@ -105276,6 +105328,7 @@ ${ESTIMATE_HINT}`,
     nativeRafRaw = null;
     nativeCancelRaw = null;
     skipScheduled = false;
+    drawFramePending = false;
   }
   function captureStockIfNeeded(w) {
     if (typeof w.draw !== "function") return false;
@@ -105302,7 +105355,7 @@ ${ESTIMATE_HINT}`,
     nextDueMs = 0;
     applyCap(host3());
     if (needsCap()) ensureCoverObserver();
-    if (needsCap() && nativeRaf && !skipScheduled) {
+    if (needsCap() && nativeRaf && !skipScheduled && !drawFramePending) {
       scheduleSkipRetry(0);
     }
   }
@@ -105672,7 +105725,7 @@ ${ESTIMATE_HINT}`,
     return Math.max(0, 1 - (u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
   }
   var FLOAT_CRIT_POP_MS = 200;
-  var FLOAT_CRIT_POP_PEAK = 1.7;
+  var FLOAT_CRIT_POP_PEAK = 1.5;
   function floatPopScale(ageMs, crit = false) {
     const dur = crit ? FLOAT_CRIT_POP_MS : FLOAT_POP_MS;
     const peak = crit ? FLOAT_CRIT_POP_PEAK : FLOAT_POP_PEAK;
@@ -105924,7 +105977,7 @@ ${ESTIMATE_HINT}`,
   }
   function formatBlastFloater(total, targets) {
     const sign = total < 0 ? "-" : "";
-    return `${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")} ${targets}\u{1F47E}`;
+    return `${targets}\u{1F47E} ${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")}`;
   }
   var CRIT_PAIR_WINDOW_MS = 120;
 
@@ -106030,11 +106083,11 @@ ${ESTIMATE_HINT}`,
       fontWeight: "bold",
       fill: tintToCssHex(tint),
       align: "center",
-      stroke: tintToCssHex(darkenTint(tint, 0.75)),
+      stroke: tintToCssHex(darkenTint(tint, 0.35)),
       strokeThickness: 3,
       lineJoin: "round",
       dropShadow: true,
-      dropShadowColor: tintToCssHex(darkenTint(tint, 0.9)),
+      dropShadowColor: tintToCssHex(darkenTint(tint, 0.5)),
       dropShadowDistance: 1,
       dropShadowBlur: 0,
       dropShadowAlpha: 0.9,
@@ -106045,7 +106098,7 @@ ${ESTIMATE_HINT}`,
       ...base,
       fill: [tintToCssHex(lightenTint(tint, 0.55)), tintToCssHex(tint)],
       fillGradientStops: [0.15, 0.75],
-      stroke: tintToCssHex(darkenTint(tint, 0.82)),
+      stroke: tintToCssHex(darkenTint(tint, 0.4)),
       strokeThickness: 5,
       lineJoin: "miter",
       miterLimit: 10,
@@ -106148,8 +106201,9 @@ ${ESTIMATE_HINT}`,
       }
     }
     try {
-      if (typeof w.remove_sprite === "function") w.remove_sprite(text);
-      else (_g = (_f = text.parent) == null ? void 0 : _f.removeChild) == null ? void 0 : _g.call(_f, text);
+      if (!text.parent) {
+      } else if (typeof w.remove_sprite === "function") w.remove_sprite(text);
+      else (_g = (_f = text.parent).removeChild) == null ? void 0 : _g.call(_f, text);
     } catch (e2) {
     }
     try {
@@ -106216,6 +106270,11 @@ ${ESTIMATE_HINT}`,
       return false;
     }
     const t = Math.min(1, Math.max(0, age / meta2.lifeMs));
+    if (meta2.anchor && !meta2.anchor.entity._destroyed) {
+      const at = entityLocalToMap(meta2.anchor.entity, meta2.anchor.localY);
+      meta2.followX = at.x;
+      meta2.followY = at.y;
+    }
     const path = floatFountainOffset(
       floatMotionProgress(t),
       meta2.arcXDist,
@@ -106294,11 +106353,16 @@ ${ESTIMATE_HINT}`,
   var BLAST_GAP_MS = 150;
   var BLAST_MAX_MS = 400;
   var BLAST_MIN_TARGETS = 3;
-  var BLAST_RIPPLE_MS = 90;
-  var BLAST_SPRAY_SCALE = 0.8;
-  var BLAST_SPRAY_ALPHA = 0.75;
   var BLAST_HEADLINE_SCALE = 2.3;
   var MINE_SCALE = 1.15;
+  var REGULAR_SIZE_BOOST = 1.15;
+  var CRIT_SIZE_TRIM = 0.88;
+  var HEAL_SIZE_BOOST = 1.3;
+  var HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
+  function packBlast(g) {
+    if (!g || g.targets.size < BLAST_MIN_TARGETS) return void 0;
+    return combatTextPrefs2().blastMode === "explicit" ? void 0 : g;
+  }
   function joinBlast(hid, targetId, amount, now) {
     let g = blastByAttacker.get(hid);
     if (!g || now - g.lastMs > BLAST_GAP_MS || now - g.firstMs > BLAST_MAX_MS) {
@@ -106334,6 +106398,17 @@ ${ESTIMATE_HINT}`,
     });
     pendingHitsByTarget.set(targetId, queue);
   }
+  function pruneStaleHitState(now) {
+    pendingHitsByTarget.forEach((q, k) => {
+      if (!q.some((p) => now - p.atMs <= PENDING_HIT_MS)) pendingHitsByTarget.delete(k);
+    });
+    pendingBurnByTarget.forEach((p, k) => {
+      if (now - p.atMs > PENDING_BURN_MS) pendingBurnByTarget.delete(k);
+    });
+    blastByAttacker.forEach((g, k) => {
+      if (now - g.lastMs > BLAST_GAP_MS) blastByAttacker.delete(k);
+    });
+  }
   function takePendingHit(entity, amount, heal, nowMs4) {
     const amt = Math.round(Math.abs(amount));
     const key = entity ? entityKey(entity) : "";
@@ -106363,7 +106438,7 @@ ${ESTIMATE_HINT}`,
       const hit = takePendingHit(entity, amt, false, nowMs4);
       const tint = classDamageColor(hit.source);
       if (!tint) return { colorName, args };
-      const blast = hit.blast && hit.blast.targets.size >= BLAST_MIN_TARGETS ? hit.blast : void 0;
+      const blast = packBlast(hit.blast);
       return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
     }
     if (floaterChannel(colorName, args == null ? void 0 : args.kind) !== "damage" && !msg.trim().startsWith("-")) {
@@ -106429,7 +106504,9 @@ ${ESTIMATE_HINT}`,
     scale *= prefs.baseSize / COMBAT_TEXT_BASE_SIZE_REF;
     if (opts == null ? void 0 : opts.offTarget) scale *= prefs.offTargetSize;
     if (opts == null ? void 0 : opts.smallHit) scale *= prefs.smallHitsScale;
-    if (opts == null ? void 0 : opts.blast) scale *= BLAST_SPRAY_SCALE;
+    if (critish) scale *= CRIT_SIZE_TRIM;
+    else if (lane === "fountain") scale *= REGULAR_SIZE_BOOST;
+    if (colorName === "heal") scale *= HEAL_SIZE_BOOST;
     if (opts == null ? void 0 : opts.mine) scale *= MINE_SCALE;
     return scale;
   }
@@ -106507,7 +106584,6 @@ ${ESTIMATE_HINT}`,
       y -= 6;
     }
     if (typeof (args == null ? void 0 : args.y) === "number") y -= args.y;
-    if (typeof (args == null ? void 0 : args.offset) === "number") y += args.offset;
     return y;
   }
   function refreshFloaterText(text, next) {
@@ -106533,6 +106609,10 @@ ${ESTIMATE_HINT}`,
     const crit = lane === "critFan";
     const thrown = crit || lane === "fountain";
     const style = combatTextStylePatch(tint, fontSize, crit);
+    if (colorName === "heal") {
+      style.fill = HEAL_GRADIENT;
+      style.fillGradientStops = [0.2, 0.85];
+    }
     if (opts == null ? void 0 : opts.mine) {
       style.stroke = "#ffffff";
       style.strokeThickness = crit ? 5 : 4;
@@ -106553,7 +106633,6 @@ ${ESTIMATE_HINT}`,
     }
     let alphaMul = prefs.alpha;
     if (opts == null ? void 0 : opts.offTarget) alphaMul *= prefs.offTargetAlpha;
-    if (opts == null ? void 0 : opts.blast) alphaMul *= BLAST_SPRAY_ALPHA;
     alphaMul = Math.max(0.05, Math.min(1, alphaMul));
     const id = nextFloaterId();
     const baseScale = computeBaseScale(msg, colorName, args, opts);
@@ -106716,6 +106795,8 @@ ${ESTIMATE_HINT}`,
     const at = entityLocalToMap(entity, localY);
     meta2.followX = at.x;
     meta2.followY = at.y;
+    meta2.pinned = true;
+    if (motionLaneFor(colorName, args, message) === "vertical") meta2.anchor = { entity, localY };
     addOrphanFloater(text, w.map);
     list.splice(0, 0, text);
     if ((args == null ? void 0 : args.s) && typeof w.sfx === "function") {
@@ -106790,6 +106871,16 @@ ${ESTIMATE_HINT}`,
     } catch (e2) {
     }
   }
+  function showBurnFinale(entity, total) {
+    if (!(total > 0) || !shouldShowChannel("damage")) return;
+    const text = spawnOnEntityFresh(
+      "-" + Math.round(total).toLocaleString("en-US"),
+      entity,
+      { color: "burn", kind: "burn", scale: 2 },
+      { icon: "\u{1F525} " }
+    );
+    if (text) attachSparkles(text);
+  }
   function animateFootBurn(fb, now) {
     var _a;
     const age = now - fb.bornAt;
@@ -106809,14 +106900,28 @@ ${ESTIMATE_HINT}`,
     const now = performance.now();
     footBurns.forEach((fb, entity) => {
       var _a;
-      if (entity._destroyed) return removeFootBurn(entity, fb);
+      if (entity._destroyed) {
+        if (fb.endedAt == null && fb.total > 0 && shouldShowChannel("damage")) {
+          const p = entityWorldXY(entity);
+          const h = typeof entity.aheight === "number" ? entity.aheight : 24;
+          spawnOnMap("\u{1F525} -" + Math.round(fb.total).toLocaleString("en-US"), p.x, p.y - h, {
+            color: "burn",
+            kind: "burn",
+            scale: 2
+          });
+        }
+        return removeFootBurn(entity, fb);
+      }
       animateFootBurn(fb, now);
       if ((_a = entity.s) == null ? void 0 : _a.burned) {
         fb.endedAt = void 0;
         fb.text.alpha = 1;
         return;
       }
-      if (fb.endedAt == null) fb.endedAt = now;
+      if (fb.endedAt == null) {
+        fb.endedAt = now;
+        showBurnFinale(entity, fb.total);
+      }
       const held = now - fb.endedAt;
       if (held >= FOOT_BURN_HOLD_MS) return removeFootBurn(entity, fb);
       fb.text.alpha = Math.min(1, (FOOT_BURN_HOLD_MS - held) / (FOOT_BURN_HOLD_MS / 3));
@@ -106874,7 +106979,7 @@ ${ESTIMATE_HINT}`,
     if (!footBurnRaf) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
   }
   function spawnOnEntity(message, entity, args) {
-    var _a;
+    var _a, _b;
     const w = host5();
     if (w.no_graphics || w.paused || entity._destroyed) return;
     if (w.pixel_fonts && typeof w.pixel_fonts.defer === "function" && w.pixel_fonts.defer(message, () => spawnOnEntity(message, entity, args))) {
@@ -106916,8 +107021,14 @@ ${ESTIMATE_HINT}`,
       clearPendingCrit(entity);
       const critHit = takePendingHit(entity, parsed.amount, false, now);
       const critColor = classDamageColor(critHit.source);
-      const critBlast = critColor && critHit.blast && critHit.blast.targets.size >= BLAST_MIN_TARGETS ? critHit.blast : void 0;
-      if (critBlast) showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+      const critBlast = critColor ? packBlast(critHit.blast) : void 0;
+      if (critBlast) {
+        showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+        if (critBlast.text && !((_a = critBlast.text.__ecuCombat) == null ? void 0 : _a.critBg)) {
+          attachCritLabel(critBlast.text, pending2.label);
+        }
+        return;
+      }
       const critText = spawnOnEntityFresh(
         msg,
         entity,
@@ -106925,7 +107036,7 @@ ${ESTIMATE_HINT}`,
           ...args,
           color: critColor || "crit",
           scale: 1.65,
-          size: (args == null ? void 0 : args.size) || ((_a = pending2.args) == null ? void 0 : _a.size) || "huge",
+          size: (args == null ? void 0 : args.size) || ((_b = pending2.args) == null ? void 0 : _b.size) || "huge",
           kind: "crit"
         },
         {
@@ -106935,14 +107046,6 @@ ${ESTIMATE_HINT}`,
           mine: isMe(critHit.source)
         }
       );
-      const critMeta = critText == null ? void 0 : critText.__ecuCombat;
-      if (critText && critMeta && critBlast) {
-        critMeta.arcXDist = nextFloatArcXDist({ lane: "fountain", crowd: critBlast.targets.size });
-        critMeta.arcShape = nextFloatArcShape({ lane: "fountain" });
-        const delay2 = blastRippleDelay(critBlast, entity);
-        critMeta.bornAt += delay2;
-        if (delay2 > 0) critText.alpha = 0;
-      }
       if (critText) attachCritLabel(critText, pending2.label);
       return;
     }
@@ -106952,18 +107055,6 @@ ${ESTIMATE_HINT}`,
     const icon = src.icon;
     if (src.blast) {
       showBlastHeadline(src.blast, colorName, now, src.mine);
-      const spray = spawnOnEntityFresh(msg, entity, args, {
-        mine: src.mine,
-        offTarget,
-        hitAvg,
-        blast: true
-      });
-      const meta2 = spray == null ? void 0 : spray.__ecuCombat;
-      if (spray && meta2) {
-        const delay2 = blastRippleDelay(src.blast, entity);
-        meta2.bornAt += delay2;
-        if (delay2 > 0) spray.alpha = 0;
-      }
       return;
     }
     const mine = src.mine;
@@ -106981,7 +107072,11 @@ ${ESTIMATE_HINT}`,
     [-0.62, -0.95],
     [0.58, -0.7],
     [-0.4, -0.15],
-    [0.66, -0.05]
+    [0.66, -0.05],
+    [0.05, -1.15],
+    [-0.78, -0.5],
+    [0.82, -1],
+    [-0.15, 0.1]
   ];
   function attachSparkles(number) {
     var _a, _b, _c, _d;
@@ -106992,10 +107087,14 @@ ${ESTIMATE_HINT}`,
     const bounds = (_b = number.getLocalBounds) == null ? void 0 : _b.call(number);
     const w = (_c = bounds == null ? void 0 : bounds.width) != null ? _c : combatTextPrefs2().baseSize * q * 2;
     const h = (_d = bounds == null ? void 0 : bounds.height) != null ? _d : combatTextPrefs2().baseSize * q;
-    const style = combatTextStylePatch(16774064, combatTextPrefs2().baseSize * q * 0.55);
+    const style = combatTextStylePatch(16775112, combatTextPrefs2().baseSize * q * 0.7);
+    style.dropShadowColor = "#fff3b0";
+    style.dropShadowBlur = 6;
+    style.dropShadowDistance = 0;
+    style.dropShadowAlpha = 1;
     meta2.sparkles = SPARKLE_SPOTS.map(([fx2, fy], i) => {
       var _a2, _b2, _c2;
-      const s = new Text("\u2726", style);
+      const s = new Text(i % 2 ? "\u2727" : "\u2726", style);
       s.roundPixels = false;
       (_b2 = (_a2 = s.anchor) == null ? void 0 : _a2.set) == null ? void 0 : _b2.call(_a2, 0.5, 0.5);
       s.x = fx2 * w;
@@ -107007,9 +107106,10 @@ ${ESTIMATE_HINT}`,
   }
   function twinkleSparkles(sparkles, ageMs) {
     for (const sp of sparkles) {
-      const v = Math.max(0, Math.sin(ageMs / 110 + sp.phase));
+      const v = Math.max(0, Math.sin(ageMs / 70 + sp.phase)) ** 2;
       sp.text.alpha = v;
-      setScale(sp.text, 0.6 + 0.6 * v);
+      setScale(sp.text, 0.4 + 0.9 * v);
+      sp.text.rotation = v * 0.6;
     }
   }
   function spawnOnMap(message, x, y, args) {
@@ -107105,12 +107205,6 @@ ${ESTIMATE_HINT}`,
     });
     if (!n) return null;
     return { x: sx / n, y: sy / n, top };
-  }
-  function blastRippleDelay(g, entity) {
-    const c = blastCentroid(g);
-    if (!c) return 0;
-    const p = entityWorldXY(entity);
-    return Math.min(BLAST_RIPPLE_MS, Math.hypot(p.x - c.x, p.y - c.y) * 1.2);
   }
   function showBlastHeadline(g, color, nowMs4, mine) {
     var _a;
@@ -107211,7 +107305,11 @@ ${ESTIMATE_HINT}`,
       const text = entity.texts[i];
       if (!text) continue;
       if (text.__ecuCombat) {
-        if (!orphanFloaters.has(text)) toRemove.push(i);
+        if (text.__ecuCombat.pinned) {
+          if (!orphanFloaters.has(text)) toRemove.push(i);
+        } else if (applyMotion(text, now)) {
+          toRemove.push(i);
+        }
         continue;
       }
       hasStock = true;
@@ -107309,6 +107407,8 @@ ${ESTIMATE_HINT}`,
     }
   }
   function onHitSynthetic(data) {
+    pruneStaleHitState(performance.now());
+    if (!isCombatTextEnabled()) return;
     stashPendingBurnTick(data);
     stashPendingHit(data);
     const w = host5();

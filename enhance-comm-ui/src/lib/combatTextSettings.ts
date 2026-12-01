@@ -3,6 +3,8 @@
  * Pure helpers — host reads these via getSettings().combatText.
  */
 
+export type CombatTextBlastMode = "compact" | "explicit";
+
 export type CombatTextPrefs = {
   /** Base PIXI font size before text_quality (NameplateSCT formatting.size). */
   baseSize: number;
@@ -32,6 +34,11 @@ export type CombatTextPrefs = {
    * per-entity floaters with fountain spread only.
    */
   clumpMerge: boolean;
+  /**
+   * AoE packs. compact: one blast total over the pack, no per-mob numbers.
+   * explicit: per-mob numbers (still merged within the window), no blast total.
+   */
+  blastMode: CombatTextBlastMode;
   showDamage: boolean;
   showHeal: boolean;
   showMp: boolean;
@@ -60,6 +67,7 @@ export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
   hideHitsThreshold: 0,
   mergeWindowMs: 340,
   clumpMerge: false,
+  blastMode: "compact",
   showDamage: true,
   showHeal: true,
   showMp: true,
@@ -78,6 +86,7 @@ export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
   hideHitsThreshold: 0,
   mergeWindowMs: 400,
   clumpMerge: false,
+  blastMode: "compact",
   showDamage: true,
   showHeal: true,
   showMp: true,
@@ -118,6 +127,7 @@ export function normalizeCombatTextPrefs(
     hideHitsThreshold: clamp(Number(o.hideHitsThreshold), 0, 100000),
     mergeWindowMs: Math.round(clamp(Number(o.mergeWindowMs), 80, 500)),
     clumpMerge: o.clumpMerge === true,
+    blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
     showDamage: o.showDamage !== false,
     showHeal: o.showHeal !== false,
     showMp: o.showMp !== false,

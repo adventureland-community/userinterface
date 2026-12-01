@@ -104,6 +104,10 @@ type FloaterMeta = {
   icon?: string;
   /** Pack-total headline: targets hit by one blast. */
   blastCount?: number;
+  /** Lives on the map (pinned where it spawned) rather than riding the entity. */
+  pinned?: boolean;
+  /** Status text: re-anchor to this entity's head every frame (map space). */
+  anchor?: { entity: EntityLike; localY: number };
   /** Big faint `2X` drawn behind a crit number, synced to its motion. */
   critBg?: { text: FloaterText; lift: number };
   /** Landed by / on behalf of the observed character — styled to pop. */
@@ -124,6 +128,7 @@ type FloaterText = {
   x: number;
   y: number;
   alpha: number;
+  rotation?: number;
   visible?: boolean;
   scale?:
     | { x?: number; y?: number; set?: (x: number, y: number) => void }
@@ -349,8 +354,11 @@ function destroyFloater(text: FloaterText): void {
     }
   }
   try {
-    if (typeof w.remove_sprite === "function") w.remove_sprite(text);
-    else text.parent?.removeChild?.(text);
+    // Already-detached floaters make stock remove_sprite spam "Sprite is orphan".
+    if (!text.parent) {
+      /* nothing to detach */
+    } else if (typeof w.remove_sprite === "function") w.remove_sprite(text);
+    else text.parent.removeChild?.(text);
   } catch {
     /* ignore */
   }
@@ -440,6 +448,11 @@ function applyMotion(text: FloaterText, nowMs: number): boolean {
     return false;
   }
   const t = Math.min(1, Math.max(0, age / meta.lifeMs));
+  if (meta.anchor && !meta.anchor.entity._destroyed) {
+    const at = entityLocalToMap(meta.anchor.entity, meta.anchor.localY);
+    meta.followX = at.x;
+    meta.followY = at.y;
+  }
   const path = floatFountainOffset(
     floatMotionProgress(t),
     meta.arcXDist,
@@ -522,8 +535,6 @@ type SpawnScaleOpts = {
   burnIntensityAvg?: number;
   /** Source glyph prefixed to the number (potion / wand / bow). */
   icon?: string;
-  /** Per-mob number inside a blast — smaller, softer spray under the headline. */
-  blast?: boolean;
   /** Observed character's own damage / heal. */
   mine?: boolean;
 };
@@ -581,12 +592,21 @@ const blastByAttacker = new Map<string, BlastGroup>();
 const BLAST_GAP_MS = 150;
 const BLAST_MAX_MS = 400;
 const BLAST_MIN_TARGETS = 3;
-const BLAST_RIPPLE_MS = 90;
-const BLAST_SPRAY_SCALE = 0.8;
-const BLAST_SPRAY_ALPHA = 0.75;
 const BLAST_HEADLINE_SCALE = 2.3;
 /** Observed character's own numbers read a notch bigger. */
 const MINE_SCALE = 1.15;
+const REGULAR_SIZE_BOOST = 1.15;
+const CRIT_SIZE_TRIM = 0.88;
+/** Heals sat a size under hits; lift them clear of the damage spray. */
+const HEAL_SIZE_BOOST = 1.3;
+/** Pink (AL's own heal colour) fading into green, top to bottom. */
+const HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
+
+/** Pack blast worth a headline — only in compact mode; explicit keeps per-mob numbers. */
+function packBlast(g: BlastGroup | undefined): BlastGroup | undefined {
+  if (!g || g.targets.size < BLAST_MIN_TARGETS) return undefined;
+  return combatTextPrefs().blastMode === "explicit" ? undefined : g;
+}
 
 function joinBlast(hid: string, targetId: string, amount: number, now: number): BlastGroup {
   let g = blastByAttacker.get(hid);
@@ -628,6 +648,20 @@ function stashPendingHit(data: HitLike): void {
     blast: heal ? undefined : joinBlast(hid, targetId, amount, now),
   });
   pendingHitsByTarget.set(targetId, queue);
+}
+
+/** Drop stashes no d_text claimed (dead mob, paused, offscreen) — mob ids are unique, so they'd pile up forever. */
+function pruneStaleHitState(now: number): void {
+  pendingHitsByTarget.forEach((q, k) => {
+    if (!q.some((p) => now - p.atMs <= PENDING_HIT_MS)) pendingHitsByTarget.delete(k);
+  });
+  pendingBurnByTarget.forEach((p, k) => {
+    if (now - p.atMs > PENDING_BURN_MS) pendingBurnByTarget.delete(k);
+  });
+  // joinBlast starts a fresh group after the gap anyway; pending hits keep their own ref.
+  blastByAttacker.forEach((g, k) => {
+    if (now - g.lastMs > BLAST_GAP_MS) blastByAttacker.delete(k);
+  });
 }
 
 /** Pop the socket hit that produced this floater (matched by amount). */
@@ -684,8 +718,7 @@ function resolveHitSource(
     const tint = classDamageColor(hit.source);
     if (!tint) return { colorName, args };
     // Player blasts only; mob AoE on the party keeps plain numbers.
-    const blast =
-      hit.blast && hit.blast.targets.size >= BLAST_MIN_TARGETS ? hit.blast : undefined;
+    const blast = packBlast(hit.blast);
     return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
   }
   // Stock heals may be drawn unsigned ("120"), so only rule out explicit minus.
@@ -797,7 +830,10 @@ function computeBaseScale(
   scale *= prefs.baseSize / COMBAT_TEXT_BASE_SIZE_REF;
   if (opts?.offTarget) scale *= prefs.offTargetSize;
   if (opts?.smallHit) scale *= prefs.smallHitsScale;
-  if (opts?.blast) scale *= BLAST_SPRAY_SCALE;
+  // Plain hits read a notch bigger; crits trimmed so the gap stays but doesn't shout.
+  if (critish) scale *= CRIT_SIZE_TRIM;
+  else if (lane === "fountain") scale *= REGULAR_SIZE_BOOST;
+  if (colorName === "heal") scale *= HEAL_SIZE_BOOST;
   if (opts?.mine) scale *= MINE_SCALE;
   return scale;
 }
@@ -924,7 +960,8 @@ function headLocalY(
     y -= 6;
   }
   if (typeof args?.y === "number") y -= args.y;
-  if (typeof args?.offset === "number") y += args.offset;
+  // args.offset is stock's per-hit stacking (`-offsets*25-10` for hit_text / kill_text / crit);
+  // our lanes do their own motion, so honouring it pushed each label one slot higher.
   return y;
 }
 
@@ -961,6 +998,10 @@ function createFloaterText(
   const crit = lane === "critFan";
   const thrown = crit || lane === "fountain";
   const style = combatTextStylePatch(tint, fontSize, crit);
+  if (colorName === "heal") {
+    style.fill = HEAL_GRADIENT;
+    style.fillGradientStops = [0.2, 0.85];
+  }
   if (opts?.mine) {
     // Own numbers: bright rim + soft glow in the number's colour.
     style.stroke = "#ffffff";
@@ -983,7 +1024,6 @@ function createFloaterText(
 
   let alphaMul = prefs.alpha;
   if (opts?.offTarget) alphaMul *= prefs.offTargetAlpha;
-  if (opts?.blast) alphaMul *= BLAST_SPRAY_ALPHA;
   alphaMul = Math.max(0.05, Math.min(1, alphaMul));
 
   const id = nextFloaterId();
@@ -1217,13 +1257,14 @@ function spawnOnEntityFresh(
   const meta = text.__ecuCombat;
   // Pack Y: world-Y order among neighbours so stacked mobs don't share a column.
   const localY = headLocalY(entity, colorName, args, message) + crowd.packY;
-  // Pinned where the target is now; the number doesn't ride along as it moves.
   const at = entityLocalToMap(entity, localY);
   meta.followX = at.x;
   meta.followY = at.y;
-
+  meta.pinned = true;
+  // Status text follows its entity's head; numbers stay where the target was.
+  if (motionLaneFor(colorName, args, message) === "vertical") meta.anchor = { entity, localY };
   addOrphanFloater(text, w.map);
-  // Still listed on the entity so same-target merges can find it.
+  // Listed on the entity either way so same-target merges can find it.
   list.splice(0, 0, text);
 
   if (args?.s && typeof w.sfx === "function") {
@@ -1332,6 +1373,18 @@ function removeFootBurn(entity: EntityLike, fb: FootBurn): void {
   }
 }
 
+/** Burn just ran out: pop the whole burn's damage over the head, big and sparkly. */
+function showBurnFinale(entity: EntityLike, total: number): void {
+  if (!(total > 0) || !shouldShowChannel("damage")) return;
+  const text = spawnOnEntityFresh(
+    "-" + Math.round(total).toLocaleString("en-US"),
+    entity,
+    { color: "burn", kind: "burn", scale: 2 },
+    { icon: "\u{1F525} " },
+  );
+  if (text) attachSparkles(text);
+}
+
 /** Flames flicker on staggered beats, tucked left of the total. */
 function animateFootBurn(fb: FootBurn, now: number): void {
   const age = now - fb.bornAt;
@@ -1352,14 +1405,29 @@ function tickFootBurns(): void {
   footBurnRaf = 0;
   const now = performance.now();
   footBurns.forEach((fb, entity) => {
-    if (entity._destroyed) return removeFootBurn(entity, fb);
+    if (entity._destroyed) {
+      // Burned to death: the burn never "ends", so show its total where the mob fell.
+      if (fb.endedAt == null && fb.total > 0 && shouldShowChannel("damage")) {
+        const p = entityWorldXY(entity);
+        const h = typeof entity.aheight === "number" ? entity.aheight : 24;
+        spawnOnMap("\u{1F525} -" + Math.round(fb.total).toLocaleString("en-US"), p.x, p.y - h, {
+          color: "burn",
+          kind: "burn",
+          scale: 2,
+        });
+      }
+      return removeFootBurn(entity, fb);
+    }
     animateFootBurn(fb, now);
     if (entity.s?.burned) {
       fb.endedAt = undefined;
       fb.text.alpha = 1;
       return;
     }
-    if (fb.endedAt == null) fb.endedAt = now;
+    if (fb.endedAt == null) {
+      fb.endedAt = now;
+      showBurnFinale(entity, fb.total);
+    }
     const held = now - fb.endedAt;
     if (held >= FOOT_BURN_HOLD_MS) return removeFootBurn(entity, fb);
     // Fade over the last third of the hold.
@@ -1496,11 +1564,16 @@ function spawnOnEntity(
     clearPendingCrit(entity);
     const critHit = takePendingHit(entity, parsed.amount, false, now);
     const critColor = classDamageColor(critHit.source);
-    const critBlast =
-      critColor && critHit.blast && critHit.blast.targets.size >= BLAST_MIN_TARGETS
-        ? critHit.blast
-        : undefined;
-    if (critBlast) showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+    const critBlast = critColor ? packBlast(critHit.blast) : undefined;
+    if (critBlast) {
+      // Splash shares the primary's crit roll (server copies def.crit to every target),
+      // so one `2X` behind the pack total says it all.
+      showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+      if (critBlast.text && !critBlast.text.__ecuCombat?.critBg) {
+        attachCritLabel(critBlast.text, pending.label);
+      }
+      return;
+    }
     // Number flies as a crit in the attacker's class colour, `2X` behind it.
     const critText = spawnOnEntityFresh(
       msg,
@@ -1519,15 +1592,6 @@ function spawnOnEntity(
         mine: isMe(critHit.source),
       },
     );
-    const critMeta = critText?.__ecuCombat;
-    if (critText && critMeta && critBlast) {
-      // Blast crit: same wide arc + ripple as the spray; crit styling keeps it distinct.
-      critMeta.arcXDist = nextFloatArcXDist({ lane: "fountain", crowd: critBlast.targets.size });
-      critMeta.arcShape = nextFloatArcShape({ lane: "fountain" });
-      const delay = blastRippleDelay(critBlast, entity);
-      critMeta.bornAt += delay;
-      if (delay > 0) critText.alpha = 0;
-    }
     if (critText) attachCritLabel(critText, pending.label);
     return;
   }
@@ -1538,20 +1602,8 @@ function spawnOnEntity(
   args = src.args;
   const icon = src.icon;
   if (src.blast) {
+    // Compact: the pack total replaces every per-mob number.
     showBlastHeadline(src.blast, colorName, now, src.mine);
-    // Every mob keeps its own number (the flood), rippling out from the centre.
-    const spray = spawnOnEntityFresh(msg, entity, args, {
-      mine: src.mine,
-      offTarget,
-      hitAvg,
-      blast: true,
-    });
-    const meta = spray?.__ecuCombat;
-    if (spray && meta) {
-      const delay = blastRippleDelay(src.blast, entity);
-      meta.bornAt += delay;
-      if (delay > 0) spray.alpha = 0;
-    }
     return;
   }
   const mine = src.mine;
@@ -1573,6 +1625,10 @@ const SPARKLE_SPOTS: [number, number][] = [
   [0.58, -0.7],
   [-0.4, -0.15],
   [0.66, -0.05],
+  [0.05, -1.15],
+  [-0.78, -0.5],
+  [0.82, -1.0],
+  [-0.15, 0.1],
 ];
 
 /** A few twinkling ✦ around priest / ranger heals. */
@@ -1584,9 +1640,14 @@ function attachSparkles(number: FloaterText): void {
   const bounds = number.getLocalBounds?.() as { width?: number; height: number } | undefined;
   const w = bounds?.width ?? combatTextPrefs().baseSize * q * 2;
   const h = bounds?.height ?? combatTextPrefs().baseSize * q;
-  const style = combatTextStylePatch(0xfff3b0, combatTextPrefs().baseSize * q * 0.55);
+  const style = combatTextStylePatch(0xfff7c8, combatTextPrefs().baseSize * q * 0.7);
+  // Soft glow so each star flashes rather than just blinking.
+  style.dropShadowColor = "#fff3b0";
+  style.dropShadowBlur = 6;
+  style.dropShadowDistance = 0;
+  style.dropShadowAlpha = 1;
   meta.sparkles = SPARKLE_SPOTS.map(([fx, fy], i) => {
-    const s = new Text("✦", style) as FloaterText;
+    const s = new Text(i % 2 ? "✧" : "✦", style) as FloaterText;
     s.roundPixels = false;
     s.anchor?.set?.(0.5, 0.5);
     s.x = fx * w;
@@ -1600,9 +1661,11 @@ function attachSparkles(number: FloaterText): void {
 /** Staggered twinkle: each sparkle flashes and shrinks on its own beat. */
 function twinkleSparkles(sparkles: { text: FloaterText; phase: number }[], ageMs: number): void {
   for (const sp of sparkles) {
-    const v = Math.max(0, Math.sin(ageMs / 110 + sp.phase));
+    // Sharpened pulse: short bright flashes with a twist, not a slow fade.
+    const v = Math.max(0, Math.sin(ageMs / 70 + sp.phase)) ** 2;
     sp.text.alpha = v;
-    setScale(sp.text, 0.6 + 0.6 * v);
+    setScale(sp.text, 0.4 + 0.9 * v);
+    sp.text.rotation = v * 0.6;
   }
 }
 
@@ -1721,14 +1784,6 @@ function blastCentroid(g: BlastGroup): { x: number; y: number; top: number } | n
   });
   if (!n) return null;
   return { x: sx / n, y: sy / n, top };
-}
-
-/** Farther from the blast centre → later pop, so the numbers wash outward. */
-function blastRippleDelay(g: BlastGroup, entity: EntityLike): number {
-  const c = blastCentroid(g);
-  if (!c) return 0;
-  const p = entityWorldXY(entity);
-  return Math.min(BLAST_RIPPLE_MS, Math.hypot(p.x - c.x, p.y - c.y) * 1.2);
 }
 
 /** Big `-48,210 ×12` over the pack; later hits of the same blast count it up. */
@@ -1871,8 +1926,12 @@ function wrappedStepDTexts(entity: EntityLike, add?: number): void {
     const text = entity.texts[i];
     if (!text) continue;
     if (text.__ecuCombat) {
-      // Map-pinned: the orphan ticker animates it; forget it once it's gone.
-      if (!orphanFloaters.has(text)) toRemove.push(i);
+      if (text.__ecuCombat.pinned) {
+        // Map-pinned: the orphan ticker animates it; forget it once it's gone.
+        if (!orphanFloaters.has(text)) toRemove.push(i);
+      } else if (applyMotion(text, now)) {
+        toRemove.push(i);
+      }
       continue;
     }
     hasStock = true;
@@ -1993,6 +2052,9 @@ function emitSyntheticFloaters(data: HitLike): void {
 }
 
 function onHitSynthetic(data: HitLike): void {
+  pruneStaleHitState(performance.now());
+  // Disabled: stock d_text never consumes stashes, so don't make any.
+  if (!isCombatTextEnabled()) return;
   // Stash before draw_trigger so the matching stock d_text can tint/scale.
   stashPendingBurnTick(data);
   stashPendingHit(data);
@@ -2137,6 +2199,15 @@ export function installCombatText(): void {
       }
     }, 250);
   }
+}
+
+/** Stash sizes — tests and console leak checks. */
+export function __combatTextStashSizes(): { hits: number; burns: number; blasts: number } {
+  return {
+    hits: pendingHitsByTarget.size,
+    burns: pendingBurnByTarget.size,
+    blasts: blastByAttacker.size,
+  };
 }
 
 /** Test / harness reset. */

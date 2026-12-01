@@ -79,6 +79,9 @@ let currentOpts: GameFpsCapOptions = {
 };
 let nextDueMs = 0;
 let skipScheduled = false;
+/** Stock draw frame queued via our rAF — the live chain; kicking another would double it. */
+let drawFramePending = false;
+let pendingDrawId = 0;
 let pollId: ReturnType<typeof setInterval> | null = null;
 let reassertId: ReturnType<typeof setInterval> | null = null;
 let statsRuns = 0;
@@ -239,11 +242,18 @@ function patchRaf(): void {
   window.requestAnimationFrame = function ecuFpsCapRaf(
     cb: FrameRequestCallback,
   ): number {
-    if (stockDraw && typeof cb === "function" && cb === stockDraw) {
-      return nativeRaf!(function ecuFpsCapTick(time: number) {
+    // Live game passes wrappedDraw: its global `draw` binding follows window.draw.
+    if (stockDraw && typeof cb === "function" && (cb === stockDraw || cb === wrappedDraw)) {
+      // One draw per frame: a second chain (pre-patch boot frame, kick) folds into this one.
+      // shortcut: cancelAnimationFrame(pendingDrawId) by the game would stall the loop; AL never cancels draw.
+      if (drawFramePending) return pendingDrawId;
+      drawFramePending = true;
+      pendingDrawId = nativeRaf!(function ecuFpsCapTick(time: number) {
         void time;
+        drawFramePending = false;
         runStockDraw(host(), []);
       });
+      return pendingDrawId;
     }
     return nativeRaf!(cb);
   } as typeof window.requestAnimationFrame;
@@ -258,6 +268,7 @@ function unpatchRaf(): void {
   nativeRafRaw = null;
   nativeCancelRaw = null;
   skipScheduled = false;
+  drawFramePending = false;
 }
 
 function captureStockIfNeeded(w: CapWindow): boolean {
@@ -288,7 +299,8 @@ function refreshPolicyPhase(): void {
   nextDueMs = 0;
   applyCap(host());
   if (needsCap()) ensureCoverObserver();
-  if (needsCap() && nativeRaf && !skipScheduled) {
+  // Kick only a dead chain — focus/blur/visibility fire on every tab switch.
+  if (needsCap() && nativeRaf && !skipScheduled && !drawFramePending) {
     scheduleSkipRetry(0);
   }
 }

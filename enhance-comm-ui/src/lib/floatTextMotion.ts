@@ -50,7 +50,7 @@ export function floatAlpha(t: number): number {
 
 /** Crit pop: bigger and a touch longer (Genshin crit "slam"). */
 export const FLOAT_CRIT_POP_MS = 200;
-export const FLOAT_CRIT_POP_PEAK = 1.7;
+export const FLOAT_CRIT_POP_PEAK = 1.5;
 
 /**
  * Genshin-style spawn punch: snap up to peak, then settle with a small

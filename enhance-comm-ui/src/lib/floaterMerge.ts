@@ -180,10 +180,10 @@ export function formatBurnFloater(tick: number, intensity: number): string {
   return `${n(tick)} / ${n(intensity)}`;
 }
 
-/** Pack-total headline: `-48,210 12👾` (count of mobs hit, not a multiplier). */
+/** Pack-total headline: `12👾 -48,210` (count of mobs hit, then the total). */
 export function formatBlastFloater(total: number, targets: number): string {
   const sign = total < 0 ? "-" : "";
-  return `${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")} ${targets}\u{1F47E}`;
+  return `${targets}\u{1F47E} ${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")}`;
 }
 
 /** AL-style combined crit crumb (one floater instead of dig + `2X`). */
