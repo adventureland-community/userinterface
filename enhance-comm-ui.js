@@ -34084,7 +34084,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:54:20.618Z" : "unknown";
+    const builtAt = true ? "2026-12-01T18:54:52.240Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -106502,6 +106502,7 @@ ${ESTIMATE_HINT}`,
     if (hit.found) {
       return String(((_a = hit.source) == null ? void 0 : _a.ctype) || "").toLowerCase() === "ranger" ? "\u{1F3F9}" : "\u{1F489}";
     }
+    if ((args == null ? void 0 : args.kind) === "heal" || (args == null ? void 0 : args.kind) === "hp") return "\u{1F489}";
     return (args == null ? void 0 : args.kind) ? void 0 : "\u{1F9EA}";
   }
   function takePendingBurnTick(entity, damage, nowMs4) {

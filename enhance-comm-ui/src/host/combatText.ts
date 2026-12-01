@@ -759,7 +759,9 @@ function healIcon(hit: HitMatch, args: DTextArgs | undefined): string | undefine
   if (hit.found) {
     return String(hit.source?.ctype || "").toLowerCase() === "ranger" ? "\u{1F3F9}" : "\u{1F489}";
   }
-  // ECU synthetic crumbs (lifesteal / mp shield) carry a kind; stock pots don't.
+  // Healer cast without a matched socket hit still gets the syringe.
+  if (args?.kind === "heal" || args?.kind === "hp") return "\u{1F489}";
+  // Stock pots omit kind; other synthetic crumbs (mp shield, …) stay icon-free.
   return args?.kind ? undefined : "\u{1F9EA}";
 }
 
