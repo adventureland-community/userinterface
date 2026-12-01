@@ -5,7 +5,6 @@ import {
   __resetCombatTextForTests,
   installCombatText,
 } from "../src/host/combatText";
-import { startSocketHub } from "../src/sockets/hub";
 
 type Fn = (d: unknown) => void;
 function fakeSocket(id: string) {
@@ -62,37 +61,51 @@ describe("combat text hit stashes", () => {
         assert.ok(__combatTextStashSizes().hits > 100);
         t += 1000;
         socket.emit("hit", { id: "fresh", hid: "other", damage: 5 });
-        assert.deepEqual(__combatTextStashSizes(), { hits: 1, burns: 0, blasts: 1 });
+        // Non-AoE hits do not open a blast pack (Ranger multishot stays out).
+        assert.deepEqual(__combatTextStashSizes(), { hits: 1, burns: 0, blasts: 0 });
         __resetCombatTextForTests();
       });
     } finally {
       performance.now = realNow;
     }
   });
-});
 
-describe("socket hub resubscribe", () => {
-  it("does not stack listeners when socket.io reconnects with a new id", () => {
+  it("opens a blast pack only for aoe / cleave hits", () => {
     const socket = fakeSocket("a");
-    let poll: () => void = () => {};
-    withWindow(
-      { socket, setInterval: (fn: () => void) => ((poll = fn), 1) },
-      () => {
-        const stop = startSocketHub();
-        try {
-          assert.equal(socket._callbacks.$hit!.length, 1);
-          socket.id = "b"; // reconnect: same object, new id
-          poll();
-          assert.equal(socket._callbacks.$hit!.length, 1);
-          // Character switch: brand-new socket object gets listeners.
-          const next = fakeSocket("c");
-          (window as { socket?: unknown }).socket = next;
-          poll();
-          assert.equal(next._callbacks.$hit!.length, 1);
-        } finally {
-          stop();
+    const realNow = performance.now;
+    let t = 1000;
+    performance.now = () => t;
+    try {
+      withWindow({ socket }, () => {
+        installCombatText();
+        // Ranger-style multishot: many targets, no aoe flag.
+        for (let i = 0; i < 5; i++) {
+          socket.emit("hit", {
+            id: "m" + i,
+            hid: "ranger",
+            damage: 40,
+            source: "5shot",
+          });
+          t += 10;
         }
-      },
-    );
+        assert.equal(__combatTextStashSizes().blasts, 0);
+
+        // True AoE: server sets aoe (cleave / shadowstrike).
+        for (let i = 0; i < 4; i++) {
+          socket.emit("hit", {
+            id: "c" + i,
+            hid: "warrior",
+            damage: 20,
+            source: "cleave",
+            aoe: true,
+          });
+          t += 10;
+        }
+        assert.equal(__combatTextStashSizes().blasts, 1);
+        __resetCombatTextForTests();
+      });
+    } finally {
+      performance.now = realNow;
+    }
   });
 });

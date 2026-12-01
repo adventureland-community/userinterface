@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { syntheticFloatersFromHit } from "../src/lib/combatTextSynth";
+import {
+  hitQualifiesForAoePack,
+  syntheticFloatersFromHit,
+} from "../src/lib/combatTextSynth";
 
 describe("syntheticFloatersFromHit", () => {
   it("emits blue MP absorb on the target for mana shield", () => {
@@ -82,5 +85,15 @@ describe("syntheticFloatersFromHit", () => {
       syntheticFloatersFromHit({ id: "a", hid: "b", heal: 40, mp_damage: 9 }),
       [],
     );
+  });
+});
+
+describe("hitQualifiesForAoePack", () => {
+  it("accepts server aoe / cleave, rejects multishot", () => {
+    assert.equal(hitQualifiesForAoePack({ aoe: true, source: "shadowstrike" }), true);
+    assert.equal(hitQualifiesForAoePack({ source: "cleave" }), true);
+    assert.equal(hitQualifiesForAoePack({ source: "3shot" }), false);
+    assert.equal(hitQualifiesForAoePack({ source: "5shot" }), false);
+    assert.equal(hitQualifiesForAoePack({ source: "attack", damage: 10 }), false);
   });
 });

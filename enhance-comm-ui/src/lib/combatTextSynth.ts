@@ -14,8 +14,10 @@ export type HitLike = {
   avoid?: unknown;
   heal?: unknown;
   damage?: unknown;
-  /** Hit tag — `"burn"` for G.conditions.burned ticks. */
+  /** Hit tag — `"burn"` for G.conditions.burned ticks; skill key for attacks. */
   source?: unknown;
+  /** Server flag for true AoE (cleave / shadowstrike) — not multishot. */
+  aoe?: unknown;
   mp_damage?: unknown;
   /** Aether Shield MP restore on the hit target. */
   mp_restored?: unknown;
@@ -26,6 +28,17 @@ export type HitLike = {
   manasteal?: unknown;
   shield_reaction?: unknown;
 };
+
+/**
+ * Whether a socket `hit` belongs in the compact AoE pack total.
+ * Matches meter `deriveChannel` AoE bucket: `aoe` flag or `cleave` source.
+ * Ranger 3shot/5shot hit many targets but never set `aoe` on the server.
+ */
+export function hitQualifiesForAoePack(data: HitLike | null | undefined): boolean {
+  if (!data) return false;
+  if (data.aoe) return true;
+  return String(data.source ?? "") === "cleave";
+}
 
 export type SyntheticFloater = {
   /** Entity id to parent the floater on. */

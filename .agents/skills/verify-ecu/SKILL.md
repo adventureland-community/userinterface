@@ -40,6 +40,8 @@ Typical overlay frame URL:
 
 `http://127.0.0.1:3927/overlay/frame?embed=1&view=desktop|phone&engine_mode=canvas`
 
+Chrome focus (hide HUD while probing): `&chrome=world` (canvas/SCT), `&chrome=combat` (frames/boss/threat), or omit/`full`. Dock **Chrome** select reloads with the same query. Shell forwards `chrome` into the iframe.
+
 Ensure the overlay/dev server the probe expects is up before driving.
 
 ## Drive

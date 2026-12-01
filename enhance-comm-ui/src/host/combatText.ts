@@ -11,6 +11,7 @@ import { findEntityById } from "./al";
 import { isPlayerClass, resolveClassColor } from "../lib/colors";
 import { getSettings, patchSettings } from "../lib/settings";
 import {
+  hitQualifiesForAoePack,
   syntheticFloatersFromHit,
   type HitLike,
 } from "../lib/combatTextSynth";
@@ -579,7 +580,7 @@ type PendingHit = {
   blast?: BlastGroup;
 };
 
-/** One attacker's damage across many targets in a short burst (AoE / multishot). */
+/** One attacker's AoE damage across many targets in a short burst (cleave / aoe flag). */
 type BlastGroup = {
   hid: string;
   targets: Map<string, number>;
@@ -599,6 +600,8 @@ const REGULAR_SIZE_BOOST = 1.15;
 const CRIT_SIZE_TRIM = 0.88;
 /** Heals sat a size under hits; lift them clear of the damage spray. */
 const HEAL_SIZE_BOOST = 1.3;
+/** Above per-hit digs; below blast pack headline (`BLAST_Z_BOOST`). */
+const HEAL_Z_BOOST = 5e5;
 /** Pink (AL's own heal colour) fading into green, top to bottom. */
 const HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
 
@@ -645,7 +648,11 @@ function stashPendingHit(data: HitLike): void {
     amount,
     heal,
     atMs: now,
-    blast: heal ? undefined : joinBlast(hid, targetId, amount, now),
+    // Compact pack only for true AoE packets — not Ranger 3shot/5shot.
+    blast:
+      !heal && hitQualifiesForAoePack(data)
+        ? joinBlast(hid, targetId, amount, now)
+        : undefined,
   });
   pendingHitsByTarget.set(targetId, queue);
 }
@@ -716,9 +723,11 @@ function resolveHitSource(
   if (colorName === "damage") {
     const hit = takePendingHit(entity, amt, false, nowMs);
     const tint = classDamageColor(hit.source);
-    if (!tint) return { colorName, args };
     // Player blasts only; mob AoE on the party keeps plain numbers.
-    const blast = packBlast(hit.blast);
+    // Keep pack even when class tint is unknown (ctype missing) so compact AoE still works.
+    const blast =
+      hit.source?.type === "character" ? packBlast(hit.blast) : undefined;
+    if (!tint) return { colorName, args, blast, mine: isMe(hit.source) };
     return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
   }
   // Stock heals may be drawn unsigned ("120"), so only rule out explicit minus.
@@ -1013,7 +1022,10 @@ function createFloaterText(
   }
   const text = new Text((opts?.icon ?? "") + msg, style) as FloaterText;
   text.type = "text";
-  bringToFront(text);
+  bringToFront(
+    text,
+    floaterChannel(colorName, args?.kind) === "heal" ? HEAL_Z_BOOST : 0,
+  );
   text.roundPixels = false;
   text.anchor?.set?.(0.5, 1);
   if (w.use_layers && w.text_layer) {
@@ -1149,7 +1161,10 @@ function tryMergeIntoExisting(
       nowMs,
       meta.lifeMs,
     );
-    bringToFront(live);
+    bringToFront(
+      live,
+      floaterChannel(colorName, args?.kind) === "heal" ? HEAL_Z_BOOST : 0,
+    );
     startMergeTransition(meta, prevShown, parsed.amount, nowMs);
     live.alpha = meta.alphaMul ?? 1;
     return true;
@@ -1564,7 +1579,8 @@ function spawnOnEntity(
     clearPendingCrit(entity);
     const critHit = takePendingHit(entity, parsed.amount, false, now);
     const critColor = classDamageColor(critHit.source);
-    const critBlast = critColor ? packBlast(critHit.blast) : undefined;
+    const critBlast =
+      critHit.source?.type === "character" ? packBlast(critHit.blast) : undefined;
     if (critBlast) {
       // Splash shares the primary's crit roll (server copies def.crit to every target),
       // so one `2X` behind the pack total says it all.
@@ -1718,7 +1734,10 @@ function spawnOnMap(
         now,
         meta.lifeMs,
       );
-      bringToFront(live);
+      bringToFront(
+        live,
+        floaterChannel(colorName, args?.kind) === "heal" ? HEAL_Z_BOOST : 0,
+      );
       pushEntityHitAvg(null, Math.abs(parsed.amount), now);
       startMergeTransition(meta, prevShown, parsed.amount, now);
       live.alpha = meta.alphaMul;

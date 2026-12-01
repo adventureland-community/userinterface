@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.20.1
+// @version      0.20.2
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -9659,6 +9659,36 @@ ${fightHoverTip(src)}`
     }
   ];
   var CHANGELOG = [
+    {
+      id: "0.20.2",
+      title: "0.20.2",
+      date: "2026-12-01",
+      summary: "Combat text polish \u2014 class-colored digs, true AoE compact packs, heals that sit above the spray.",
+      highlights: [
+        {
+          label: "Class-colored hits",
+          detail: "Your party's digs use the attacker's class color; mob hits stay white so sprays stay readable.",
+          kind: "feature"
+        },
+        {
+          label: "Compact AoE packs",
+          detail: "True cleave / aoe hits fold into one pack total. Ranger 3shot and 5shot stay as separate numbers. Toggle under Settings \u2192 Combat text \u2192 AOE mode.",
+          kind: "improve"
+        },
+        {
+          label: "Heal layering",
+          detail: "Heal floats draw above ordinary digs so +HP is not buried under damage fountains.",
+          kind: "fix"
+        }
+      ],
+      items: [
+        {
+          label: "Crit & burn",
+          detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (tick + total on big targets).",
+          kind: "improve"
+        }
+      ]
+    },
     {
       id: "0.20.1",
       title: "0.20.1",
@@ -34053,8 +34083,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.20.1" : "unknown";
-    const builtAt = true ? "2026-12-01T15:38:57.667Z" : "unknown";
+    const version = true ? "0.20.2" : "unknown";
+    const builtAt = true ? "2026-12-01T18:49:55.964Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -105641,6 +105671,12 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/lib/combatTextSynth.ts
+  function hitQualifiesForAoePack(data) {
+    var _a;
+    if (!data) return false;
+    if (data.aoe) return true;
+    return String((_a = data.source) != null ? _a : "") === "cleave";
+  }
   function positiveInt(raw) {
     const n = Math.abs(Number(raw));
     if (!Number.isFinite(n) || n <= 0) return 0;
@@ -106358,6 +106394,7 @@ ${ESTIMATE_HINT}`,
   var REGULAR_SIZE_BOOST = 1.15;
   var CRIT_SIZE_TRIM = 0.88;
   var HEAL_SIZE_BOOST = 1.3;
+  var HEAL_Z_BOOST = 5e5;
   var HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
   function packBlast(g) {
     if (!g || g.targets.size < BLAST_MIN_TARGETS) return void 0;
@@ -106394,7 +106431,8 @@ ${ESTIMATE_HINT}`,
       amount,
       heal,
       atMs: now,
-      blast: heal ? void 0 : joinBlast(hid, targetId, amount, now)
+      // Compact pack only for true AoE packets — not Ranger 3shot/5shot.
+      blast: !heal && hitQualifiesForAoePack(data) ? joinBlast(hid, targetId, amount, now) : void 0
     });
     pendingHitsByTarget.set(targetId, queue);
   }
@@ -106432,13 +106470,14 @@ ${ESTIMATE_HINT}`,
     return { found: false };
   }
   function resolveHitSource(entity, msg, colorName, args, nowMs4) {
+    var _a;
     const amt = parseAmountFromMessage(msg);
     if (!(amt > 0)) return { colorName, args };
     if (colorName === "damage") {
       const hit = takePendingHit(entity, amt, false, nowMs4);
       const tint = classDamageColor(hit.source);
-      if (!tint) return { colorName, args };
-      const blast = packBlast(hit.blast);
+      const blast = ((_a = hit.source) == null ? void 0 : _a.type) === "character" ? packBlast(hit.blast) : void 0;
+      if (!tint) return { colorName, args, blast, mine: isMe(hit.source) };
       return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
     }
     if (floaterChannel(colorName, args == null ? void 0 : args.kind) !== "damage" && !msg.trim().startsWith("-")) {
@@ -106623,7 +106662,10 @@ ${ESTIMATE_HINT}`,
     }
     const text = new Text(((_a = opts == null ? void 0 : opts.icon) != null ? _a : "") + msg, style);
     text.type = "text";
-    bringToFront(text);
+    bringToFront(
+      text,
+      floaterChannel(colorName, args == null ? void 0 : args.kind) === "heal" ? HEAL_Z_BOOST : 0
+    );
     text.roundPixels = false;
     (_c = (_b = text.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 1);
     if (w.use_layers && w.text_layer) {
@@ -106716,7 +106758,10 @@ ${ESTIMATE_HINT}`,
         nowMs4,
         meta2.lifeMs
       );
-      bringToFront(live2);
+      bringToFront(
+        live2,
+        floaterChannel(colorName, args == null ? void 0 : args.kind) === "heal" ? HEAL_Z_BOOST : 0
+      );
       startMergeTransition(meta2, prevShown, parsed.amount, nowMs4);
       live2.alpha = (_a = meta2.alphaMul) != null ? _a : 1;
       return true;
@@ -106979,7 +107024,7 @@ ${ESTIMATE_HINT}`,
     if (!footBurnRaf) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
   }
   function spawnOnEntity(message, entity, args) {
-    var _a, _b;
+    var _a, _b, _c;
     const w = host5();
     if (w.no_graphics || w.paused || entity._destroyed) return;
     if (w.pixel_fonts && typeof w.pixel_fonts.defer === "function" && w.pixel_fonts.defer(message, () => spawnOnEntity(message, entity, args))) {
@@ -107021,10 +107066,10 @@ ${ESTIMATE_HINT}`,
       clearPendingCrit(entity);
       const critHit = takePendingHit(entity, parsed.amount, false, now);
       const critColor = classDamageColor(critHit.source);
-      const critBlast = critColor ? packBlast(critHit.blast) : void 0;
+      const critBlast = ((_a = critHit.source) == null ? void 0 : _a.type) === "character" ? packBlast(critHit.blast) : void 0;
       if (critBlast) {
         showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
-        if (critBlast.text && !((_a = critBlast.text.__ecuCombat) == null ? void 0 : _a.critBg)) {
+        if (critBlast.text && !((_b = critBlast.text.__ecuCombat) == null ? void 0 : _b.critBg)) {
           attachCritLabel(critBlast.text, pending2.label);
         }
         return;
@@ -107036,7 +107081,7 @@ ${ESTIMATE_HINT}`,
           ...args,
           color: critColor || "crit",
           scale: 1.65,
-          size: (args == null ? void 0 : args.size) || ((_b = pending2.args) == null ? void 0 : _b.size) || "huge",
+          size: (args == null ? void 0 : args.size) || ((_c = pending2.args) == null ? void 0 : _c.size) || "huge",
           kind: "crit"
         },
         {
@@ -107149,7 +107194,10 @@ ${ESTIMATE_HINT}`,
           now,
           meta3.lifeMs
         );
-        bringToFront(live2);
+        bringToFront(
+          live2,
+          floaterChannel(colorName, args == null ? void 0 : args.kind) === "heal" ? HEAL_Z_BOOST : 0
+        );
         pushEntityHitAvg(null, Math.abs(parsed.amount), now);
         startMergeTransition(meta3, prevShown, parsed.amount, now);
         live2.alpha = meta3.alphaMul;

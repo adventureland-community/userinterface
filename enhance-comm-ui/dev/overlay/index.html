@@ -47,6 +47,27 @@
       .ecu-preview-icon img {
         image-rendering: pixelated;
       }
+      /* Chrome focus (?chrome=world|combat) — keep in sync with chromeFocus.ts */
+      body.ecu-chrome-world #comm-ui .comm-pos-panel,
+      body.ecu-chrome-world #bottom,
+      body.ecu-chrome-world #progressui,
+      body.ecu-chrome-world #topmid,
+      body.ecu-chrome-world #topleftcorner,
+      body.ecu-chrome-world .ecu-meter-shell,
+      body.ecu-chrome-world .ecu-dock-rail {
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+      body.ecu-chrome-combat .comm-pos-serverInfo,
+      body.ecu-chrome-combat .comm-pos-mapInfo,
+      body.ecu-chrome-combat .comm-pos-paperdoll,
+      body.ecu-chrome-combat .comm-pos-buffInfo,
+      body.ecu-chrome-combat .comm-pos-itemInfo,
+      body.ecu-chrome-combat .comm-pos-toggles,
+      body.ecu-chrome-combat .comm-pos-players {
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
     </style>
     <!-- Stock /comm client stack (adventureland_mongodb/htmls/comm.html @ upstream/main). -->
     <script>
@@ -184,6 +205,89 @@
     <script src="/js/pixel_fonts.js"></script>
   </head>
   <body>
+    <script>
+      /* Sync before overlay-preview / ECU — seed chrome focus into settings. */
+      (function () {
+        var KEY = "al-comm-ui-settings-v1";
+        var chrome = new URLSearchParams(location.search).get("chrome");
+        if (chrome !== "combat" && chrome !== "world") chrome = "full";
+        document.body.classList.add("ecu-chrome-" + chrome);
+        var closable = [
+          "kills",
+          "playerFrame",
+          "targetFrame",
+          "bossBar",
+          "instance",
+          "instanceRun",
+          "events",
+          "eventScore",
+          "eventRoster",
+          "abilityTimeline",
+          "abilityTimelineBigIcon",
+          "abilityTimelineHighlight",
+          "minimap",
+          "threat",
+          "command",
+          "chat",
+          "bag",
+          "market",
+          "bank",
+          "mail",
+        ];
+        var parsed = {};
+        try {
+          parsed = JSON.parse(localStorage.getItem(KEY) || "{}") || {};
+        } catch (e) {
+          parsed = {};
+        }
+        if (typeof parsed !== "object") parsed = {};
+        parsed.setupWizardDone = true;
+        parsed.toursCompleted = Object.assign({}, parsed.toursCompleted || {}, {
+          intro: true,
+          layout: true,
+          meters: true,
+          "meter-toolbar": true,
+          combat: true,
+          coop: true,
+          "paperdoll-v2": true,
+          market: true,
+          bank: true,
+          "buff-info": true,
+        });
+        var i;
+        var pv = {};
+        if (chrome === "world") {
+          for (i = 0; i < closable.length; i++) pv[closable[i]] = false;
+          parsed.panelVisible = pv;
+          parsed.metersHidden = true;
+        } else if (chrome === "combat") {
+          var keep = {
+            playerFrame: true,
+            targetFrame: true,
+            bossBar: true,
+            threat: true,
+            minimap: true,
+          };
+          for (i = 0; i < closable.length; i++)
+            pv[closable[i]] = !!keep[closable[i]];
+          parsed.panelVisible = pv;
+          parsed.metersHidden = true;
+        } else {
+          parsed.panelVisible = Object.assign({}, parsed.panelVisible || {}, {
+            instance: true,
+            instanceRun: true,
+            abilityTimeline: true,
+            abilityTimelineBigIcon: true,
+            abilityTimelineHighlight: true,
+            bossBar: true,
+          });
+          parsed.metersHidden = false;
+        }
+        try {
+          localStorage.setItem(KEY, JSON.stringify(parsed));
+        } catch (e) {}
+      })();
+    </script>
     <div id="topmid" class="hidden"></div>
     <div id="topleftcorner" class="bpclicks">
       <div id="topleftcornerui"></div>
