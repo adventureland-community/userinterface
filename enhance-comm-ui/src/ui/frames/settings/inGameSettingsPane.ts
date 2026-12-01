@@ -80,7 +80,8 @@ function combatTextMatches(query: string): boolean {
   if (!q) return true;
   return (
     "combat text damage floater floating sct hit numbers " +
-    "base size alpha off-target crits small hits merge heal mp nameplatesct"
+    "base size alpha off-target crits small hits merge heal mp nameplatesct " +
+    "aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop"
   ).includes(q);
 }
 
@@ -247,6 +248,135 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       {
         help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only.",
       },
+    ),
+    e(
+      "div",
+      { key: "ct-blast-mode", className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "AoE blasts"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Compact = one pack total (2X behind it on crit). Explicit = every mob's number, no total.",
+        ),
+      ),
+      e(
+        "div",
+        { className: "ecu-settings-seg", role: "group", "aria-label": "AoE blasts" },
+        ...(["compact", "explicit"] as const).map((mode) => {
+          const on = (ct.blastMode ?? "compact") === mode;
+          return e(
+            "button",
+            {
+              key: "blast-" + mode,
+              type: "button",
+              className: on ? "is-on" : "",
+              "aria-pressed": on ? "true" : "false",
+              onClick: () => patchCombatText({ blastMode: mode }, bump),
+            },
+            mode === "compact" ? "Compact" : "Explicit",
+          );
+        }),
+      ),
+    ),
+    ...((ct.blastMode ?? "compact") === "compact"
+      ? [
+          settingsCheckboxRow(
+            "ct-pack-cleave",
+            "Combine cleave / shadowstrike",
+            ct.packCleave !== false,
+            (next) => patchCombatText({ packCleave: next }, bump),
+          ),
+          settingsCheckboxRow(
+            "ct-pack-splash",
+            "Combine explosion / blast splash",
+            ct.packSplash !== false,
+            (next) => patchCombatText({ packSplash: next }, bump),
+            { help: "One total per attack — each 3shot / 5shot arrow gets its own." },
+          ),
+          e(
+            "div",
+            { key: "ct-blast-motion", className: "ecu-settings-row" },
+            e(
+              "div",
+              { className: "ecu-settings-row-copy" },
+              e("span", { className: "ecu-settings-row-label" }, "AoE total motion"),
+              e(
+                "span",
+                { className: "ecu-settings-help" },
+                "Away = diagonal, away from the attacker. Alternate = diagonal, left/right in turn. Arc = up then falls. Pinned = stays over the pack.",
+              ),
+            ),
+            e(
+              "div",
+              { className: "ecu-settings-seg", role: "group", "aria-label": "AoE total motion" },
+              ...(["away", "alternate", "arc", "pinned"] as const).map((m) => {
+                const on = (ct.blastMotion ?? "away") === m;
+                return e(
+                  "button",
+                  {
+                    key: "blast-motion-" + m,
+                    type: "button",
+                    className: on ? "is-on" : "",
+                    "aria-pressed": on ? "true" : "false",
+                    onClick: () => patchCombatText({ blastMotion: m }, bump),
+                  },
+                  m === "away"
+                    ? "Away"
+                    : m === "alternate"
+                      ? "Alternate"
+                      : m === "arc"
+                        ? "Arc"
+                        : "Pinned",
+                );
+              }),
+            ),
+          ),
+          combatTextNumberRow("ct-pack-min", "Combine from", ct.packMinTargets ?? 2, {
+            min: 2,
+            max: 5,
+            step: 1,
+            help: "Mobs one attack must hit before it becomes a total.",
+            onChange: (n) => patchCombatText({ packMinTargets: n }, bump),
+          }),
+        ]
+      : []),
+    settingsCheckboxRow(
+      "ct-class-colors",
+      "Class-colored damage",
+      ct.classColors !== false,
+      (next) => patchCombatText({ classColors: next }, bump),
+      { help: "Party hits use the attacker's class color. Off = stock white." },
+    ),
+    combatTextNumberRow("ct-crit-backdrop", "Crit 2X backdrop opacity", ct.critBackdropAlpha ?? 0.36, {
+      min: 0,
+      max: 0.8,
+      step: 0.02,
+      help: "Faint 2X behind crit numbers. 0 = off.",
+      onChange: (n) => patchCombatText({ critBackdropAlpha: n }, bump),
+    }),
+    settingsCheckboxRow(
+      "ct-burn-foot",
+      "Burn total under feet",
+      ct.burnFootLabel !== false,
+      (next) => patchCombatText({ burnFootLabel: next }, bump),
+      { help: "Running total while burning, popped once at the end. Off = every tick floats." },
+    ),
+    settingsCheckboxRow(
+      "ct-effect-icons",
+      "Effect icons under feet",
+      ct.effectIcons !== false,
+      (next) => patchCombatText({ effectIcons: next }, bump),
+      { help: "Debuffs (stun, poison, …) pop their name once, then sit as an icon under the feet until they wear off." },
+    ),
+    settingsCheckboxRow(
+      "ct-heal-icons",
+      "Icons + heal sparkles",
+      ct.healIcons !== false,
+      (next) => patchCombatText({ healIcons: next }, bump),
+      { help: "Heal source icons and sparkles, plus 🪓 cleave / 🗡️ shadowstrike / 💥 splash on AoE totals." },
     ),
     settingsCheckboxRow(
       "ct-show-dmg",

@@ -547,6 +547,18 @@ function panLockToObserved(): void {
     );
   noteFollowSubjectSample(at, now);
   if (hardSnap) {
+    // Rim / force-center snaps fire every frame for a few px; an uncached
+    // rebuild of ~9k tiles each time drops FPS to ~17. Stock retile covers small moves.
+    const needRetile =
+      observedChanged ||
+      !hasFollowRetileMark ||
+      followShouldForceRetileAhead(
+        at.x,
+        at.y,
+        lastFollowRetileX,
+        lastFollowRetileY,
+        followRetileStepWorld(half.halfW, half.halfH),
+      );
     lockX = at.x;
     lockY = at.y;
     clearFollowRecenter();
@@ -554,7 +566,8 @@ function panLockToObserved(): void {
     // Keep last sample at the new XY so the next frame does not re-fire.
     followSubjectLastX = at.x;
     followSubjectLastY = at.y;
-    forceFollowRetileAtLock();
+    if (needRetile) forceFollowRetileAtLock();
+    else hasFollowRetileMark = true; // clearFollowRecenter reset it; mark still valid
     emitObserveHome();
     return;
   }
@@ -1067,6 +1080,8 @@ function onMousePanAuxClick(ev: MouseEvent): void {
 function onKeyDown(ev: KeyboardEvent): void {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (typingTarget(ev.target)) return;
+  // Autofill fires keyup with no key.
+  if (typeof ev.key !== "string") return;
   const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   let used = false;
   if (k === "w" || k === "ArrowUp") {
@@ -1089,6 +1104,8 @@ function onKeyDown(ev: KeyboardEvent): void {
 }
 
 function onKeyUp(ev: KeyboardEvent): void {
+  // Autofill fires keyup with no key.
+  if (typeof ev.key !== "string") return;
   const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   if (k === "w" || k === "ArrowUp") keyUp = false;
   else if (k === "s" || k === "ArrowDown") keyDown = false;

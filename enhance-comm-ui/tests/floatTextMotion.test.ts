@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  applyFloatStackLift,
   bumpFloaterBornAtOnMerge,
   floatAlpha,
   floatArcOffsetX,
@@ -13,6 +12,9 @@ import {
   floatJitterX,
   floatMotionProgress,
   floatPopScale,
+  floatExitScale,
+  FLOAT_APEX_T,
+  FLOAT_CRIT_POP_MS,
   floatRiseOffset,
   FLOAT_ARC_TOP_MAX,
   FLOAT_ARC_TOP_MIN,
@@ -82,6 +84,10 @@ describe("floatPopScale", () => {
     assert.ok(floatPopScale(FLOAT_POP_MS * 0.2) <= FLOAT_POP_PEAK + 0.01);
     assert.equal(floatPopScale(FLOAT_POP_MS), 1);
     assert.equal(floatPopScale(FLOAT_POP_MS + 50), 1);
+    assert.ok(floatPopScale(60, true) > floatPopScale(40), "crit pops bigger");
+    assert.equal(floatPopScale(FLOAT_CRIT_POP_MS, true), 1);
+    assert.equal(floatExitScale(0.5), 1);
+    assert.ok(floatExitScale(1) < 1);
   });
 });
 
@@ -166,16 +172,6 @@ describe("floatRiseOffset", () => {
   });
 });
 
-describe("applyFloatStackLift", () => {
-  it("lifts nearby floaters and leaves distant ones alone", () => {
-    const near = { followX: 10, followY: 20, stackLift: 0 };
-    const far = { followX: 200, followY: 20, stackLift: 0 };
-    applyFloatStackLift([near, far], 10, 20);
-    assert.ok(near.stackLift > 0);
-    assert.equal(far.stackLift, 0);
-  });
-});
-
 describe("floatArc", () => {
   it("alternates side, keeps solo short, and crits fan a little", () => {
     __resetFloatArcDirectionForTests();
@@ -210,23 +206,25 @@ describe("floatArc", () => {
     assert.ok(floatArcOffsetX(0.5, 40) > 20);
   });
 
-  it("fountain follows NameplateSCT arcPath (linear X, peak then fall)", () => {
+  it("thrown numbers hop to the apex early, then fall with gravity", () => {
     const shape = { arcTop: 30, arcBottom: -16 };
     const start = floatFountainOffset(0, 40, shape);
-    const mid = floatFountainOffset(0.5, 40, shape);
+    const apex = floatFountainOffset(FLOAT_APEX_T, 40, shape);
     const end = floatFountainOffset(1, 40, shape);
     assert.equal(start.x, 0);
     assert.equal(start.rise, 0);
     assert.equal(end.x, 40);
     assert.equal(end.rise, -16);
-    assert.ok(Math.abs(mid.rise - 30) < 1e-9, "peaks at arcTop mid-flight");
-    assert.equal(floatFountainOffset(0.25, 40, shape).x, 10);
-    assert.ok(mid.rise > end.rise, "falls after the peak");
+    assert.ok(Math.abs(apex.rise - 30) < 1e-9, "peaks at arcTop early");
+    assert.ok(floatFountainOffset(0.25, 40, shape).x > 10, "X has drag");
+    // Gravity: the second half of the fall covers more ground than the first.
+    const m1 = floatFountainOffset(FLOAT_APEX_T + (1 - FLOAT_APEX_T) / 2, 40, shape);
+    assert.ok(apex.rise - m1.rise < m1.rise - end.rise, "fall accelerates");
   });
 
   it("varies fountain anchors and travels the full life", () => {
-    const low = floatFountainOffset(0.5, 40, { arcTop: 14, arcBottom: -8 });
-    const high = floatFountainOffset(0.5, 40, { arcTop: 36, arcBottom: -28 });
+    const low = floatFountainOffset(FLOAT_APEX_T, 40, { arcTop: 14, arcBottom: -8 });
+    const high = floatFountainOffset(FLOAT_APEX_T, 40, { arcTop: 36, arcBottom: -28 });
     assert.ok(high.rise > low.rise, "taller peak mid-flight");
 
     const a = nextFloatArcShape({ lane: "fountain" });
@@ -238,7 +236,8 @@ describe("floatArc", () => {
     assert.ok(b.arcTop >= 20 && b.arcTop <= 36);
     assert.ok(b.arcBottom < 0 && b.arcBottom >= -14);
     assert.equal(nextFloatArcXDist({ lane: "vertical" }), 0);
-    assert.equal(nextFloatArcXDist({ lane: "heal" }), 0);
+    const healX = nextFloatArcXDist({ lane: "heal" });
+    assert.ok(Math.abs(healX) >= 10 && Math.abs(healX) <= 18);
     assert.equal(v.arcBottom, 0);
     assert.equal(h.arcBottom, 0);
     assert.ok(h.arcTop < v.arcTop || h.arcTop <= 36);
@@ -267,5 +266,21 @@ describe("floatPackYOffset", () => {
     assert.equal(floatPackYOffset(0, 3), -12);
     assert.equal(floatPackYOffset(1, 3), 0);
     assert.equal(floatPackYOffset(2, 3), 12);
+  });
+});
+
+describe("diagonal lane (blast / cleave totals)", () => {
+  it("glides straight up-and-out and never falls back", () => {
+    const shape = nextFloatArcShape({ lane: "diagonal" });
+    assert.equal(shape.diagonal, true);
+    let prev = floatFountainOffset(0, -30, shape);
+    for (let t = 0.1; t <= 1.0001; t += 0.1) {
+      const p = floatFountainOffset(t, -30, shape);
+      assert.ok(p.rise >= prev.rise, "rise never drops");
+      assert.ok(p.x <= prev.x, "x keeps heading the same way");
+      prev = p;
+    }
+    assert.equal(Math.round(prev.rise), shape.arcTop);
+    assert.equal(Math.round(prev.x), -30);
   });
 });

@@ -118,6 +118,41 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.20.2",
+    title: "0.20.2",
+    date: "2026-12-01",
+    summary:
+      "Combat text polish — class-colored digs, true AoE compact packs, heals that sit above the spray.",
+    highlights: [
+      {
+        label: "Class-colored hits",
+        detail:
+          "Your party's digs use the attacker's class color; mob hits stay white so sprays stay readable.",
+        kind: "feature",
+      },
+      {
+        label: "Compact AoE packs",
+        detail:
+          "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings → Combat text → AOE mode.",
+        kind: "improve",
+      },
+      {
+        label: "Heal layering",
+        detail:
+          "Heal floats draw above ordinary digs so +HP is not buried under damage fountains.",
+        kind: "fix",
+      },
+    ],
+    items: [
+      {
+        label: "Crit & burn",
+        detail:
+          "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
+        kind: "improve",
+      },
+    ],
+  },
+  {
     id: "0.20.1",
     title: "0.20.1",
     date: "2026-11-28",

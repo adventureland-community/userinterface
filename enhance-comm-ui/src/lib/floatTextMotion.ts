@@ -8,10 +8,6 @@ import { magnitudeScaleFromAvg } from "./combatTextSettings";
 
 /** End rise above the entity head — keep short so arcs stay near the body. */
 export const FLOAT_RISE_WORLD = 34;
-/** Soft gap when stacking floaters on the same target (AL `shift_d_texts`). */
-export const FLOAT_STACK_GAP_WORLD = 14;
-/** Cluster radius for stack detection (world units). */
-export const FLOAT_STACK_RADIUS_WORLD = 22;
 /** Wider scatter so packed AoE floaters don't sit on one pixel. */
 export const FLOAT_JITTER_RANGE = 28;
 export const FLOAT_POP_MS = 140;
@@ -52,13 +48,29 @@ export function floatAlpha(t: number): number {
   return Math.max(0, 1 - (u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
 }
 
-/** Spawn scale punch → settle to 1 over FLOAT_POP_MS. */
-export function floatPopScale(ageMs: number): number {
-  if (ageMs <= 0) return 1;
-  if (ageMs >= FLOAT_POP_MS) return 1;
-  const p = ageMs / FLOAT_POP_MS;
-  if (p < 0.35) return 1 + (FLOAT_POP_PEAK - 1) * (p / 0.35);
-  return FLOAT_POP_PEAK - (FLOAT_POP_PEAK - 1) * ((p - 0.35) / 0.65);
+/** Crit pop: bigger and a touch longer (Genshin crit "slam"). */
+export const FLOAT_CRIT_POP_MS = 200;
+export const FLOAT_CRIT_POP_PEAK = 1.5;
+
+/**
+ * Genshin-style spawn punch: snap up to peak, then settle with a small
+ * undershoot so the number "lands" instead of linearly deflating.
+ */
+export function floatPopScale(ageMs: number, crit = false): number {
+  const dur = crit ? FLOAT_CRIT_POP_MS : FLOAT_POP_MS;
+  const peak = crit ? FLOAT_CRIT_POP_PEAK : FLOAT_POP_PEAK;
+  if (ageMs <= 0 || ageMs >= dur) return 1;
+  const p = ageMs / dur;
+  if (p < 0.3) return 1 + (peak - 1) * floatEaseOutQuad(p / 0.3);
+  const v = (p - 0.3) / 0.7;
+  return 1 + (peak - 1) * (1 - v) ** 3 - 0.06 * Math.sin(Math.PI * v);
+}
+
+/** Numbers shrink a little while fading out (Genshin exit). */
+export function floatExitScale(t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  if (u <= FLOAT_FADE_START) return 1;
+  return 1 - 0.25 * ((u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
 }
 
 /** Stable horizontal scatter from floater id (−range…+range). */
@@ -178,6 +190,8 @@ export const FLOAT_PACK_Y_GAP = 12;
 export type FloatArcShape = {
   arcTop: number;
   arcBottom: number;
+  /** Straight eased glide to (arcXDist, arcTop) — no apex, no fall. */
+  diagonal?: boolean;
 };
 
 /** NameplateSCT-style alternating left/right. */
@@ -201,11 +215,17 @@ export function floatDensityArcMul(nearbyTargets: number): number {
   return 1;
 }
 
-export type FloatMotionLane = "fountain" | "critFan" | "vertical" | "heal";
+export type FloatMotionLane =
+  | "fountain"
+  | "critFan"
+  | "vertical"
+  | "heal"
+  | "diagonal";
 
 /**
  * Next fountain end X (signed).
- * Vertical / heal → 0. Crit fan → short L/R. Else density fountain.
+ * Vertical → 0. Heal → soft L/R so +HP doesn't stack on digs. Crit fan → short L/R.
+ * Else density fountain.
  */
 export function nextFloatArcXDist(opts?: {
   lane?: FloatMotionLane;
@@ -221,9 +241,14 @@ export function nextFloatArcXDist(opts?: {
   const lane =
     opts?.lane ||
     (opts?.vertical ? "vertical" : opts?.crit ? "critFan" : "fountain");
-  if (lane === "vertical" || lane === "heal") return 0;
+  if (lane === "vertical") return 0;
   const side = arcDirection;
   arcDirection = arcDirection === 1 ? -1 : 1;
+  if (lane === "diagonal") return Math.round(side * (28 + Math.random() * 12));
+  if (lane === "heal") {
+    // Narrow drift — shorter heal rise still needs horizontal room from digs.
+    return Math.round(side * (10 + Math.random() * 8));
+  }
   if (lane === "critFan") {
     const dist =
       FLOAT_CRIT_ARC_X_MIN +
@@ -261,6 +286,9 @@ export function nextFloatArcShape(opts?: {
       arcTop: Math.round(42 + Math.random() * 14),
       arcBottom: 0,
     };
+  }
+  if (lane === "diagonal") {
+    return { arcTop: Math.round(38 + Math.random() * 10), arcBottom: 0, diagonal: true };
   }
   if (lane === "heal") {
     return {
@@ -301,10 +329,16 @@ export function floatArcOffsetX(t: number, arcXDist: number): number {
   return floatEaseOutCubic(t) * arcXDist;
 }
 
+/** Life fraction where a thrown number reaches its apex. */
+export const FLOAT_APEX_T = 0.22;
+
 /**
- * NameplateSCT path:
- * - vertical (`arcXDist === 0`): ease-out rise to `arcTop` (status / aggro)
- * - fountain: linear X + quadratic Y through (0 → top @ mid → bottom)
+ * Path by lane:
+ * - straight (`arcXDist === 0`): cubic ease-out rise to `arcTop` — quick
+ *   launch off the head, slow drift at the top (status / aggro / burn)
+ * - thrown number (Genshin-ish): quick decelerating hop to `arcTop` by
+ *   FLOAT_APEX_T, then gravity fall (accelerating from rest) to `arcBottom`.
+ *   X has drag: most lateral travel happens early, so the fall reads as a drop.
  * `t` is life fraction (0…1). Positive `rise` is up (AL subtracts from followY).
  */
 export function floatFountainOffset(
@@ -314,20 +348,25 @@ export function floatFountainOffset(
 ): { x: number; rise: number } {
   const progress = Math.min(1, Math.max(0, t));
   const yTop = shape?.arcTop ?? FLOAT_ARC_TOP_MIN + 8;
+  if (shape?.diagonal) {
+    const e = floatEaseOutCubic(progress);
+    return { x: e * arcXDist, rise: e * yTop };
+  }
   if (!arcXDist) {
     return {
       x: 0,
-      rise: floatEaseOutQuad(progress) * yTop,
+      rise: floatEaseOutCubic(progress) * yTop,
     };
   }
-  const yStart = 0;
   const yBottom = shape?.arcBottom ?? -FLOAT_ARC_BOTTOM_MIN;
-  // Same coefficients as NameplateSCT.lua `arcPath`.
-  const a = -2 * yStart + 4 * yTop - 2 * yBottom;
-  const b = -3 * yStart + 4 * yTop - yBottom;
-  const rise = -a * progress * progress + b * progress + yStart;
+  // Both phases have zero vertical speed at the apex → smooth hang.
+  const rise =
+    progress < FLOAT_APEX_T
+      ? yTop * floatEaseOutQuad(progress / FLOAT_APEX_T)
+      : yTop +
+        (yBottom - yTop) * ((progress - FLOAT_APEX_T) / (1 - FLOAT_APEX_T)) ** 2;
   return {
-    x: progress * arcXDist,
+    x: floatEaseOutQuad(progress) * arcXDist,
     rise,
   };
 }
@@ -357,21 +396,3 @@ export function bumpFloaterBornAtOnMerge(
   return nowMs - softAge;
 }
 
-/**
- * When a new floater lands near existing ones, lift the older stack (AL-ish).
- * Mutates `stackLift` on each nearby entry.
- */
-export function applyFloatStackLift(
-  entries: Iterable<{ followX: number; followY: number; stackLift: number }>,
-  newX: number,
-  newY: number,
-  gap = FLOAT_STACK_GAP_WORLD,
-  radius = FLOAT_STACK_RADIUS_WORLD,
-): void {
-  const r2 = radius * radius;
-  for (const live of entries) {
-    const dx = live.followX - newX;
-    const dy = live.followY - live.stackLift - newY;
-    if (dx * dx + dy * dy <= r2) live.stackLift += gap;
-  }
-}
