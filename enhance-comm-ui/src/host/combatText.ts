@@ -1352,17 +1352,8 @@ function isBurnProcLabel(msg: string): boolean {
 
 /** Keep the final total readable after `s.burned` drops. */
 const FOOT_BURN_HOLD_MS = 1500;
-const FOOT_FLAMES = 3;
-/** Coop bosses / tanky mobs accumulate; everyone else shows the latest tick. */
-const BIG_BURN_MAX_HP = 100000;
-
-function isBigBurnTarget(entity: EntityLike): boolean {
-  if (entity.type === "character") return false;
-  const ent = entity as EntityLike & { mtype?: string; max_hp?: number };
-  const G = (window as { G?: { monsters?: Record<string, { cooperative?: boolean }> } }).G;
-  if (ent.mtype && G?.monsters?.[ent.mtype]?.cooperative) return true;
-  return typeof ent.max_hp === "number" && ent.max_hp >= BIG_BURN_MAX_HP;
-}
+/** One flicker left of the total — more than that reads as noise under the feet. */
+const FOOT_FLAMES = 1;
 
 type FootBurn = {
   text: FloaterText;
@@ -1370,8 +1361,6 @@ type FootBurn = {
   detail: FloaterText;
   flames: FloaterText[];
   total: number;
-  /** Running total (bosses) vs latest tick only. */
-  accumulate: boolean;
   bornAt: number;
   endedAt?: number;
 };
@@ -1407,13 +1396,14 @@ function animateFootBurn(fb: FootBurn, now: number): void {
   const tex = (fb.text as { texture?: { width?: number } }).texture;
   const half = (tex?.width ?? 40) / 2;
   const q = textQuality();
-  fb.flames.forEach((f, i) => {
+  for (let i = 0; i < fb.flames.length; i++) {
+    const f = fb.flames[i];
     const beat = Math.sin(age / 140 + i * 2.1);
     f.x = -half - q - i * 5 * q;
     f.y = 2 - 2 * Math.max(0, beat);
     f.alpha = 0.55 + 0.45 * Math.max(0, beat);
     setScale(f, 0.85 + 0.25 * Math.max(0, beat));
-  });
+  }
 }
 
 function tickFootBurns(): void {
@@ -1452,8 +1442,8 @@ function tickFootBurns(): void {
 }
 
 /**
- * Burn label pinned under the feet until the burn ends: bosses / big mobs get a
- * running total + `tick / intensity`; characters and normal mobs the latest tick.
+ * Burn label pinned under the feet until the burn ends: running total with
+ * `tick / intensity` under it. When the burn drops, the total pops overhead.
  */
 function addFootBurn(entity: EntityLike, damage: number, intensity: number): void {
   let fb = footBurns.get(entity);
@@ -1466,11 +1456,10 @@ function addFootBurn(entity: EntityLike, damage: number, intensity: number): voi
   const fmt = (v: number) => Math.round(Math.abs(v)).toLocaleString("en-US");
   if (fb) {
     fb.total += Math.abs(damage);
-    refreshFloaterText(fb.text, fmt(fb.accumulate ? fb.total : damage));
-    if (fb.accumulate) refreshFloaterText(fb.detail, detail);
+    refreshFloaterText(fb.text, fmt(fb.total));
+    refreshFloaterText(fb.detail, detail);
     return;
   }
-  const accumulate = isBigBurnTarget(entity);
   const w = host();
   const Text = w.PIXI?.Text;
   if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
@@ -1492,8 +1481,7 @@ function addFootBurn(entity: EntityLike, damage: number, intensity: number): voi
   sub.roundPixels = false;
   sub.anchor?.set?.(0.5, 0);
   sub.y = (text.getLocalBounds?.().height ?? size) - 2 * q;
-  // Tick-only targets: the number already is the tick.
-  if (accumulate) text.addChild?.(sub);
+  text.addChild?.(sub);
 
   const flames: FloaterText[] = [];
   for (let i = 0; i < FOOT_FLAMES; i++) {
@@ -1505,7 +1493,7 @@ function addFootBurn(entity: EntityLike, damage: number, intensity: number): voi
   }
 
   entity.addChild(text);
-  const created: FootBurn = { text, detail: sub, flames, total, accumulate, bornAt: performance.now() };
+  const created: FootBurn = { text, detail: sub, flames, total, bornAt: performance.now() };
   footBurns.set(entity, created);
   animateFootBurn(created, created.bornAt);
   if (!footBurnRaf) footBurnRaf = window.requestAnimationFrame(tickFootBurns);

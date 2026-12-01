@@ -147,7 +147,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         label: "Crit & burn",
         detail:
-          "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (tick + total on big targets).",
+          "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity) and pops the total when it ends.",
         kind: "improve",
       },
     ],

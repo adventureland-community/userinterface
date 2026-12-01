@@ -9684,7 +9684,7 @@ ${fightHoverTip(src)}`
       items: [
         {
           label: "Crit & burn",
-          detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (tick + total on big targets).",
+          detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity) and pops the total when it ends.",
           kind: "improve"
         }
       ]
@@ -34084,7 +34084,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:49:55.964Z" : "unknown";
+    const builtAt = true ? "2026-12-01T18:51:14.188Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -106895,16 +106895,7 @@ ${ESTIMATE_HINT}`,
     return /burn/i.test(msg) && !/\d/.test(msg);
   }
   var FOOT_BURN_HOLD_MS = 1500;
-  var FOOT_FLAMES = 3;
-  var BIG_BURN_MAX_HP = 1e5;
-  function isBigBurnTarget(entity) {
-    var _a, _b;
-    if (entity.type === "character") return false;
-    const ent = entity;
-    const G = window.G;
-    if (ent.mtype && ((_b = (_a = G == null ? void 0 : G.monsters) == null ? void 0 : _a[ent.mtype]) == null ? void 0 : _b.cooperative)) return true;
-    return typeof ent.max_hp === "number" && ent.max_hp >= BIG_BURN_MAX_HP;
-  }
+  var FOOT_FLAMES = 1;
   var footBurns = /* @__PURE__ */ new Map();
   var footBurnRaf = 0;
   function removeFootBurn(entity, fb) {
@@ -106932,13 +106923,14 @@ ${ESTIMATE_HINT}`,
     const tex = fb.text.texture;
     const half = ((_a = tex == null ? void 0 : tex.width) != null ? _a : 40) / 2;
     const q = textQuality();
-    fb.flames.forEach((f, i) => {
+    for (let i = 0; i < fb.flames.length; i++) {
+      const f = fb.flames[i];
       const beat = Math.sin(age / 140 + i * 2.1);
       f.x = -half - q - i * 5 * q;
       f.y = 2 - 2 * Math.max(0, beat);
       f.alpha = 0.55 + 0.45 * Math.max(0, beat);
       setScale(f, 0.85 + 0.25 * Math.max(0, beat));
-    });
+    }
   }
   function tickFootBurns() {
     footBurnRaf = 0;
@@ -106984,11 +106976,10 @@ ${ESTIMATE_HINT}`,
     const fmt = (v) => Math.round(Math.abs(v)).toLocaleString("en-US");
     if (fb) {
       fb.total += Math.abs(damage);
-      refreshFloaterText(fb.text, fmt(fb.accumulate ? fb.total : damage));
-      if (fb.accumulate) refreshFloaterText(fb.detail, detail);
+      refreshFloaterText(fb.text, fmt(fb.total));
+      refreshFloaterText(fb.detail, detail);
       return;
     }
-    const accumulate = isBigBurnTarget(entity);
     const w = host5();
     const Text = (_a = w.PIXI) == null ? void 0 : _a.Text;
     if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
@@ -107008,7 +106999,7 @@ ${ESTIMATE_HINT}`,
     sub.roundPixels = false;
     (_e = (_d = sub.anchor) == null ? void 0 : _d.set) == null ? void 0 : _e.call(_d, 0.5, 0);
     sub.y = ((_g = (_f = text.getLocalBounds) == null ? void 0 : _f.call(text).height) != null ? _g : size) - 2 * q;
-    if (accumulate) (_h = text.addChild) == null ? void 0 : _h.call(text, sub);
+    (_h = text.addChild) == null ? void 0 : _h.call(text, sub);
     const flames = [];
     for (let i = 0; i < FOOT_FLAMES; i++) {
       const f = new Text("\u{1F525}", combatTextStylePatch(tint, size * 0.8));
@@ -107018,7 +107009,7 @@ ${ESTIMATE_HINT}`,
       flames.push(f);
     }
     entity.addChild(text);
-    const created = { text, detail: sub, flames, total, accumulate, bornAt: performance.now() };
+    const created = { text, detail: sub, flames, total, bornAt: performance.now() };
     footBurns.set(entity, created);
     animateFootBurn(created, created.bornAt);
     if (!footBurnRaf) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
