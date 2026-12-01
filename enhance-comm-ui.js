@@ -34084,7 +34084,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:56:48.890Z" : "unknown";
+    const builtAt = true ? "2026-12-01T18:57:24.454Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -105843,9 +105843,12 @@ ${ESTIMATE_HINT}`,
   }
   function nextFloatArcXDist(opts) {
     const lane = (opts == null ? void 0 : opts.lane) || ((opts == null ? void 0 : opts.vertical) ? "vertical" : (opts == null ? void 0 : opts.crit) ? "critFan" : "fountain");
-    if (lane === "vertical" || lane === "heal") return 0;
+    if (lane === "vertical") return 0;
     const side = arcDirection;
     arcDirection = arcDirection === 1 ? -1 : 1;
+    if (lane === "heal") {
+      return Math.round(side * (10 + Math.random() * 8));
+    }
     if (lane === "critFan") {
       const dist2 = FLOAT_CRIT_ARC_X_MIN + Math.random() * (FLOAT_CRIT_ARC_X_MAX - FLOAT_CRIT_ARC_X_MIN);
       return Math.round(side * dist2);

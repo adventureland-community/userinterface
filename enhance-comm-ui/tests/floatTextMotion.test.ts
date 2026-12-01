@@ -236,7 +236,8 @@ describe("floatArc", () => {
     assert.ok(b.arcTop >= 20 && b.arcTop <= 36);
     assert.ok(b.arcBottom < 0 && b.arcBottom >= -14);
     assert.equal(nextFloatArcXDist({ lane: "vertical" }), 0);
-    assert.equal(nextFloatArcXDist({ lane: "heal" }), 0);
+    const healX = nextFloatArcXDist({ lane: "heal" });
+    assert.ok(Math.abs(healX) >= 10 && Math.abs(healX) <= 18);
     assert.equal(v.arcBottom, 0);
     assert.equal(h.arcBottom, 0);
     assert.ok(h.arcTop < v.arcTop || h.arcTop <= 36);

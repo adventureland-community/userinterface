@@ -221,7 +221,8 @@ export type FloatMotionLane =
 
 /**
  * Next fountain end X (signed).
- * Vertical / heal → 0. Crit fan → short L/R. Else density fountain.
+ * Vertical → 0. Heal → soft L/R so +HP doesn't stack on digs. Crit fan → short L/R.
+ * Else density fountain.
  */
 export function nextFloatArcXDist(opts?: {
   lane?: FloatMotionLane;
@@ -237,9 +238,13 @@ export function nextFloatArcXDist(opts?: {
   const lane =
     opts?.lane ||
     (opts?.vertical ? "vertical" : opts?.crit ? "critFan" : "fountain");
-  if (lane === "vertical" || lane === "heal") return 0;
+  if (lane === "vertical") return 0;
   const side = arcDirection;
   arcDirection = arcDirection === 1 ? -1 : 1;
+  if (lane === "heal") {
+    // Narrow drift — shorter heal rise still needs horizontal room from digs.
+    return Math.round(side * (10 + Math.random() * 8));
+  }
   if (lane === "critFan") {
     const dist =
       FLOAT_CRIT_ARC_X_MIN +
