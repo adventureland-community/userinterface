@@ -1305,8 +1305,9 @@ function entityLocalToMap(entity: EntityLike, localY: number): { x: number; y: n
   return { x: o.x, y: o.y + localY };
 }
 
-const CRIT_BG_ALPHA = 0.75;
-const CRIT_BG_SIZE = 2.1;
+/** Watermark behind the dig — high alpha made `2X` read as a second floater. */
+const CRIT_BG_ALPHA = 0.38;
+const CRIT_BG_SIZE = 1.85;
 
 /** Crit multiplier (`2X`) as a big faint backdrop behind its number. */
 function attachCritLabel(number: FloaterText, label: string): void {
