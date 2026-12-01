@@ -1325,12 +1325,13 @@ function attachCritLabel(number: FloaterText, label: string): void {
   const Text = host().PIXI?.Text;
   if (!meta || !parent || typeof Text !== "function") return;
   const q = textQuality();
+  // Plain style — crit stroke/gradient on the watermark made it shout as a second dig.
   const bg = new Text(
     label,
     combatTextStylePatch(
       floatTextTint(meta.color),
       combatTextPrefs().baseSize * q * CRIT_BG_SIZE,
-      true,
+      false,
     ),
   ) as FloaterText;
   bg.roundPixels = false;

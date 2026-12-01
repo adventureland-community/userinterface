@@ -34084,7 +34084,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:56:19.922Z" : "unknown";
+    const builtAt = true ? "2026-12-01T18:56:48.890Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -106876,7 +106876,7 @@ ${ESTIMATE_HINT}`,
       combatTextStylePatch(
         floatTextTint(meta2.color),
         combatTextPrefs2().baseSize * q * CRIT_BG_SIZE,
-        true
+        false
       )
     );
     bg.roundPixels = false;
