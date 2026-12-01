@@ -9684,7 +9684,7 @@ ${fightHoverTip(src)}`
       items: [
         {
           label: "Crit & burn",
-          detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity) and pops the total when it ends.",
+          detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
           kind: "improve"
         }
       ]
@@ -34084,7 +34084,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-01T18:51:14.188Z" : "unknown";
+    const builtAt = true ? "2026-12-01T18:52:09.654Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -106894,7 +106894,7 @@ ${ESTIMATE_HINT}`,
   function isBurnProcLabel(msg) {
     return /burn/i.test(msg) && !/\d/.test(msg);
   }
-  var FOOT_BURN_HOLD_MS = 1500;
+  var FOOT_BURN_END_GRACE_MS = 250;
   var FOOT_FLAMES = 1;
   var footBurns = /* @__PURE__ */ new Map();
   var footBurnRaf = 0;
@@ -106933,10 +106933,10 @@ ${ESTIMATE_HINT}`,
     }
   }
   function tickFootBurns() {
+    var _a;
     footBurnRaf = 0;
     const now = performance.now();
-    footBurns.forEach((fb, entity) => {
-      var _a;
+    for (const [entity, fb] of [...footBurns]) {
       if (entity._destroyed) {
         if (fb.endedAt == null && fb.total > 0 && shouldShowChannel("damage")) {
           const p = entityWorldXY(entity);
@@ -106947,22 +106947,20 @@ ${ESTIMATE_HINT}`,
             scale: 2
           });
         }
-        return removeFootBurn(entity, fb);
+        removeFootBurn(entity, fb);
+        continue;
       }
       animateFootBurn(fb, now);
       if ((_a = entity.s) == null ? void 0 : _a.burned) {
         fb.endedAt = void 0;
         fb.text.alpha = 1;
-        return;
+        continue;
       }
-      if (fb.endedAt == null) {
-        fb.endedAt = now;
-        showBurnFinale(entity, fb.total);
-      }
-      const held = now - fb.endedAt;
-      if (held >= FOOT_BURN_HOLD_MS) return removeFootBurn(entity, fb);
-      fb.text.alpha = Math.min(1, (FOOT_BURN_HOLD_MS - held) / (FOOT_BURN_HOLD_MS / 3));
-    });
+      if (fb.endedAt == null) fb.endedAt = now;
+      if (now - fb.endedAt < FOOT_BURN_END_GRACE_MS) continue;
+      showBurnFinale(entity, fb.total);
+      removeFootBurn(entity, fb);
+    }
     if (footBurns.size) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
   }
   function addFootBurn(entity, damage, intensity) {
@@ -107059,7 +107057,7 @@ ${ESTIMATE_HINT}`,
       const critColor = classDamageColor(critHit.source);
       const critBlast = ((_a = critHit.source) == null ? void 0 : _a.type) === "character" ? packBlast(critHit.blast) : void 0;
       if (critBlast) {
-        showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+        showBlastHeadline(critBlast, critColor || "crit", now, isMe(critHit.source));
         if (critBlast.text && !((_b = critBlast.text.__ecuCombat) == null ? void 0 : _b.critBg)) {
           attachCritLabel(critBlast.text, pending2.label);
         }

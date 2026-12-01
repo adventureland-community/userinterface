@@ -1350,8 +1350,12 @@ function isBurnProcLabel(msg: string): boolean {
   return /burn/i.test(msg) && !/\d/.test(msg);
 }
 
-/** Keep the final total readable after `s.burned` drops. */
-const FOOT_BURN_HOLD_MS = 1500;
+/**
+ * Brief grace after `s.burned` drops so a one-frame flicker doesn't pop the finale.
+ * Foot label stays put during the grace; then finale flies and the foot clears —
+ * no twin totals lingering under the feet.
+ */
+const FOOT_BURN_END_GRACE_MS = 250;
 /** One flicker left of the total — more than that reads as noise under the feet. */
 const FOOT_FLAMES = 1;
 
@@ -1409,7 +1413,7 @@ function animateFootBurn(fb: FootBurn, now: number): void {
 function tickFootBurns(): void {
   footBurnRaf = 0;
   const now = performance.now();
-  footBurns.forEach((fb, entity) => {
+  for (const [entity, fb] of [...footBurns]) {
     if (entity._destroyed) {
       // Burned to death: the burn never "ends", so show its total where the mob fell.
       if (fb.endedAt == null && fb.total > 0 && shouldShowChannel("damage")) {
@@ -1421,23 +1425,20 @@ function tickFootBurns(): void {
           scale: 2,
         });
       }
-      return removeFootBurn(entity, fb);
+      removeFootBurn(entity, fb);
+      continue;
     }
     animateFootBurn(fb, now);
     if (entity.s?.burned) {
       fb.endedAt = undefined;
       fb.text.alpha = 1;
-      return;
+      continue;
     }
-    if (fb.endedAt == null) {
-      fb.endedAt = now;
-      showBurnFinale(entity, fb.total);
-    }
-    const held = now - fb.endedAt;
-    if (held >= FOOT_BURN_HOLD_MS) return removeFootBurn(entity, fb);
-    // Fade over the last third of the hold.
-    fb.text.alpha = Math.min(1, (FOOT_BURN_HOLD_MS - held) / (FOOT_BURN_HOLD_MS / 3));
-  });
+    if (fb.endedAt == null) fb.endedAt = now;
+    if (now - fb.endedAt < FOOT_BURN_END_GRACE_MS) continue;
+    showBurnFinale(entity, fb.total);
+    removeFootBurn(entity, fb);
+  }
   if (footBurns.size) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
 }
 
@@ -1572,7 +1573,7 @@ function spawnOnEntity(
     if (critBlast) {
       // Splash shares the primary's crit roll (server copies def.crit to every target),
       // so one `2X` behind the pack total says it all.
-      showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+      showBlastHeadline(critBlast, critColor || "crit", now, isMe(critHit.source));
       if (critBlast.text && !critBlast.text.__ecuCombat?.critBg) {
         attachCritLabel(critBlast.text, pending.label);
       }
