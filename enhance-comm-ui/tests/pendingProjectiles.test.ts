@@ -10,12 +10,28 @@ import {
   ingestPendingAction,
   clearPendingByHit,
   isInstantAction,
+  targetIsOneHp,
 } from "../src/meters/pendingProjectiles";
 import type { ActionEvent, DamageEvent } from "../src/sockets/hub";
 
 afterEach(() => {
   clearPendingProjectiles();
+  const g = globalThis as { window?: any };
+  if (g.window) {
+    delete g.window.entities;
+    delete g.window.G;
+  }
 });
+
+function withWindow(partial: {
+  entities?: Record<string, any>;
+  G?: Record<string, any>;
+}): void {
+  const g = globalThis as { window?: any };
+  if (!g.window) g.window = {};
+  if (partial.entities) g.window.entities = partial.entities;
+  if (partial.G) g.window.G = partial.G;
+}
 
 function action(partial: Partial<ActionEvent>): ActionEvent {
   return {
@@ -130,5 +146,57 @@ describe("pendingProjectiles", () => {
       action({ pid: "z", target: "t", damage: 0, heal: 0, eta: 100 }),
     );
     assert.deepEqual(getPendingHpDelta("t"), { damage: 0, heal: 0 });
+  });
+
+  it("1hp targets clamp each in-flight shot to 1 damage (Snowman)", () => {
+    withWindow({
+      entities: {
+        snow1: { id: "snow1", mtype: "snowman", "1hp": 1, hp: 1200, max_hp: 1200 },
+      },
+    });
+    assert.equal(targetIsOneHp("snow1"), true);
+    ingestPendingAction(
+      action({
+        pid: "s1",
+        target: "snow1",
+        damage: 4800,
+        eta: 500,
+        at: 1_000_000,
+      }),
+    );
+    ingestPendingAction(
+      action({
+        pid: "s2",
+        target: "snow1",
+        damage: 3200,
+        eta: 500,
+        at: 1_000_000,
+      }),
+    );
+    // Full predicted damage would paint nearly the whole bar; 1hp means 1+1.
+    assert.deepEqual(getHpBarGhosts("snow1", 1_000_000), {
+      pendingDamage: 2,
+      pendingHeal: 0,
+    });
+  });
+
+  it("1hp via G.monsters[mtype] when live entity omits the flag", () => {
+    withWindow({
+      entities: {
+        snow2: { id: "snow2", mtype: "snowman", hp: 900, max_hp: 1200 },
+      },
+      G: { monsters: { snowman: { "1hp": true } } },
+    });
+    assert.equal(targetIsOneHp("snow2"), true);
+    ingestPendingAction(
+      action({
+        pid: "g1",
+        target: "snow2",
+        damage: 9999,
+        eta: 400,
+        at: 1_000_000,
+      }),
+    );
+    assert.equal(getHpBarGhosts("snow2", 1_000_000).pendingDamage, 1);
   });
 });

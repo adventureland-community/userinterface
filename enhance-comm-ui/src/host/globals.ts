@@ -25,6 +25,11 @@ export type EntityLike = {
   max_xp?: number;
   /** Monster template id — not a player class. */
   mtype?: string;
+  /**
+   * When set, attacks only deal 1 damage (Snowman and other event mobs).
+   * Live entity may carry a number; G.monsters[mtype]["1hp"] is boolean.
+   */
+  "1hp"?: number | boolean;
   cooperative?: boolean;
   /** Player combat target id (monster id / player id); may be number from server. */
   target?: string | number | null;

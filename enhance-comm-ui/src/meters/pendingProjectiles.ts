@@ -76,6 +76,34 @@ function prunePending(now: number): void {
   }
 }
 
+/**
+ * Adventure Land `1hp` monsters (Snowman, …): attacks only deal 1 damage.
+ * Action packets still advertise full predicted damage — clamp ghosts so the
+ * amber strip does not flash nearly the whole bar on every shot.
+ */
+export function targetIsOneHp(
+  targetId: string | number | null | undefined,
+): boolean {
+  if (targetId == null || targetId === "") return false;
+  // Node unit tests / no host: treat as normal damage.
+  if (typeof window === "undefined") return false;
+  const ent = findEntityById(targetId);
+  if (!ent) return false;
+  if (ent["1hp"]) return true;
+  const mtype = ent.mtype;
+  if (typeof mtype !== "string" || !mtype) return false;
+  const G = getG();
+  const mon =
+    G && G.monsters ? (G.monsters as Record<string, any>)[mtype] : null;
+  return !!(mon && mon["1hp"]);
+}
+
+/** Pending damage that will actually land on this target. */
+function effectivePendingDamage(rawDamage: number, oneHp: boolean): number {
+  if (!(rawDamage > 0)) return 0;
+  return oneHp ? 1 : rawDamage;
+}
+
 /** True when the action is an instant ray / non-projectile (no in-flight ghost). */
 export function isInstantAction(ev: ActionEvent): boolean {
   const raw = ev.raw;
@@ -123,13 +151,14 @@ export function getHpBarGhosts(
   if (targetId == null || targetId === "") return empty;
   prunePending(now);
   const tid = String(targetId);
+  const oneHp = targetIsOneHp(tid);
   let pendingDamage = 0;
   let pendingHeal = 0;
   const pendingRows = Array.from(byPid.values());
   for (let i = 0; i < pendingRows.length; i++) {
     const row = pendingRows[i];
     if (row.targetId !== tid) continue;
-    pendingDamage += row.damage;
+    pendingDamage += effectivePendingDamage(row.damage, oneHp);
     pendingHeal += row.heal;
   }
   return { pendingDamage, pendingHeal };

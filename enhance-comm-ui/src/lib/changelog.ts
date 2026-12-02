@@ -118,6 +118,22 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.20.2",
+    title: "0.20.2",
+    date: "2026-12-02",
+    summary:
+      "1hp event bosses no longer flash the whole HP bar orange on every incoming shot.",
+    highlights: [
+      {
+        label: "HP ghosts · 1hp bosses",
+        detail:
+          "Snowman and other 1-damage-only targets show a tiny amber in-flight mark per shot instead of painting predicted full damage across the bar.",
+        kind: "fix",
+      },
+    ],
+    items: [],
+  },
+  {
     id: "0.20.1",
     title: "0.20.1",
     date: "2026-11-28",

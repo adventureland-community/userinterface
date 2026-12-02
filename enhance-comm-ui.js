@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.20.1
+// @version      0.20.2
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -2933,6 +2933,22 @@ var EnhanceCommUI = (() => {
       if (!row3 || row3.expiresAt <= now) byPid.delete(keys[i]);
     }
   }
+  function targetIsOneHp(targetId) {
+    if (targetId == null || targetId === "") return false;
+    if (typeof window === "undefined") return false;
+    const ent = findEntityById(targetId);
+    if (!ent) return false;
+    if (ent["1hp"]) return true;
+    const mtype = ent.mtype;
+    if (typeof mtype !== "string" || !mtype) return false;
+    const G = getG();
+    const mon = G && G.monsters ? G.monsters[mtype] : null;
+    return !!(mon && mon["1hp"]);
+  }
+  function effectivePendingDamage(rawDamage, oneHp) {
+    if (!(rawDamage > 0)) return 0;
+    return oneHp ? 1 : rawDamage;
+  }
   function isInstantAction(ev) {
     const raw = ev.raw;
     if (raw && raw.instant) return true;
@@ -2970,13 +2986,14 @@ var EnhanceCommUI = (() => {
     if (targetId == null || targetId === "") return empty2;
     prunePending(now);
     const tid = String(targetId);
+    const oneHp = targetIsOneHp(tid);
     let pendingDamage = 0;
     let pendingHeal = 0;
     const pendingRows = Array.from(byPid.values());
     for (let i = 0; i < pendingRows.length; i++) {
       const row3 = pendingRows[i];
       if (row3.targetId !== tid) continue;
-      pendingDamage += row3.damage;
+      pendingDamage += effectivePendingDamage(row3.damage, oneHp);
       pendingHeal += row3.heal;
     }
     return { pendingDamage, pendingHeal };
@@ -9659,6 +9676,20 @@ ${fightHoverTip(src)}`
     }
   ];
   var CHANGELOG = [
+    {
+      id: "0.20.2",
+      title: "0.20.2",
+      date: "2026-12-02",
+      summary: "1hp event bosses no longer flash the whole HP bar orange on every incoming shot.",
+      highlights: [
+        {
+          label: "HP ghosts \xB7 1hp bosses",
+          detail: "Snowman and other 1-damage-only targets show a tiny amber in-flight mark per shot instead of painting predicted full damage across the bar.",
+          kind: "fix"
+        }
+      ],
+      items: []
+    },
     {
       id: "0.20.1",
       title: "0.20.1",
@@ -34040,8 +34071,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.20.1" : "unknown";
-    const builtAt = true ? "2026-11-28T02:35:10.973Z" : "unknown";
+    const version = true ? "0.20.2" : "unknown";
+    const builtAt = true ? "2026-12-02T11:52:40.050Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
