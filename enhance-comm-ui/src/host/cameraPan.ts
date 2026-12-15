@@ -373,6 +373,7 @@ function syncRealmFallbackTimer(): void {
       if (freeCamera) syncFreeCameraAfterRealmChange();
       else if (followCamera) syncFollowAfterRealmChange();
     }, REALM_FALLBACK_MS);
+    (realmFallbackId as unknown as { unref?: () => void })?.unref?.();
     return;
   }
   if (realmFallbackId == null) return;
@@ -1312,14 +1313,18 @@ export function snapCameraAfterObserve(): void {
     emitObserveHome();
     syncRealmFallbackTimer();
   }
-  window.setTimeout(() => {
-    if (freeCamera) return;
-    snapMapToObserved();
-  }, 400);
-  window.setTimeout(() => {
-    if (freeCamera) return;
-    snapMapToObserved();
-  }, 1000);
+  if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+    const t1 = window.setTimeout(() => {
+      if (freeCamera) return;
+      snapMapToObserved();
+    }, 400);
+    (t1 as unknown as { unref?: () => void })?.unref?.();
+    const t2 = window.setTimeout(() => {
+      if (freeCamera) return;
+      snapMapToObserved();
+    }, 1000);
+    (t2 as unknown as { unref?: () => void })?.unref?.();
+  }
 }
 
 /**

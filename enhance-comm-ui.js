@@ -17872,6 +17872,7 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     });
   }
   function syncRealmFallbackTimer() {
+    var _a;
     if (typeof window === "undefined" || typeof window.setInterval !== "function") {
       return;
     }
@@ -17881,6 +17882,7 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
         if (freeCamera) syncFreeCameraAfterRealmChange();
         else if (followCamera) syncFollowAfterRealmChange();
       }, REALM_FALLBACK_MS);
+      (_a = realmFallbackId == null ? void 0 : realmFallbackId.unref) == null ? void 0 : _a.call(realmFallbackId);
       return;
     }
     if (realmFallbackId == null) return;
@@ -18558,6 +18560,7 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     unlockCamera();
   }
   function snapCameraAfterObserve() {
+    var _a, _b;
     if (freeCamera) {
       followCamera = true;
       lockCamera();
@@ -18573,14 +18576,18 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
       emitObserveHome();
       syncRealmFallbackTimer();
     }
-    window.setTimeout(() => {
-      if (freeCamera) return;
-      snapMapToObserved();
-    }, 400);
-    window.setTimeout(() => {
-      if (freeCamera) return;
-      snapMapToObserved();
-    }, 1e3);
+    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+      const t1 = window.setTimeout(() => {
+        if (freeCamera) return;
+        snapMapToObserved();
+      }, 400);
+      (_a = t1 == null ? void 0 : t1.unref) == null ? void 0 : _a.call(t1);
+      const t2 = window.setTimeout(() => {
+        if (freeCamera) return;
+        snapMapToObserved();
+      }, 1e3);
+      (_b = t2 == null ? void 0 : t2.unref) == null ? void 0 : _b.call(t2);
+    }
   }
   function followObservedCamera() {
     setFollowCamera(true);
@@ -35489,7 +35496,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.21.0" : "unknown";
-    const builtAt = true ? "2026-12-15T14:07:51.839Z" : "unknown";
+    const builtAt = true ? "2026-12-15T14:22:09.610Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
