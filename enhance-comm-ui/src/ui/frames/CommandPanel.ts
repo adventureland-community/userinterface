@@ -1,6 +1,13 @@
 import { getReact, e } from "../../host/react";
 import { runCommandSnippet } from "../../host/commandRun";
 import {
+  isObservedCodePaused,
+  setObservedCodePaused,
+  shouldShowPauseGuide,
+  subscribeCodePause,
+} from "../../host/codePauseCommand";
+import { showCodePauseGuideDialog } from "../chrome/codePauseGuideDialog";
+import {
   COMMAND_CM_HEIGHT_PX,
   disposeCodeMirror,
   getHostCodeMirror,
@@ -625,6 +632,23 @@ export function CommandPanel(props: CommandPanelProps): any {
     ? "Write code · Save template · Quick to re-run"
     : "observer → code_eval · Ctrl+Enter · Ctrl+Space";
 
+  const [codePaused, setCodePaused] = React.useState(() =>
+    isObservedCodePaused(),
+  );
+  React.useEffect(() => {
+    setCodePaused(isObservedCodePaused());
+    return subscribeCodePause(() => setCodePaused(isObservedCodePaused()));
+  }, []);
+  const onTogglePause = () => {
+    if (isObservedCodePaused()) {
+      setObservedCodePaused(false);
+    } else if (shouldShowPauseGuide()) {
+      showCodePauseGuideDialog(() => setObservedCodePaused(true));
+    } else {
+      setObservedCodePaused(true);
+    }
+  };
+
   const toolbar = e(
     "div",
     { className: "CommandPanel-toolbar" },
@@ -637,6 +661,29 @@ export function CommandPanel(props: CommandPanelProps): any {
         style: btnStyle({ accent: true }),
       },
       "Run",
+    ),
+    e(
+      "button",
+      {
+        type: "button",
+        className: "CommandPanel-pause",
+        title: codePaused
+          ? "Resume bot code (sets globalThis.__ecuPaused = false)"
+          : "Pause bot code (sets globalThis.__ecuPaused = true — requires bot loop to check flag)",
+        onClick: onTogglePause,
+        style: Object.assign(
+          {},
+          btnStyle(),
+          codePaused
+            ? {
+                borderColor: "#d4883a",
+                background: "#2e1c10",
+                color: "#ffb86c",
+              }
+            : {},
+        ),
+      },
+      codePaused ? "Resume" : "Pause",
     ),
     e("input", {
       type: "text",

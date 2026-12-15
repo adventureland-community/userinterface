@@ -43,7 +43,20 @@ export type ScrollPick = {
   buy?: boolean;
   /** NPC gold price (`G.items[].g`) when `buy`. */
   buyPrice?: number;
+  /** Quantity consumed per shrine attempt (1 for uscroll/cscroll; [1,10,100,1000,9999][grade] for pscroll). */
+  neededQty?: number;
 };
+
+export const PSCROLL_NEEDED_BY_GRADE = [1, 10, 100, 1000, 9999] as const;
+
+export function scrollQtyNeeded(scrollType: string, itemGrade: number): number {
+  if (scrollType !== "pscroll") return 1;
+  const g = Math.max(
+    0,
+    Math.min(PSCROLL_NEEDED_BY_GRADE.length - 1, Number(itemGrade) || 0),
+  );
+  return PSCROLL_NEEDED_BY_GRADE[g];
+}
 
 export type OfferingPick = {
   slot: number;
@@ -171,14 +184,17 @@ function scrollCompatible(
   itemGrade: number,
   mode: "upgrade" | "compound",
 ): boolean {
-  if (!scrollDef || scrollDef.grade == null) return false;
+  if (!scrollDef) return false;
+  // Stat scrolls (pscroll) have no grade and apply to any stat-capable item in upgrade mode.
+  if (mode === "upgrade" && scrollDef.type === "pscroll") {
+    return !!itemDef.stat;
+  }
+  if (scrollDef.grade == null) return false;
   if (Number(scrollDef.grade) < itemGrade) return false;
   if (mode === "compound") {
     return scrollDef.type === "cscroll";
   }
-  // upgrade: uscroll for upgradeable; pscroll for stat items
   if (scrollDef.type === "uscroll") return !!itemDef.upgrade;
-  if (scrollDef.type === "pscroll") return !!itemDef.stat;
   return false;
 }
 
@@ -221,6 +237,46 @@ export function findShrinePickById<T extends { slot: number; name: string; buy?:
   return null;
 }
 
+function compareScrollPicks(a: ScrollPick, b: ScrollPick): number {
+  const aStat = a.type === "pscroll" ? 1 : 0;
+  const bStat = b.type === "pscroll" ? 1 : 0;
+  if (aStat !== bStat) return aStat - bStat;
+  if (a.grade !== b.grade) return a.grade - b.grade;
+  const nameCmp = a.name.localeCompare(b.name);
+  if (nameCmp !== 0) return nameCmp;
+  return a.slot - b.slot;
+}
+
+function offeringSortGrade(pick: OfferingPick): number {
+  return pick.grade != null && Number.isFinite(pick.grade)
+    ? pick.grade
+    : Number.POSITIVE_INFINITY;
+}
+
+function compareOfferingPicks(
+  a: OfferingPick,
+  b: OfferingPick,
+  G: GLike,
+): number {
+  const ga = offeringSortGrade(a);
+  const gb = offeringSortGrade(b);
+  if (ga !== gb) return ga - gb;
+  const defA = G.items && (G.items[a.name] as BuyableDef | undefined);
+  const defB = G.items && (G.items[b.name] as BuyableDef | undefined);
+  const priceA =
+    defA && typeof defA.g === "number" && Number.isFinite(defA.g)
+      ? defA.g
+      : Number.POSITIVE_INFINITY;
+  const priceB =
+    defB && typeof defB.g === "number" && Number.isFinite(defB.g)
+      ? defB.g
+      : Number.POSITIVE_INFINITY;
+  if (priceA !== priceB) return priceA - priceB;
+  const nameCmp = a.name.localeCompare(b.name);
+  if (nameCmp !== 0) return nameCmp;
+  return a.slot - b.slot;
+}
+
 /** Scrolls in bag that can upgrade/compound this gear. */
 export function listCompatibleScrollsInBag(
   items: Array<BagItemLike | null | undefined> | null | undefined,
@@ -243,14 +299,11 @@ export function listCompatibleScrollsInBag(
       grade,
       type: String(def.type || ""),
       displayName: itemDisplayName(s.name),
-      recommended: grade === itemGrade,
+      recommended: def.type !== "pscroll" && grade === itemGrade,
+      neededQty: scrollQtyNeeded(String(def.type || ""), itemGrade),
     });
   }
-  out.sort((a, b) => {
-    if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
-    if (a.grade !== b.grade) return a.grade - b.grade;
-    return a.slot - b.slot;
-  });
+  out.sort(compareScrollPicks);
   return out;
 }
 
@@ -283,20 +336,17 @@ export function listCompatibleVendorScrolls(
       grade,
       type: String(def.type || ""),
       displayName: itemDisplayName(name),
-      recommended: grade === itemGrade,
+      recommended: def.type !== "pscroll" && grade === itemGrade,
       buy: true,
       buyPrice: vendorBuyPrice(def),
+      neededQty: scrollQtyNeeded(String(def.type || ""), itemGrade),
     });
   }
-  out.sort((a, b) => {
-    if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
-    if (a.grade !== b.grade) return a.grade - b.grade;
-    return a.name.localeCompare(b.name);
-  });
+  out.sort(compareScrollPicks);
   return out;
 }
 
-/** Merge bag scrolls with vendor-buy options for missing names. */
+/** Merge bag scrolls with vendor-buy options for missing names in static grade order. */
 export function listScrollsForShrine(
   items: Array<BagItemLike | null | undefined> | null | undefined,
   itemDef: ItemDefLike,
@@ -314,7 +364,9 @@ export function listScrollsForShrine(
     G,
     have,
   );
-  return bag.concat(vendor);
+  const merged = bag.concat(vendor);
+  merged.sort(compareScrollPicks);
+  return merged;
 }
 
 /** Offering-type stacks in bag (optional for upgrade/compound). */
@@ -336,7 +388,7 @@ export function listOfferingsInBag(
       displayName: itemDisplayName(s.name),
     });
   }
-  out.sort((a, b) => a.slot - b.slot);
+  out.sort((a, b) => compareOfferingPicks(a, b, G));
   return out;
 }
 
@@ -364,11 +416,11 @@ export function listVendorOfferings(
       buyPrice: vendorBuyPrice(def),
     });
   }
-  out.sort((a, b) => a.name.localeCompare(b.name));
+  out.sort((a, b) => compareOfferingPicks(a, b, G));
   return out;
 }
 
-/** Bag offerings plus vendor-buy options for missing names. */
+/** Bag offerings plus vendor-buy options for missing names in static grade/strength order. */
 export function listOfferingsForShrine(
   items: Array<BagItemLike | null | undefined> | null | undefined,
   G: GLike,
@@ -376,7 +428,9 @@ export function listOfferingsForShrine(
   const bag = listOfferingsInBag(items, G);
   const have = new Set<string>();
   for (let i = 0; i < bag.length; i++) have.add(bag[i].name);
-  return bag.concat(listVendorOfferings(G, have));
+  const merged = bag.concat(listVendorOfferings(G, have));
+  merged.sort((a, b) => compareOfferingPicks(a, b, G));
+  return merged;
 }
 
 function titleKey(p: string | null | undefined): string {
@@ -781,4 +835,94 @@ export function formatShrineBatchSummary(
     );
   }
   return parts.join(" · ");
+}
+
+export type BagShrineUpgradeCandidate = {
+  key: string;
+  count: number;
+  offer: UpgradeFromBagOffer;
+};
+
+export type BagShrineCompoundCandidate = {
+  key: string;
+  count: number;
+  offer: CompoundFromBagOffer;
+};
+
+export type BagShrineCandidates = {
+  compounds: BagShrineCompoundCandidate[];
+  upgrades: BagShrineUpgradeCandidate[];
+  total: number;
+};
+
+/**
+ * Scan the bag for ready-to-run compound triples and upgradeable items,
+ * deduplicated by (name, level, title).
+ */
+export function listReadyBagShrineCandidates(
+  bagItems: Array<BagItemLike | null | undefined> | null | undefined,
+  G?: GLike | null,
+): BagShrineCandidates {
+  const compounds: BagShrineCompoundCandidate[] = [];
+  const upgrades: BagShrineUpgradeCandidate[] = [];
+  if (!Array.isArray(bagItems) || !G || !G.items) {
+    return { compounds, upgrades, total: 0 };
+  }
+
+  const seenCompound = new Set<string>();
+  const upgradeByKey = new Map<string, BagShrineUpgradeCandidate>();
+
+  for (let slot = 0; slot < bagItems.length; slot++) {
+    const item = bagItems[slot];
+    if (!item || !item.name) continue;
+    const lv = item.level != null ? Number(item.level) : 0;
+    const key = `${item.name}|${lv}|${titleKey(item.p)}`;
+
+    if (!seenCompound.has(key)) {
+      const cmp = compoundOfferForBagItem(item, slot, bagItems, G);
+      if (
+        cmp &&
+        !cmp.locked &&
+        !cmp.maxLevel &&
+        cmp.partners.length >= 2 &&
+        cmp.scrolls.length > 0 &&
+        (cmp.access.ok || !!cmp.station)
+      ) {
+        seenCompound.add(key);
+        compounds.push({
+          key,
+          count: 1 + cmp.partners.length,
+          offer: cmp,
+        });
+      }
+    }
+
+    const existingUpg = upgradeByKey.get(key);
+    if (existingUpg) {
+      if (!isLocked(item)) existingUpg.count += 1;
+    } else {
+      const upg = upgradeOfferForBagItem(item, slot, bagItems, G);
+      if (
+        upg &&
+        !upg.locked &&
+        !upg.maxLevel &&
+        (upg.scrolls.length > 0 || upg.offerings.length > 0) &&
+        (upg.access.ok || !!upg.station)
+      ) {
+        const entry: BagShrineUpgradeCandidate = {
+          key,
+          count: 1,
+          offer: upg,
+        };
+        upgradeByKey.set(key, entry);
+        upgrades.push(entry);
+      }
+    }
+  }
+
+  return {
+    compounds,
+    upgrades,
+    total: compounds.length + upgrades.length,
+  };
 }

@@ -118,6 +118,71 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.21.0",
+    title: "0.21.0",
+    date: "2026-12-15",
+    summary:
+      "Crafting Workbench with batch queue, Travel & Control window with click-to-move, batch shrine upgrades/compounds, smart multi-floor banking, batch dismantle, and cooperative bot pause.",
+    highlights: [
+      {
+        label: "Crafting Workbench & Queue",
+        detail:
+          "Open the dedicated Crafting window from your bag to filter recipes by Bag + Bank, In Bag, or All, inspect ingredient counts and item keys, craft multiples at once, or queue several recipes in a single run.",
+        kind: "feature",
+      },
+      {
+        label: "Travel & Control + Click-to-Move",
+        detail:
+          "New Travel window in the action bar with Favorites, Doors, Maps, NPCs, Monsters, Town warp, Stop, and a Click-Move toggle that lets you walk or enter doors directly on the map.",
+        kind: "feature",
+      },
+      {
+        label: "Batch Upgrade, Compound & Bag Helper",
+        detail:
+          "Pick ready items straight from the bag toolbar and run batch upgrades or compounds in one pass with live progress, gold cost estimates, scroll/offering auto-buy, and bank-zone guards.",
+        kind: "feature",
+      },
+      {
+        label: "Smart Banking & Batch Withdraw",
+        detail:
+          "Withdraw multiple items from the bank with a live progress bar, and deposit items across all bank floors automatically into matching stacks or open slots.",
+        kind: "feature",
+      },
+    ],
+    items: [
+      {
+        label: "Batch Dismantle",
+        detail:
+          "Dismantle multiple items or stackable quantities from a dedicated dialog showing expected outputs and gold cost.",
+        kind: "feature",
+      },
+      {
+        label: "Cooperative Bot Pause",
+        detail:
+          "Toggle a shared pause flag from the action bar or command panel so your character code can yield cleanly while you manage items or travel, with a one-time setup guide.",
+        kind: "feature",
+      },
+      {
+        label: "Market item keys",
+        detail:
+          "Catalog cards and trade swap rows now display item keys alongside names for faster scanning.",
+        kind: "improve",
+      },
+      {
+        label: "Bag Sort & empty-slot swaps",
+        detail:
+          "Bag Sort shows live progress and paces swaps to your ping. The Swap menu now includes empty bag slots.",
+        kind: "improve",
+      },
+      {
+        label: "Shrine scroll & offering reliability",
+        detail:
+          "Scrolls and offerings sort by grade/strength consistently and no longer mismatch as stack counts drop mid-batch.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
     id: "0.20.2",
     title: "0.20.2",
     date: "2026-12-02",

@@ -31,7 +31,42 @@ function promptSwapSlot(fromSlot: number, maxSlot: number): number | null {
 
 function buildSwapSubmenu(fromSlot: number, obsItems: MailItem[]): BagMenuAction {
   const children: BagMenuAction[] = [];
+  const emptySlots: number[] = [];
 
+  for (let i = 0; i < obsItems.length; i++) {
+    if (i === fromSlot) continue;
+    const other = obsItems[i];
+    if (!other || !other.name || other.name === "placeholder") {
+      emptySlots.push(i);
+    }
+  }
+
+  if (emptySlots.length > 0) {
+    const firstEmpty = emptySlots[0];
+    children.push({
+      id: `swap-first-empty-${firstEmpty}`,
+      label: `Move to empty slot [${firstEmpty}]`,
+      title: `Move slot ${fromSlot} → empty slot ${firstEmpty}`,
+      run: () => {
+        invSwapCommand(fromSlot, firstEmpty);
+      },
+    });
+    if (emptySlots.length > 1) {
+      for (let eIdx = 1; eIdx < emptySlots.length; eIdx++) {
+        const slot = emptySlots[eIdx];
+        children.push({
+          id: `swap-empty-${slot}`,
+          label: `[${slot}] (empty)`,
+          title: `Move slot ${fromSlot} → empty slot ${slot}`,
+          run: () => {
+            invSwapCommand(fromSlot, slot);
+          },
+        });
+      }
+    }
+  }
+
+  let firstOccupied = true;
   for (let i = 0; i < obsItems.length; i++) {
     if (i === fromSlot) continue;
     const other = obsItems[i];
@@ -40,10 +75,12 @@ function buildSwapSubmenu(fromSlot: number, obsItems: MailItem[]): BagMenuAction
       id: `swap-${i}`,
       label: formatSwapTargetLabel(i, other),
       title: `Swap slot ${fromSlot} ↔ ${i}`,
+      separatorBefore: firstOccupied && emptySlots.length > 0,
       run: () => {
         invSwapCommand(fromSlot, i);
       },
     });
+    firstOccupied = false;
   }
 
   children.push({

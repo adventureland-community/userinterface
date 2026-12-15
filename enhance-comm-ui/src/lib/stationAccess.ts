@@ -22,10 +22,17 @@ export type StationAccess = {
   hasComputer: boolean;
   /** True when on the station map and within sell_dist. */
   inRange: boolean;
+  /** True when currently in a bank map (server rejects upgrade/compound with cant_in_bank). */
+  inBank?: boolean;
   station: StationCoords | null;
   /** Human reason when !ok. */
   reason?: string;
 };
+
+export function isBankMap(map: unknown): boolean {
+  const m = map != null ? String(map) : "";
+  return m === "bank" || m === "bank_b" || m === "bank_u";
+}
 
 const COMPUTER_NAMES: Record<string, true> = {
   computer: true,
@@ -468,6 +475,17 @@ export function evaluateStationAccess(
   },
 ): StationAccess {
   const hasComputer = observingHasComputer(options && options.items);
+  const ent = resolveObservedEntity(options && options.entity);
+  if (isBankMap(ent && ent.map)) {
+    return {
+      ok: false,
+      hasComputer,
+      inRange: false,
+      inBank: true,
+      station,
+      reason: "Cannot use shrine in bank — will leave bank first",
+    };
+  }
   if (hasComputer) {
     return {
       ok: true,
@@ -476,7 +494,6 @@ export function evaluateStationAccess(
       station,
     };
   }
-  const ent = resolveObservedEntity(options && options.entity);
   const { inRange, dist } = entityAtStation(ent, station);
   if (inRange) {
     return {

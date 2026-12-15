@@ -19,6 +19,7 @@ import { panelActuallyOpen } from "../../lib/panelActuallyOpen";
 import { syncMailBadge } from "../mail/mailUnread";
 import { openMail } from "../mail/mailSession";
 import { openMarket } from "../market";
+import { showTravelMenuDialog } from "../../ui/chrome/travelMenuDialog";
 import { openBank } from "../bank";
 import { openChat, syncChatBadge } from "../chat";
 import { clearObserveFollowSticky } from "./observeFollowHost";
@@ -271,6 +272,12 @@ function onBankClick(ev: Event): void {
   openBank({ toggle: true });
 }
 
+function onTravelClick(ev: Event): void {
+  ev.preventDefault();
+  ev.stopPropagation();
+  showTravelMenuDialog();
+}
+
 /**
  * Same three-way landing as adventure.land/docs — Game Guide / CODE Docs /
  * Other Systems — via stock render_* helpers when the client kit is present.
@@ -333,6 +340,7 @@ type ActionKind =
   | "mail"
   | "market"
   | "bank"
+  | "travel"
   | "docs"
   | "mainframe";
 
@@ -350,6 +358,8 @@ const ACTION_ICONS: Record<ActionKind, string> = {
   market:
     '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16l-1 12H5L4 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M9 7V5a3 3 0 0 1 6 0v2M8 11h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
   bank: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="10" width="18" height="11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 10V7a6 6 0 0 1 12 0v3M12 14v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
+  travel:
+    '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="16 8 14 14 8 16 10 10 16 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/></svg>',
   docs: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h8l4 4v12H5V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M13 4v4h4M8 12h8M8 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
   mainframe:
     '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 8h10M7 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/><path d="M6 20h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
@@ -402,6 +412,12 @@ export function buildActionsEl(): HTMLElement {
       "Follow observed — eases to center when near the screen edge",
       onFollowClick,
     ),
+    mk(
+      "travel",
+      "Travel",
+      "Travel & Control — Town, Stop, Doors, Maps, NPCs, Monsters",
+      onTravelClick,
+    ),
     mk("bag", "Bag", "Observed inventory", onBagClick),
     mk("chat", "Chat", "Server chat — send as observed character", onChatClick),
     mk("mail", "Mail", "Account mail", onMailClick),
@@ -429,6 +445,7 @@ function syncActionTourAttrs(actions: HTMLElement): void {
   const map: Record<string, string> = {
     Center: "btn-center",
     Follow: "btn-follow",
+    Travel: "btn-travel",
     Bag: "btn-bag",
     Chat: "btn-chat",
     Mail: "btn-mail",
@@ -534,7 +551,8 @@ export function ensureChromeShell(): void {
       !actionsEl.querySelector('[data-ecu-tour="btn-chat"]') ||
       !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') ||
       !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') ||
-      !actionsEl.querySelector('[data-ecu-tour="btn-bank"]')
+      !actionsEl.querySelector('[data-ecu-tour="btn-bank"]') ||
+      !actionsEl.querySelector('[data-ecu-tour="btn-travel"]')
     ) {
       const next = buildActionsEl();
       actionsEl.replaceWith(next);

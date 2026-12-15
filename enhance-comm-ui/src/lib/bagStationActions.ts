@@ -298,6 +298,41 @@ export function dismantleUnavailableHint(
  * Craft recipes that use `itemName` as an ingredient, or craft more of `itemName`
  * when it is a craft output and bag can (or almost can) finish the recipe.
  */
+export function listAllCraftOffers(
+  bagItems: Array<BagItemLike | null | undefined> | null | undefined,
+  options?: {
+    G?: GLike | null;
+    gold?: number;
+    bankAgg?: BankAggItem[] | null;
+  },
+): CraftFromBagOffer[] {
+  const G = (options && options.G) || null;
+  if (!G) return [];
+  const craftMap = (G as GLike & { craft?: Record<string, any> }).craft;
+  if (!craftMap || typeof craftMap !== "object") return [];
+  const gold =
+    options && options.gold != null && Number.isFinite(options.gold)
+      ? Number(options.gold)
+      : 0;
+  const bankAgg = options && options.bankAgg ? options.bankAgg : null;
+  const out: CraftFromBagOffer[] = [];
+  const outputs = Object.keys(craftMap);
+  for (let i = 0; i < outputs.length; i++) {
+    const output = outputs[i];
+    const recipe = craftMap[output];
+    if (!recipe || !Array.isArray(recipe.items) || !recipe.items.length) continue;
+    out.push(buildCraftOffer(output, recipe, bagItems, bankAgg, gold, G));
+  }
+  out.sort((a, b) => {
+    if (a.bagReady !== b.bagReady) return a.bagReady ? -1 : 1;
+    if (a.withdrawCanReady !== b.withdrawCanReady) {
+      return a.withdrawCanReady ? -1 : 1;
+    }
+    return a.outputName.localeCompare(b.outputName);
+  });
+  return out;
+}
+
 export function listCraftOffersForBagItem(
   itemName: string,
   bagItems: Array<BagItemLike | null | undefined> | null | undefined,

@@ -17,12 +17,23 @@ import {
   getBagSortPrefs,
 } from "../lib/bagSortPrefs";
 
-/** Per-swap pause — keeps imove callcost under stock limits. */
+/** Per-swap floor pause — keeps imove callcost under stock limits. */
 const SORT_SWAP_SLEEP_MS = 100;
+
+function observedPingMs(): number {
+  if (typeof window === "undefined") return 120;
+  const raw = Number(
+    (window.observing as { ping?: number } | null | undefined)?.ping,
+  );
+  if (!Number.isFinite(raw) || raw <= 0) return 120;
+  return Math.max(60, Math.min(1500, Math.ceil(raw)));
+}
 /** Hard cap per o:command; larger plans are split with a character-side lock. */
 const MAX_SWAPS_PER_COMMAND = 40;
 
+let sortStartedAt = 0;
 let sortRunningUntil = 0;
+let sortTotalSwaps = 0;
 let sortChunkTimer: number | null = null;
 let pendingSortChunks: Array<Array<[number, number]>> | null = null;
 let pendingSortChunkIndex = 0;
@@ -37,7 +48,9 @@ function clearSortPending(): void {
 }
 
 function clearSortRunState(): void {
+  sortStartedAt = 0;
   sortRunningUntil = 0;
+  sortTotalSwaps = 0;
   clearSortPending();
 }
 
@@ -55,14 +68,30 @@ function scheduleSortBagRefresh(lastChunkLen: number): void {
 }
 
 function markSortRunning(swaps: number): void {
-  const ms = Math.max(1200, swaps * (SORT_SWAP_SLEEP_MS + 90) + 800);
-  sortRunningUntil = Date.now() + ms;
+  const ms = Math.max(1200, sortBatchDelayMs(swaps) + 200);
+  sortStartedAt = Date.now();
+  sortRunningUntil = sortStartedAt + ms;
+  sortTotalSwaps = Math.max(1, swaps | 0);
+}
+
+/** Progress estimate (0–99%) while a bag sort is running, or null when idle. */
+export function getBagSortProgress(): { pct: number; swaps: number } | null {
+  if (!isBagSortRunning() || !(sortRunningUntil > sortStartedAt)) return null;
+  const elapsed = Math.max(0, Date.now() - sortStartedAt);
+  const total = Math.max(1, sortRunningUntil - sortStartedAt);
+  const pct = Math.min(99, Math.round((elapsed / total) * 100));
+  return { pct, swaps: sortTotalSwaps };
 }
 
 /** Wait until the prior chunk's async script should finish before the next emit. */
-export function sortBatchDelayMs(batchLen: number): number {
+export function sortBatchDelayMs(batchLen: number, pingMs?: number): number {
   const n = Math.max(1, batchLen | 0);
-  return n * (SORT_SWAP_SLEEP_MS + 90) + 600;
+  const ping =
+    pingMs != null && Number.isFinite(pingMs)
+      ? Math.max(60, Math.min(1500, Math.ceil(pingMs)))
+      : observedPingMs();
+  const perSwapSleep = Math.max(SORT_SWAP_SLEEP_MS, Math.min(400, Math.ceil(ping * 0.6)));
+  return n * (perSwapSleep + Math.max(90, ping)) + 600 + ping * 2;
 }
 
 export function isBagSortRunning(): boolean {
@@ -117,7 +146,7 @@ export function buildBagSortScript(
       `try{await swap(${a},${b});}catch(__e){`,
       `game_log("Sort stopped at "+${a}+"↔"+${b}+(__e&&__e.reason?(" · "+__e.reason):""));`,
       `return;}`,
-      `await sleep(${SORT_SWAP_SLEEP_MS});`,
+      `await sleep(Math.max(${SORT_SWAP_SLEEP_MS},Math.min(400,Math.ceil((character.ping||0)*0.6))));`,
     );
   }
   if (options?.done) {

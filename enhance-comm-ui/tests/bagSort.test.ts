@@ -87,7 +87,7 @@ describe("bagSort", () => {
     const script = buildBagSortScript([[0, 2]], { intro: "go", done: true });
     assert.match(script, /var __n=Math.max\(character.isize/);
     assert.match(script, /await swap\(0,2\)/);
-    assert.match(script, /await sleep\(100\)/);
+    assert.match(script, /await sleep\(Math\.max\(100,/);
     assert.match(script, /placeholder slot/);
     assert.match(script, /Bag sorted/);
     assert.match(script, /__ecuBagSortLock/);

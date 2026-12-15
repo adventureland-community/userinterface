@@ -12,6 +12,8 @@ import {
   showCompoundDialog,
   showUpgradeDialog,
 } from "../ui/bag/upgradeCompoundDialog";
+import { showDismantleBatchDialog } from "../ui/bag/dismantleBatchDialog";
+import { showCraftBatchDialog } from "../ui/bag/craftBatchDialog";
 import { canEditObservedBag } from "./gearObserved";
 import {
   craftOfferNotReadySuffix,
@@ -25,9 +27,12 @@ import { itemDisplayName, itemInstanceHtml } from "../lib/gameIcon";
 import {
   compoundOfferForBagItem,
   upgradeOfferForBagItem,
+  type CompoundFromBagOffer,
+  type UpgradeFromBagOffer,
 } from "../lib/bagUpgradeCompound";
 import {
   autoCraftCommand,
+  batchDismantleCommand,
   cachedBankAgg,
   compoundCommand,
   dismantleCommand,
@@ -38,6 +43,53 @@ import {
   upgradeCommand,
   withdrawCraftIngredientsCommand,
 } from "./stationCommands";
+
+export function openUpgradeDialogForOffer(
+  upgrade: UpgradeFromBagOffer,
+): void {
+  void showUpgradeDialog(upgrade, {
+    execute: (picked) =>
+      upgradeCommand(
+        picked.item,
+        picked.scroll,
+        picked.offering,
+        upgrade.station,
+        {
+          buyScroll: picked.buyScroll,
+          buyScrollQty: picked.buyScrollQty,
+          buyOffering: picked.buyOffering,
+          massproduction: !!(picked.skills && picked.skills.massproduction),
+          massproductionpp: !!(
+            picked.skills && picked.skills.massproductionpp
+          ),
+          luckySlot:
+            picked.lucky && picked.lucky.enabled ? picked.lucky.slot : null,
+        },
+      ),
+  });
+}
+
+export function openCompoundDialogForOffer(
+  compound: CompoundFromBagOffer,
+): void {
+  void showCompoundDialog(compound, {
+    execute: (picked) =>
+      compoundCommand(
+        picked.items,
+        picked.scroll,
+        picked.offering,
+        compound.station,
+        {
+          buyScroll: picked.buyScroll,
+          buyOffering: picked.buyOffering,
+          massproduction: !!(picked.skills && picked.skills.massproduction),
+          massproductionpp: !!(
+            picked.skills && picked.skills.massproductionpp
+          ),
+        },
+      ),
+  });
+}
 
 function travelSuffix(access: {
   ok: boolean;
@@ -196,13 +248,16 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
     G,
   );
   if (upgrade) {
+    const inBank = !!upgrade.access.inBank;
     const canOpen =
+      !inBank &&
       !upgrade.locked &&
       !upgrade.maxLevel &&
       (upgrade.scrolls.length > 0 || upgrade.offerings.length > 0) &&
       (upgrade.access.ok || !!upgrade.station);
     let label = "Upgrade…" + travelSuffix(upgrade.access);
-    if (upgrade.locked) label = "Upgrade (locked)";
+    if (inBank) label = "Upgrade (not in bank)";
+    else if (upgrade.locked) label = "Upgrade (locked)";
     else if (upgrade.maxLevel) label = "Upgrade (max level)";
     else if (!upgrade.scrolls.length && !upgrade.offerings.length) {
       label = "Upgrade (need scroll)";
@@ -210,8 +265,10 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
     actions.push({
       id: "station-upgrade",
       label,
-      title: upgrade.locked
-        ? "Item is locked"
+      title: inBank
+        ? "Cannot upgrade inside the bank — leave the bank first"
+        : upgrade.locked
+          ? "Item is locked"
         : upgrade.maxLevel
           ? "Already at max upgrade grade"
           : !upgrade.scrolls.length && !upgrade.offerings.length
@@ -220,29 +277,7 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
       separatorBefore: first,
       disabled: !canOpen,
       run: () => {
-        void showUpgradeDialog(upgrade, {
-          execute: (picked) =>
-            upgradeCommand(
-              picked.item,
-              picked.scroll,
-              picked.offering,
-              upgrade.station,
-              {
-                buyScroll: picked.buyScroll,
-                buyOffering: picked.buyOffering,
-                massproduction: !!(
-                  picked.skills && picked.skills.massproduction
-                ),
-                massproductionpp: !!(
-                  picked.skills && picked.skills.massproductionpp
-                ),
-                luckySlot:
-                  picked.lucky && picked.lucky.enabled
-                    ? picked.lucky.slot
-                    : null,
-              },
-            ),
-        });
+        openUpgradeDialogForOffer(upgrade);
       },
     });
     first = false;
@@ -255,15 +290,18 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
     G,
   );
   if (compound) {
+    const inBank = !!compound.access.inBank;
     const haveTriple = compound.partners.length >= 2;
     const canOpen =
+      !inBank &&
       !compound.locked &&
       !compound.maxLevel &&
       haveTriple &&
       compound.scrolls.length > 0 &&
       (compound.access.ok || !!compound.station);
     let label = "Compound…" + travelSuffix(compound.access);
-    if (compound.locked) label = "Compound (locked)";
+    if (inBank) label = "Compound (not in bank)";
+    else if (compound.locked) label = "Compound (locked)";
     else if (compound.maxLevel) label = "Compound (max level)";
     else if (!haveTriple) {
       label = `Compound (need 3 · have ${1 + compound.partners.length})`;
@@ -273,8 +311,10 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
     actions.push({
       id: "station-compound",
       label,
-      title: compound.locked
-        ? "Item is locked"
+      title: inBank
+        ? "Cannot compound inside the bank — leave the bank first"
+        : compound.locked
+          ? "Item is locked"
         : compound.maxLevel
           ? "Already at max compound grade"
           : !haveTriple
@@ -285,25 +325,7 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
       separatorBefore: first,
       disabled: !canOpen,
       run: () => {
-        void showCompoundDialog(compound, {
-          execute: (picked) =>
-            compoundCommand(
-              picked.items,
-              picked.scroll,
-              picked.offering,
-              compound.station,
-              {
-                buyScroll: picked.buyScroll,
-                buyOffering: picked.buyOffering,
-                massproduction: !!(
-                  picked.skills && picked.skills.massproduction
-                ),
-                massproductionpp: !!(
-                  picked.skills && picked.skills.massproductionpp
-                ),
-              },
-            ),
-        });
+        openCompoundDialogForOffer(compound);
       },
     });
     first = false;
@@ -338,6 +360,65 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
         dismantleCommand(ctx.fp, dismantle.station);
       },
     });
+    if (canRun && Array.isArray(bagItems)) {
+      const wantLevel = ctx.item.level != null ? Number(ctx.item.level) : 0;
+      const wantTitle =
+        ctx.item.p != null && String(ctx.item.p).trim() !== ""
+          ? String(ctx.item.p)
+          : "";
+      let matchCount = 0;
+      for (let i = 0; i < bagItems.length; i++) {
+        const it = bagItems[i];
+        if (!it || it.name !== ctx.item.name || it.l) continue;
+        if ((it.level != null ? Number(it.level) : 0) !== wantLevel) continue;
+        const tp = it.p != null && String(it.p).trim() !== "" ? String(it.p) : "";
+        if (tp !== wantTitle) continue;
+        const qty = it.q != null && Number.isFinite(Number(it.q)) ? Math.max(1, Number(it.q) | 0) : 1;
+        matchCount += qty;
+      }
+      const gold = observingGold();
+      const maxByGold =
+        dismantle.cost > 0
+          ? Math.floor(gold / dismantle.cost)
+          : matchCount;
+      const maxCount = Math.min(matchCount, maxByGold);
+      if (matchCount > 1) {
+        const costNote =
+          dismantle.cost > 0
+            ? ` · ${formatCraftGold(dismantle.cost)} gold each`
+            : "";
+        actions.push({
+          id: "station-dismantle-batch",
+          label:
+            `Dismantle batch… (${maxCount})` + travelSuffix(dismantle.access),
+          title:
+            maxCount < 1
+              ? `Not enough gold (need ${formatCraftGold(dismantle.cost)} each)`
+              : `Dismantle multiple copies of ${ctx.item.name} (choose quantity 1–${maxCount}${costNote})`,
+          disabled: maxCount < 1,
+          run: () => {
+            showDismantleBatchDialog({
+              itemName: ctx.item.name,
+              level: wantLevel,
+              title: wantTitle || null,
+              maxCount,
+              unitCost: dismantle.cost,
+              onConfirm: (n) => {
+                batchDismantleCommand(
+                  {
+                    itemName: ctx.item.name,
+                    level: wantLevel,
+                    title: wantTitle || null,
+                    count: n,
+                  },
+                  dismantle.station,
+                );
+              },
+            });
+          },
+        });
+      }
+    }
     first = false;
   } else {
     const unavailable = dismantleUnavailableHint(ctx.item, G);
@@ -359,70 +440,26 @@ function buildStationBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
     bankAgg: cachedBankAgg(),
   });
 
-  if (crafts.length === 1) {
-    const offer = crafts[0];
-    const canCraft =
-      offer.bagReady && (offer.access.ok || !!offer.station);
-    const text = craftRowText(offer, canCraft, "Craft ");
+  if (crafts.length > 0) {
+    const readyCount = crafts.filter(
+      (o) => o.bagReady && (o.access.ok || !!o.station),
+    ).length;
     actions.push({
-      id: `station-craft-${offer.output}`,
-      label: text,
-      title: craftTitle(offer),
+      id: "station-craft-dialog",
+      label:
+        crafts.length === 1
+          ? `Craft ${crafts[0].outputName}…`
+          : readyCount > 0
+            ? `Craft… (${readyCount} ready / ${crafts.length})`
+            : `Craft… (${crafts.length})`,
+      title: "Open crafting & batch crafting dialog",
       separatorBefore: first,
-      disabled: !canCraft,
-      mountLabel: (host) => mountCraftRecipeLabel(host, offer, text),
       run: () => {
-        autoCraftCommand(offer.output, offer.station);
-      },
-    });
-    first = false;
-    if (offer.withdrawCanReady) {
-      actions.push({
-        id: `station-withdraw-${offer.output}`,
-        label: `Withdraw ingredients for ${offer.outputName}…`,
-        title:
-          "bank_retrieve missing reagents into bag — does not craft. Refresh Bank if stale.",
-        disabled: false,
-        run: () => {
-          withdrawCraftIngredientsCommand(offer);
-        },
-      });
-    }
-  } else if (crafts.length > 1) {
-    const children: BagMenuAction[] = [];
-    for (let i = 0; i < crafts.length; i++) {
-      const offer = crafts[i];
-      const canCraft =
-        offer.bagReady && (offer.access.ok || !!offer.station);
-      const text = craftRowText(offer, canCraft);
-      children.push({
-        id: `station-craft-${offer.output}`,
-        label: text,
-        title: craftTitle(offer),
-        disabled: !canCraft,
-        mountLabel: (host) => mountCraftRecipeLabel(host, offer, text),
-        run: () => {
-          autoCraftCommand(offer.output, offer.station);
-        },
-      });
-      if (offer.withdrawCanReady) {
-        children.push({
-          id: `station-withdraw-${offer.output}`,
-          label: `Withdraw for ${offer.outputName}…`,
-          title:
-            "bank_retrieve missing reagents into bag — does not craft",
-          run: () => {
-            withdrawCraftIngredientsCommand(offer);
-          },
+        showCraftBatchDialog({
+          sourceItemName: ctx.fp.name,
+          offers: crafts,
         });
-      }
-    }
-    actions.push({
-      id: "station-craft-menu",
-      label: "Craft…",
-      title: "Recipes that use this item (bag stock only)",
-      separatorBefore: first,
-      children,
+      },
     });
     first = false;
   }

@@ -19,11 +19,39 @@ function buildBankBagMenuActions(ctx: BagMenuContext): BagMenuAction[] {
       id: "bank-store",
       label: "Deposit to bank…",
       title:
-        "bank_store on the observed character — smart_moves to bank if needed",
+        "Deposit into vault — auto-falls back across bank, bank_b, and bank_u if a floor is full",
       separatorBefore: true,
-      run: () => {
-        bankStoreCommand(ctx.fp);
-      },
+      children: [
+        {
+          id: "bank-store-auto",
+          label: "Auto (best floor)",
+          title: "Try current/main floor, then bank_b, then bank_u if full",
+          run: () => {
+            bankStoreCommand(ctx.fp);
+          },
+        },
+        {
+          id: "bank-store-main",
+          label: "Main floor (bank)",
+          run: () => {
+            bankStoreCommand(ctx.fp, { floor: "bank" });
+          },
+        },
+        {
+          id: "bank-store-b",
+          label: "Basement (bank_b)",
+          run: () => {
+            bankStoreCommand(ctx.fp, { floor: "bank_b" });
+          },
+        },
+        {
+          id: "bank-store-u",
+          label: "Underground (bank_u)",
+          run: () => {
+            bankStoreCommand(ctx.fp, { floor: "bank_u" });
+          },
+        },
+      ],
     },
   ];
 }

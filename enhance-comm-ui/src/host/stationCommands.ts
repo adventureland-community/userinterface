@@ -5,6 +5,7 @@
  */
 
 import { emitObserverCommand, getG } from "./al";
+import { showBatchProgressToast } from "../ui/chrome/batchProgressToast";
 import {
   buildEnsureBankFloorJs,
   bankPackMap,
@@ -78,7 +79,8 @@ export function buildEnsureStationJs(
       `var __cit=character.items[__ci];`,
       `if(__cit&&(__cit.name==="computer"||__cit.name==="supercomputer")){__hasComp=true;break;}`,
       `}`,
-      `if(!__hasComp){`,
+      `var __inBank=character.map==="bank"||character.map==="bank_b"||character.map==="bank_u";`,
+      `if(!__hasComp||__inBank){`,
     );
   }
   parts.push(
@@ -134,6 +136,96 @@ export function autoCraftCommand(
   return true;
 }
 
+export function buildBatchAutoCraftScript(
+  outputName: string,
+  count: number,
+  station: StationCoords | null,
+): string {
+  const n = Math.max(1, count | 0);
+  return wrapCommandScript(
+    [
+      buildEnsureStationJs(station),
+      `var __cOk=0;`,
+      `for(var __ci=0;__ci<${n};__ci++){`,
+      `try{await auto_craft(${lit(outputName)});__cOk++;}`,
+      `catch(__e){game_log(${lit(commLogText("batch craft err · " + outputName))}+(__e&&__e.reason?(" · "+__e.reason):""));break;}`,
+      `await sleep(Math.max(100,Math.min(500,Math.ceil((character.ping||0)*0.7))));`,
+      `}`,
+      `game_log(${lit(commLogText("batch craft done · " + outputName + " · "))}+__cOk+"/${n}");`,
+    ].join(""),
+  );
+}
+
+export function batchAutoCraftCommand(
+  outputName: string,
+  count: number,
+  station: StationCoords | null,
+): boolean {
+  const n = Math.max(1, count | 0);
+  const ok = emitObserverCommand(
+    buildBatchAutoCraftScript(outputName, n, station),
+    `batch craft ${outputName} ×${n}`,
+  );
+  if (!ok) return false;
+  const rawPing =
+    typeof window !== "undefined"
+      ? Number((window.observing as { ping?: number } | null | undefined)?.ping)
+      : 120;
+  const ping =
+    Number.isFinite(rawPing) && rawPing > 0 ? Math.min(1500, rawPing) : 120;
+  showBatchProgressToast({
+    label: `Crafting ${outputName} (×${n})`,
+    total: n,
+    durationMs: n * Math.max(180, ping + 80) + 600,
+  });
+  scheduleBagRefresh();
+  return true;
+}
+
+/** Run a queue of `{ output, count }` recipes in a single bot-side script. */
+export function batchCraftQueueCommand(
+  queue: Array<{ output: string; count: number }>,
+  station: StationCoords | null,
+): boolean {
+  const valid = queue.filter((q) => q.output && (q.count | 0) > 0);
+  if (!valid.length) return false;
+  let totalCrafts = 0;
+  const parts: string[] = [buildEnsureStationJs(station), `var __qOk=0;`];
+  for (let i = 0; i < valid.length; i++) {
+    const entry = valid[i];
+    const n = entry.count | 0;
+    totalCrafts += n;
+    parts.push(
+      `for(var __qi${i}=0;__qi${i}<${n};__qi${i}++){`,
+      `try{await auto_craft(${lit(entry.output)});__qOk++;}`,
+      `catch(__e){game_log(${lit(commLogText("craft queue err · " + entry.output))}+(__e&&__e.reason?(" · "+__e.reason):""));break;}`,
+      `await sleep(Math.max(100,Math.min(500,Math.ceil((character.ping||0)*0.7))));`,
+      `}`,
+    );
+  }
+  parts.push(
+    `game_log(${lit(commLogText("craft queue done · "))}+__qOk+"/${totalCrafts}");`,
+  );
+  const ok = emitObserverCommand(
+    wrapCommandScript(parts.join("")),
+    `craft queue (${totalCrafts})`,
+  );
+  if (!ok) return false;
+  const rawPing =
+    typeof window !== "undefined"
+      ? Number((window.observing as { ping?: number } | null | undefined)?.ping)
+      : 120;
+  const ping =
+    Number.isFinite(rawPing) && rawPing > 0 ? Math.min(1500, rawPing) : 120;
+  showBatchProgressToast({
+    label: `Crafting queue (${totalCrafts} items)`,
+    total: totalCrafts,
+    durationMs: totalCrafts * Math.max(180, ping + 80) + 600,
+  });
+  scheduleBagRefresh();
+  return true;
+}
+
 export function buildExchangeScript(
   fp: ItemFingerprint,
   station: StationCoords | null,
@@ -184,6 +276,72 @@ export function dismantleCommand(
     `dismantle ${fp.name}`,
   );
   if (!ok) return false;
+  return true;
+}
+
+export function buildBatchDismantleScript(
+  opts: {
+    itemName: string;
+    level: number;
+    title?: string | null;
+    count: number;
+  },
+  station: StationCoords | null,
+): string {
+  const count = Math.max(1, opts.count | 0);
+  const wantTitle =
+    opts.title != null && String(opts.title).trim() !== ""
+      ? String(opts.title)
+      : "";
+  const parts: string[] = [
+    buildEnsureStationJs(station),
+    `var __dOk=0;`,
+    `for(var __di=0;__di<${count};__di++){`,
+    `var __dSlot=-1;`,
+    `for(var __i=0;__i<character.items.length;__i++){`,
+    `var __it=character.items[__i];`,
+    `if(!__it||__it.name!==${lit(opts.itemName)}||__it.l)continue;`,
+    `if((__it.level||0)!==${opts.level | 0})continue;`,
+    `var __tp=__it.p!=null?String(__it.p):"";`,
+    `if(__tp!==${lit(wantTitle)})continue;`,
+    `__dSlot=__i;break;`,
+    `}`,
+    `if(__dSlot<0)break;`,
+    `try{await dismantle(__dSlot);__dOk++;}`,
+    `catch(__e){game_log(${lit(commLogText("batch dismantle err · " + opts.itemName))}+(__e&&__e.reason?(" · "+__e.reason):""));break;}`,
+    `await sleep(Math.max(100,Math.min(500,Math.ceil((character.ping||0)*0.7))));`,
+    `}`,
+    `game_log(${lit(commLogText("batch dismantle done · " + opts.itemName + " · "))}+__dOk+"/${count}");`,
+  ];
+  return wrapCommandScript(parts.join(""));
+}
+
+export function batchDismantleCommand(
+  opts: {
+    itemName: string;
+    level: number;
+    title?: string | null;
+    count: number;
+  },
+  station: StationCoords | null,
+): boolean {
+  const count = Math.max(1, opts.count | 0);
+  const ok = emitObserverCommand(
+    buildBatchDismantleScript(opts, station),
+    `batch dismantle ${opts.itemName} ×${count}`,
+  );
+  if (!ok) return false;
+  const rawPing =
+    typeof window !== "undefined"
+      ? Number((window.observing as { ping?: number } | null | undefined)?.ping)
+      : 120;
+  const ping =
+    Number.isFinite(rawPing) && rawPing > 0 ? Math.min(1500, rawPing) : 120;
+  showBatchProgressToast({
+    label: `Dismantling ${opts.itemName} (×${count})`,
+    total: count,
+    durationMs: count * Math.max(180, ping + 80) + 600,
+  });
   scheduleBagRefresh();
   return true;
 }
@@ -284,6 +442,8 @@ function resolveInvSlotByNameJs(itemName: string, slotVar: string): string {
 export type ShrineBuyOpts = {
   /** Buy this scroll name before resolving the bag slot. */
   buyScroll?: string | null;
+  /** Quantity of `buyScroll` to buy (defaults to 1). */
+  buyScrollQty?: number | null;
   buyOffering?: string | null;
   /** Merchant: cast massproduction before the shrine action if buff missing. */
   massproduction?: boolean;
@@ -363,7 +523,7 @@ export function buildLuckySwapJs(
     `game_log(${lit(commLogText("lucky slot · aborted — dest placeholder"))});return;}`,
     `try{`,
     `await swap(${dest},__luckyFrom);`,
-    `await sleep(${LUCKY_SWAP_SLEEP_MS});`,
+    `await sleep(Math.max(${LUCKY_SWAP_SLEEP_MS},Math.min(1000,Math.ceil((character.ping||0)*1.25))));`,
     `var __land=character.items[${dest}];`,
     `var __lv0=__luckyIt.level!=null?Number(__luckyIt.level):0;`,
     `var __lv1=__land&&__land.level!=null?Number(__land.level):0;`,
@@ -421,12 +581,16 @@ export function buildUpgradeScript(
     );
   }
   const buyScroll = buyOpts && buyOpts.buyScroll ? String(buyOpts.buyScroll) : "";
+  const buyScrollQty = Math.max(
+    1,
+    Math.floor(Number(buyOpts && buyOpts.buyScrollQty) || 1),
+  );
   const buyOffering =
     buyOpts && buyOpts.buyOffering ? String(buyOpts.buyOffering) : "";
   const parts: string[] = [];
   // Buy reagents first (may need a different merchant than the shrine).
   if (buyScroll) {
-    parts.push(buildBuyNamedJs(buyScroll, 1, vendorForBuy(buyScroll)));
+    parts.push(buildBuyNamedJs(buyScroll, buyScrollQty, vendorForBuy(buyScroll)));
   }
   if (buyOffering) {
     parts.push(buildBuyNamedJs(buyOffering, 1, vendorForBuy(buyOffering)));
@@ -437,20 +601,12 @@ export function buildUpgradeScript(
   parts.push(buildShrineSkillPrefixJs(buyOpts));
   parts.push(resolveInvSlotNamedJs(item, "__uItem"));
   if (scroll) {
-    if (buyScroll) {
-      parts.push(resolveInvSlotByNameJs(scroll.name, "__uScroll"));
-    } else {
-      parts.push(resolveInvSlotNamedJs(scroll, "__uScroll"));
-    }
+    parts.push(resolveInvSlotByNameJs(scroll.name, "__uScroll"));
   } else {
     parts.push(`var __uScroll=null;`);
   }
   if (offering) {
-    if (buyOffering) {
-      parts.push(resolveInvSlotByNameJs(offering.name, "__uOffering"));
-    } else {
-      parts.push(resolveInvSlotNamedJs(offering, "__uOffering"));
-    }
+    parts.push(resolveInvSlotByNameJs(offering.name, "__uOffering"));
   } else {
     parts.push(`var __uOffering=null;`);
   }
@@ -481,7 +637,6 @@ export function upgradeCommand(
     `upgrade ${item.name}`,
   );
   if (!ok) return false;
-  scheduleBagRefresh();
   return true;
 }
 
@@ -509,26 +664,9 @@ export function buildCompoundScript(
   parts.push(resolveInvSlotNamedJs(items[0], "__c0"));
   parts.push(resolveInvSlotNamedJs(items[1], "__c1", ["__c0"]));
   parts.push(resolveInvSlotNamedJs(items[2], "__c2", ["__c0", "__c1"]));
-  if (buyScroll) {
-    parts.push(resolveInvSlotByNameJs(scroll.name, "__cScroll"));
-  } else {
-    parts.push(
-      resolveInvSlotNamedJs(scroll, "__cScroll", ["__c0", "__c1", "__c2"]),
-    );
-  }
+  parts.push(resolveInvSlotByNameJs(scroll.name, "__cScroll"));
   if (offering) {
-    if (buyOffering) {
-      parts.push(resolveInvSlotByNameJs(offering.name, "__cOffering"));
-    } else {
-      parts.push(
-        resolveInvSlotNamedJs(offering, "__cOffering", [
-          "__c0",
-          "__c1",
-          "__c2",
-          "__cScroll",
-        ]),
-      );
-    }
+    parts.push(resolveInvSlotByNameJs(offering.name, "__cOffering"));
   } else {
     parts.push(`var __cOffering=null;`);
   }
@@ -558,8 +696,191 @@ export function compoundCommand(
     `compound ${items[0].name}`,
   );
   if (!ok) return false;
-  scheduleBagRefresh();
   return true;
+}
+
+export type BatchShrineOpts = {
+  itemName: string;
+  fromLevel: number;
+  title?: string | null;
+  count: number;
+  scrollName: string | null;
+  offeringName: string | null;
+  buyScroll?: boolean;
+  buyOffering?: boolean;
+  massproduction?: boolean;
+  massproductionpp?: boolean;
+  luckySlot?: number | null;
+};
+
+/**
+ * CODE: single self-contained loop that upgrades up to `opts.count` matching
+ * copies directly on the bot using live `character.items`.
+ */
+export function buildBatchUpgradeScript(
+  opts: BatchShrineOpts,
+  station: StationCoords | null,
+): string {
+  const count = Math.max(1, opts.count | 0);
+  const wantTitle = opts.title != null && String(opts.title).trim() !== "" ? String(opts.title) : "";
+  const luckySlot =
+    opts.luckySlot != null && Number.isFinite(Number(opts.luckySlot))
+      ? Number(opts.luckySlot) | 0
+      : null;
+  const parts: string[] = [
+    buildEnsureStationJs(station),
+    `var __bOk=0,__bFail=0;`,
+    `for(var __bi=0;__bi<${count};__bi++){`,
+    // Wait for prior upgrade / placeholder to clear before picking next item.
+    `for(var __w=0;__w<40&&(character.q&&character.q.upgrade);__w++){await sleep(200);}`,
+    luckySlot != null
+      ? `for(var __wp=0;__wp<20&&character.items[${luckySlot}]&&character.items[${luckySlot}].name==="placeholder";__wp++){await sleep(150);}`
+      : "",
+    // Find next unlocked matching item in live character.items.
+    `var __uItem=-1;`,
+    `for(var __i=0;__i<character.items.length;__i++){`,
+    `var __it=character.items[__i];`,
+    `if(!__it||__it.name!==${lit(opts.itemName)}||__it.l)continue;`,
+    `if((__it.level||0)!==${opts.fromLevel | 0})continue;`,
+    `var __tp=__it.p!=null?String(__it.p):"";`,
+    `if(__tp!==${lit(wantTitle)})continue;`,
+    `__uItem=__i;break;`,
+    `}`,
+    `if(__uItem<0){game_log(${lit(commLogText("batch upgrade · no more copies"))});break;}`,
+  ];
+
+  if (opts.scrollName) {
+    parts.push(
+      `var __uScroll=locate_item(${lit(opts.scrollName)});`,
+      opts.buyScroll
+        ? `if(__uScroll<0){try{await buy(${lit(opts.scrollName)},1);await sleep(150);__uScroll=locate_item(${lit(opts.scrollName)});}catch(__e){}}`
+        : "",
+      `if(__uScroll<0){game_log(${lit(commLogText("batch upgrade · out of " + opts.scrollName))});break;}`,
+    );
+  } else {
+    parts.push(`var __uScroll=null;`);
+  }
+
+  if (opts.offeringName) {
+    parts.push(
+      `var __uOffering=locate_item(${lit(opts.offeringName)});`,
+      opts.buyOffering
+        ? `if(__uOffering<0){try{await buy(${lit(opts.offeringName)},1);await sleep(150);__uOffering=locate_item(${lit(opts.offeringName)});}catch(__e){}}`
+        : "",
+      `if(__uOffering<0){game_log(${lit(commLogText("batch upgrade · out of " + opts.offeringName))});break;}`,
+    );
+  } else {
+    parts.push(`var __uOffering=null;`);
+  }
+
+  parts.push(
+    buildShrineSkillPrefixJs({
+      massproduction: opts.massproduction,
+      massproductionpp: opts.massproductionpp,
+    }),
+  );
+  parts.push(buildLuckySwapJs("__uItem", luckySlot, ["__uScroll", "__uOffering"]));
+  parts.push(
+    `try{`,
+    `var __res=await upgrade(__uItem,__uScroll,__uOffering);`,
+    `if(__res&&__res.success){__bOk++;}else{__bFail++;}`,
+    `}catch(__e){__bFail++;game_log(${lit(commLogText("batch upgrade err · " + opts.itemName))}+(__e&&__e.reason?(" · "+__e.reason):""));break;}`,
+    `await sleep(Math.max(120,Math.min(600,Math.ceil((character.ping||0)*0.8))));`,
+    `}`,
+    `game_log(${lit(commLogText("batch upgrade done · " + opts.itemName + " · "))}+__bOk+" ok / "+__bFail+" fail");`,
+  );
+
+  return wrapCommandScript(parts.join(""));
+}
+
+export function batchUpgradeCommand(
+  opts: BatchShrineOpts,
+  station: StationCoords | null,
+): boolean {
+  return emitObserverCommand(
+    buildBatchUpgradeScript(opts, station),
+    `batch upgrade ${opts.itemName} ×${opts.count}`,
+  );
+}
+
+/**
+ * CODE: single self-contained loop that compounds up to `opts.count` sets of 3
+ * matching copies directly on the bot using live `character.items`.
+ */
+export function buildBatchCompoundScript(
+  opts: BatchShrineOpts,
+  station: StationCoords | null,
+): string {
+  const count = Math.max(1, opts.count | 0);
+  const wantTitle = opts.title != null && String(opts.title).trim() !== "" ? String(opts.title) : "";
+  const parts: string[] = [
+    buildEnsureStationJs(station),
+    `var __bOk=0,__bFail=0;`,
+    `for(var __bi=0;__bi<${count};__bi++){`,
+    `for(var __w=0;__w<40&&(character.q&&character.q.compound);__w++){await sleep(200);}`,
+    `var __cs=[];`,
+    `for(var __i=0;__i<character.items.length&&__cs.length<3;__i++){`,
+    `var __it=character.items[__i];`,
+    `if(!__it||__it.name!==${lit(opts.itemName)}||__it.l)continue;`,
+    `if((__it.level||0)!==${opts.fromLevel | 0})continue;`,
+    `var __tp=__it.p!=null?String(__it.p):"";`,
+    `if(__tp!==${lit(wantTitle)})continue;`,
+    `__cs.push(__i);`,
+    `}`,
+    `if(__cs.length<3){game_log(${lit(commLogText("batch compound · fewer than 3 copies left"))});break;}`,
+  ];
+
+  if (opts.scrollName) {
+    parts.push(
+      `var __cScroll=locate_item(${lit(opts.scrollName)});`,
+      opts.buyScroll
+        ? `if(__cScroll<0){try{await buy(${lit(opts.scrollName)},1);await sleep(150);__cScroll=locate_item(${lit(opts.scrollName)});}catch(__e){}}`
+        : "",
+      `if(__cScroll<0){game_log(${lit(commLogText("batch compound · out of " + opts.scrollName))});break;}`,
+    );
+  } else {
+    parts.push(`game_log(${lit(commLogText("batch compound · no scroll"))});break;`);
+  }
+
+  if (opts.offeringName) {
+    parts.push(
+      `var __cOffering=locate_item(${lit(opts.offeringName)});`,
+      opts.buyOffering
+        ? `if(__cOffering<0){try{await buy(${lit(opts.offeringName)},1);await sleep(150);__cOffering=locate_item(${lit(opts.offeringName)});}catch(__e){}}`
+        : "",
+      `if(__cOffering<0){game_log(${lit(commLogText("batch compound · out of " + opts.offeringName))});break;}`,
+    );
+  } else {
+    parts.push(`var __cOffering=null;`);
+  }
+
+  parts.push(
+    buildShrineSkillPrefixJs({
+      massproduction: opts.massproduction,
+      massproductionpp: opts.massproductionpp,
+    }),
+  );
+  parts.push(
+    `try{`,
+    `var __res=await compound(__cs[0],__cs[1],__cs[2],__cScroll,__cOffering);`,
+    `if(__res&&__res.success){__bOk++;}else{__bFail++;}`,
+    `}catch(__e){__bFail++;game_log(${lit(commLogText("batch compound err · " + opts.itemName))}+(__e&&__e.reason?(" · "+__e.reason):""));break;}`,
+    `await sleep(Math.max(120,Math.min(600,Math.ceil((character.ping||0)*0.8))));`,
+    `}`,
+    `game_log(${lit(commLogText("batch compound done · " + opts.itemName + " · "))}+__bOk+" ok / "+__bFail+" fail");`,
+  );
+
+  return wrapCommandScript(parts.join(""));
+}
+
+export function batchCompoundCommand(
+  opts: BatchShrineOpts,
+  station: StationCoords | null,
+): boolean {
+  return emitObserverCommand(
+    buildBatchCompoundScript(opts, station),
+    `batch compound ${opts.itemName} ×${opts.count}`,
+  );
 }
 
 /**

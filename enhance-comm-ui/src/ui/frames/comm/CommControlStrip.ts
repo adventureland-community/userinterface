@@ -2,7 +2,14 @@
  * Bottom-right control strip — layout, meters, add meter, intro tour, changelog.
  */
 
-import { e } from "../../../host/react";
+import { e, getReact } from "../../../host/react";
+import {
+  isObservedCodePaused,
+  setObservedCodePaused,
+  shouldShowPauseGuide,
+  subscribeCodePause,
+} from "../../../host/codePauseCommand";
+import { showCodePauseGuideDialog } from "../../chrome/codePauseGuideDialog";
 import { isTouchishProfile, type ViewportProfile } from "../../../lib/viewport";
 
 export type CommControlStripProps = {
@@ -20,6 +27,25 @@ function stopPtr(ev: any) {
 }
 
 export function CommControlStrip(props: CommControlStripProps): any {
+  const React = getReact();
+  const [codePaused, setCodePaused] = React.useState(() =>
+    isObservedCodePaused(),
+  );
+  React.useEffect(() => {
+    setCodePaused(isObservedCodePaused());
+    return subscribeCodePause(() => setCodePaused(isObservedCodePaused()));
+  }, []);
+  const onTogglePause = (ev: any) => {
+    stopPtr(ev);
+    if (isObservedCodePaused()) {
+      setObservedCodePaused(false);
+    } else if (shouldShowPauseGuide()) {
+      showCodePauseGuideDialog(() => setObservedCodePaused(true));
+    } else {
+      setObservedCodePaused(true);
+    }
+  };
+
   const touchPad = isTouchishProfile(props.viewportProfile);
   const toggleBtnPad = touchPad ? "10px 16px" : "5px 12px";
   const toggleFont = touchPad ? "16px" : "14px";
@@ -34,6 +60,32 @@ export function CommControlStrip(props: CommControlStripProps): any {
         pointerEvents: "auto",
       },
     },
+    e(
+      "button",
+      {
+        type: "button",
+        title: codePaused
+          ? "Resume bot code (sets globalThis.__ecuPaused = false)"
+          : "Pause bot code (sets globalThis.__ecuPaused = true — requires bot loop to check flag)",
+        style: {
+          cursor: "pointer",
+          padding: toggleBtnPad,
+          fontSize: toggleFont,
+          minHeight: touchPad ? "40px" : undefined,
+          border: codePaused ? "1px solid #d4883a" : "1px solid #555",
+          background: codePaused ? "#2e1c10" : "#1a1a1a",
+          color: codePaused ? "#ffb86c" : "#eee",
+          textShadow: "none",
+          fontWeight: "normal",
+          pointerEvents: "auto",
+          position: "relative",
+          zIndex: 1,
+        },
+        onPointerDown: stopPtr,
+        onClick: onTogglePause,
+      },
+      codePaused ? "Code: PAUSED" : "Pause Code",
+    ),
     e(
       "button",
       {

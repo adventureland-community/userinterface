@@ -1408,10 +1408,12 @@ export function MarketPanel(props: MarketPanelProps): any {
                 {
                   className: "MarketPanel-tradeStackWant",
                   "aria-label": own
-                    ? "Ask · " + wantName
-                    : "Give " + wantName,
+                    ? "Ask · " + wantName + " (" + want.name + ")"
+                    : "Give " + wantName + " (" + want.name + ")",
+                  title: wantName + " (" + want.name + ")",
                 },
-                wantName,
+                e("span", { className: "MarketPanel-tradeStackWantName" }, wantName),
+                e("span", { className: "MarketPanel-itemKey" }, want.name),
               ),
               e(
                 "div",
@@ -1429,6 +1431,34 @@ export function MarketPanel(props: MarketPanelProps): any {
                   q: offerQ,
                   forceShowQ: true,
                 }),
+              ),
+              e(
+                "span",
+                {
+                  className: "MarketPanel-tradeStackWant is-get",
+                  "aria-label": own
+                    ? "Offer · " +
+                      itemLabel(srow.name, srow.level, srow.p) +
+                      " (" +
+                      srow.name +
+                      ")"
+                    : "Get " +
+                      itemLabel(srow.name, srow.level, srow.p) +
+                      " (" +
+                      srow.name +
+                      ")",
+                  title:
+                    itemLabel(srow.name, srow.level, srow.p) +
+                    " (" +
+                    srow.name +
+                    ")",
+                },
+                e(
+                  "span",
+                  { className: "MarketPanel-tradeStackWantName" },
+                  itemLabel(srow.name, srow.level, srow.p),
+                ),
+                e("span", { className: "MarketPanel-itemKey" }, srow.name),
               ),
             ),
             e(
@@ -1524,17 +1554,26 @@ export function MarketPanel(props: MarketPanelProps): any {
                 e(
                   "div",
                   { className: "MarketPanel-itemCard__top" },
-                  marketItemIcon(g.name, {
-                    level: g.level,
-                    p: g.p,
-                    data: g.data,
-                    size: phoneUi ? 36 : 48,
-                    bankQ,
-                    title:
-                      itemLabel(g.name, g.level, g.p) +
-                      (g.data ? " · " + g.data : "") +
-                      (bankQ > 0 ? " · Bank ×" + bankQ : ""),
-                  }),
+                  e(
+                    "div",
+                    { className: "MarketPanel-itemCard__iconCol" },
+                    marketItemIcon(g.name, {
+                      level: g.level,
+                      p: g.p,
+                      data: g.data,
+                      size: phoneUi ? 36 : 48,
+                      bankQ,
+                      title:
+                        itemLabel(g.name, g.level, g.p) +
+                        (g.data ? " · " + g.data : "") +
+                        (bankQ > 0 ? " · Bank ×" + bankQ : ""),
+                    }),
+                    e(
+                      "div",
+                      { className: "MarketPanel-itemKey", title: g.name },
+                      g.name,
+                    ),
+                  ),
                   e(
                     "div",
                     { className: "MarketPanel-itemCard__counts" },

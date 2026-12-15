@@ -383,10 +383,6 @@ const CSS = `
     inset 0 0 10px rgba(232, 201, 106, 0.12);
   background: linear-gradient(180deg, #2a2418, #16120c);
 }
-.ecu-upg__tile.is-rec:not(.is-on) {
-  border-color: rgba(232, 201, 106, 0.72);
-  box-shadow: inset 0 0 8px rgba(232, 201, 106, 0.1);
-}
 .ecu-upg__tile.is-rec.is-on {
   border-color: #f0d078;
 }
@@ -616,6 +612,61 @@ const CSS = `
   font-size: 10px;
   line-height: 1.35;
   color: rgba(200, 185, 150, 0.82);
+}
+.ecu-upg__progress {
+  margin: 6px 8px 2px;
+  display: none;
+  flex-direction: column;
+  gap: 3px;
+}
+.ecu-upg__progress.is-active {
+  display: flex;
+}
+.ecu-upg__progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: #e8cf7a;
+}
+.ecu-upg__progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.ecu-upg__progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #c9a227 0%, #f0d680 100%);
+  transition: width 180ms ease-out;
+}
+.ecu-upg__progress.is-done .ecu-upg__progress-fill {
+  background: linear-gradient(90deg, #3dba5f 0%, #6ee08d 100%);
+}
+@media (max-width: 640px) {
+  .ecu-upg-backdrop {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+  .ecu-upg {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    border-radius: 12px 12px 0 0;
+    padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .ecu-upg__btn {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .ecu-upg__tile {
+    min-height: 54px;
+  }
 }
 `;
 

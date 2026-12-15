@@ -6,6 +6,10 @@ import { canEditObservedBag } from "../../host/gearObserved";
 import { bankRetrieveCommand } from "../../host/bank/bankCommands";
 import type { ActionMenuAction } from "../chrome/actionMenuTypes";
 import { showActionsMenu } from "../chrome/showActionsMenu";
+import {
+  findMatchingBankSlots,
+  showBankBatchWithdrawDialog,
+} from "./bankBatchWithdrawDialog";
 
 export type BankSlotMenuItem = {
   name: string;
@@ -36,6 +40,27 @@ export function showBankSlotContextMenu(opts: {
       run: () => {
         bankRetrieveCommand(opts.pack, opts.index, {
           expectName: opts.item.name,
+        });
+      },
+    });
+    const matchCount = findMatchingBankSlots(
+      opts.pack,
+      opts.index,
+      opts.item,
+    ).length;
+    actions.push({
+      id: "bank-batch-withdraw",
+      label:
+        matchCount > 1
+          ? `Batch withdraw / swap… (${matchCount})`
+          : "Withdraw / swap with bag slot…",
+      title:
+        "Choose how many matching bank slots to withdraw and pick which bag items (if any) to swap into the bank",
+      run: () => {
+        showBankBatchWithdrawDialog({
+          pack: opts.pack,
+          index: opts.index,
+          item: opts.item,
         });
       },
     });

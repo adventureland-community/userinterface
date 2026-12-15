@@ -5,11 +5,14 @@
 
 import type { ItemFingerprint } from "../../host/mail/types";
 import { getObserving, resolvePlayerCtype } from "../../host/al";
+import { isBankMap } from "../../lib/stationAccess";
 import {
   isBagRefreshing,
   refreshObservedInventory,
 } from "../../host/inventory";
 import {
+  batchCompoundCommand,
+  batchUpgradeCommand,
   getG,
   observingBagItems,
   observingGold,
@@ -68,6 +71,8 @@ export type UpgradeDialogResult = {
   offering: ItemFingerprint | null;
   /** Vendor-buy scroll name — Confirm runs buy() first. */
   buyScroll?: string | null;
+  /** Quantity of `buyScroll` to purchase before upgrading (e.g. pscroll needs [1,10,100,1000,9999][grade]). */
+  buyScrollQty?: number | null;
   buyOffering?: string | null;
   skills?: ShrineSkillPicks;
   /** Per-character lucky slot (swap target in before shrine). */
@@ -175,6 +180,55 @@ function formatBuyGold(n: number): string {
   if (n >= 1_000_000) return Math.floor(n / 1_000_000) + "m";
   if (n >= 10_000) return Math.floor(n / 1000) + "k";
   return String(n);
+}
+
+function formatShrineGold(n: number): string {
+  if (!(n > 0)) return "0";
+  if (n >= 1_000_000_000) {
+    const b = n / 1_000_000_000;
+    return (b >= 10 || b % 1 === 0 ? b.toFixed(0) : b.toFixed(2)) + "B";
+  }
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000;
+    return (m >= 10 || m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)) + "M";
+  }
+  if (n >= 1_000) {
+    const k = n / 1_000;
+    return (k >= 100 || k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)) + "k";
+  }
+  return String(Math.round(n));
+}
+
+function shrineCostMetaSuffix(opts: {
+  scroll: ScrollPick | null;
+  offering: OfferingPick | null;
+  attempts: number;
+  buyGold: number;
+}): string {
+  const G = getG();
+  const sPrice = opts.scroll
+    ? (opts.scroll.buyPrice ?? npcBuyPriceForItem(opts.scroll.name, G) ?? 0)
+    : 0;
+  const oPrice = opts.offering
+    ? (opts.offering.buyPrice ?? npcBuyPriceForItem(opts.offering.name, G) ?? 0)
+    : 0;
+  const attempts = Math.max(1, opts.attempts | 0);
+  const total = (sPrice + oPrice) * attempts;
+  if (!(total > 0) && !(opts.buyGold > 0)) return "";
+  const shown = total > 0 ? total : opts.buyGold;
+  if (opts.buyGold > 0 && opts.buyGold < shown) {
+    return (
+      " · Cost " +
+      formatShrineGold(shown) +
+      " (buy " +
+      formatShrineGold(opts.buyGold) +
+      ")"
+    );
+  }
+  if (opts.buyGold > 0) {
+    return " · Buy " + formatShrineGold(opts.buyGold);
+  }
+  return " · Cost " + formatShrineGold(shown);
 }
 
 function mountItemIcon(
@@ -322,6 +376,7 @@ type BatchModeCheck = {
     batchOn: boolean;
     canBuyExtras: boolean;
   }) => void;
+  setProgress: (done: number, total: number, label?: string) => void;
 };
 
 type LuckySlotCheck = {
@@ -458,7 +513,7 @@ function makeBatchModeCheck(opts: {
   root.className = "ecu-upg__skills ecu-upg__batch";
   const label = document.createElement("div");
   label.className = "ecu-upg__section-label";
-  label.textContent = "Batch";
+  label.textContent = "Options";
   root.appendChild(label);
   const row = document.createElement("div");
   row.className = "ecu-upg__skills-row";
@@ -504,6 +559,23 @@ function makeBatchModeCheck(opts: {
   const detail = document.createElement("div");
   detail.className = "ecu-upg__batch-detail";
   root.appendChild(detail);
+
+  const progWrap = document.createElement("div");
+  progWrap.className = "ecu-upg__progress";
+  const progMeta = document.createElement("div");
+  progMeta.className = "ecu-upg__progress-meta";
+  const progLbl = document.createElement("span");
+  const progPct = document.createElement("span");
+  progMeta.appendChild(progLbl);
+  progMeta.appendChild(progPct);
+  const progTrack = document.createElement("div");
+  progTrack.className = "ecu-upg__progress-track";
+  const progFill = document.createElement("div");
+  progFill.className = "ecu-upg__progress-fill";
+  progTrack.appendChild(progFill);
+  progWrap.appendChild(progMeta);
+  progWrap.appendChild(progTrack);
+  root.appendChild(progWrap);
   input.addEventListener("change", () => {
     shrineBatchMode = input.checked;
     opts.onChange();
@@ -515,18 +587,30 @@ function makeBatchModeCheck(opts: {
   return {
     root,
     read: () => input.checked,
-    readBuyExtras: () => input.checked && buyInput.checked,
+    readBuyExtras: () => buyInput.checked,
     setPlanSummary: (summary: string, detailText: string) => {
       count.textContent = summary;
       detail.textContent = detailText;
       detail.style.display = detailText ? "" : "none";
     },
     syncBuyExtras: (state) => {
-      const show = state.batchOn && state.canBuyExtras;
+      const show = state.canBuyExtras;
       buyRow.style.display = show ? "" : "none";
       buyInput.disabled = !show;
-      // Keep shrineBatchBuyExtras preference while the row is hidden.
-      buyInput.checked = show && shrineBatchBuyExtras;
+      buyInput.checked = shrineBatchBuyExtras;
+    },
+    setProgress: (done, total, labelText) => {
+      if (!(total > 1)) {
+        progWrap.classList.remove("is-active", "is-done");
+        return;
+      }
+      const clampedDone = Math.max(0, Math.min(total, done | 0));
+      const pct = Math.round((clampedDone / total) * 100);
+      progWrap.classList.add("is-active");
+      progWrap.classList.toggle("is-done", clampedDone >= total);
+      progLbl.textContent = labelText || `${clampedDone} / ${total}`;
+      progPct.textContent = `${pct}%`;
+      progFill.style.width = `${pct}%`;
     },
   };
 }
@@ -641,8 +725,21 @@ function watchLevelBump(opts: {
       if (opts.onProgress) opts.onProgress();
     }
   };
-  // At most two observe reconnects for a fresh welcome — not one per kick.
-  const refreshKicks = [700, 2800];
+  // At most one observe reconnect if live updates haven't already settled the roll,
+  // scaled by observed ping so multi-step round trips finish before reconnecting.
+  const obsPing = Math.max(
+    0,
+    Math.min(
+      1500,
+      Math.ceil(
+        Number((getObserving() as { ping?: number } | null | undefined)?.ping) ||
+          0,
+      ),
+    ),
+  );
+  // Two well-spaced observe reconnects (cancelled as soon as the first resolves the roll):
+  // #1 catches fast Mass Production PP rolls; #2 catches lucky-swap/buy/normal rolls.
+  const refreshKicks = [2800 + obsPing * 4, 6500 + obsPing * 4];
   for (let i = 0; i < refreshKicks.length; i++) {
     timers.push(
       window.setTimeout(() => {
@@ -995,8 +1092,7 @@ function appendScrollTiles(
       s.displayName +
       " · " +
       s.name +
-      " · grade " +
-      s.grade +
+      (s.type === "pscroll" ? " · stat scroll" : " · grade " + s.grade) +
       (s.recommended ? " · best match" : "") +
       (s.buy
         ? " · buy " +
@@ -1022,10 +1118,12 @@ function appendScrollTiles(
       badge.textContent = "BEST";
       btn.appendChild(badge);
     }
-    const grade = document.createElement("span");
-    grade.className = "ecu-upg__tile-grade";
-    grade.textContent = String(s.grade);
-    btn.appendChild(grade);
+    if (s.type !== "pscroll") {
+      const grade = document.createElement("span");
+      grade.className = "ecu-upg__tile-grade";
+      grade.textContent = String(s.grade);
+      btn.appendChild(grade);
+    }
     const qty = document.createElement("span");
     qty.className = "ecu-upg__tile-qty";
     qty.textContent = s.buy
@@ -1370,6 +1468,12 @@ export function showUpgradeDialog(
         chanceUi.setEmpty("Pick a scroll or offering to estimate chance");
         return;
       }
+      if (scroll && scroll.type === "pscroll") {
+        lastChance = offering ? 1 : 0.99999;
+        chanceUi.setApprox(lastChance, chancePickDetail(scroll, offering));
+        trial.chanceVal.textContent = offering ? "100%" : "99.999%";
+        return;
+      }
       lastChance = estimateShrineChance({
         mode: "upgrade",
         level: fromLevel,
@@ -1397,6 +1501,17 @@ export function showUpgradeDialog(
     const paint = () => {
       const scroll = findScroll(liveOffer.scrolls, scrollId);
       const offering = findOffering(liveOffer.offerings, offeringId);
+      const isStatScroll = !!(scroll && scroll.type === "pscroll");
+      itemName.textContent = isStatScroll
+        ? levelPlus(fromLevel) +
+          " " +
+          (stripTrailingLevelSuffix(liveOffer.displayName) ||
+            liveOffer.displayName) +
+          " (stat scroll)"
+        : levelTransitionLabel(fromLevel, liveOffer.displayName);
+      trial.resultLevel.textContent = String(
+        isStatScroll ? fromLevel : fromLevel + 1,
+      );
       const bagNow = observingBagItems();
       const peerSlots = listBagSlotsAtNameLevelTitle(
         bagNow,
@@ -1543,28 +1658,53 @@ export function showUpgradeDialog(
         batchPlan.scrollBuy > 0 ||
         batchPlan.offeringBuy > 0;
       const batchN = batchPlan.attempts;
+      if (batchOn && !busy && batchRunTotal === 0) {
+        lastPlannedBatch = batchN;
+      }
+      const inBank = isBankMap(getObserving()?.map);
       okBtn.disabled =
-        busy || !ready || (batchOn && batchPlan.wantAttempts > 0 && batchN <= 0);
-      okBtn.textContent = buying
-        ? liveOffer.access.hasComputer
-          ? batchOn && batchN > 1
-            ? "Buy & upgrade all (" + batchN + ")"
-            : "Buy & upgrade"
+        inBank ||
+        busy ||
+        !ready ||
+        (batchOn && batchPlan.wantAttempts > 0 && batchN <= 0);
+      okBtn.title = inBank
+        ? "Cannot upgrade inside the bank — leave the bank first."
+        : "";
+      okBtn.textContent = inBank
+        ? "Not allowed in bank"
+        : buying
+          ? liveOffer.access.hasComputer
+            ? batchOn && batchN > 1
+              ? "Buy & upgrade all (" + batchN + ")"
+              : "Buy & upgrade"
+            : batchOn && batchN > 1
+              ? "Buy, travel & upgrade all (" + batchN + ")"
+              : "Buy, travel & upgrade"
           : batchOn && batchN > 1
-            ? "Buy, travel & upgrade all (" + batchN + ")"
-            : "Buy, travel & upgrade"
-        : batchOn && batchN > 1
-          ? liveOffer.access.ok
-            ? "Upgrade all (" + batchN + ")"
-            : "Travel & upgrade all (" + batchN + ")"
-          : liveOffer.access.ok
-            ? "Upgrade"
-            : "Travel & upgrade";
+            ? liveOffer.access.ok
+              ? "Upgrade all (" + batchN + ")"
+              : "Travel & upgrade all (" + batchN + ")"
+            : liveOffer.access.ok
+              ? "Upgrade"
+              : "Travel & upgrade";
+      const singleBuyGold =
+        (scroll && scroll.buy
+          ? (scroll.buyPrice ?? npcBuyPriceForItem(scroll.name, getG()) ?? 0)
+          : 0) +
+        (offering && offering.buy
+          ? (offering.buyPrice ?? npcBuyPriceForItem(offering.name, getG()) ?? 0)
+          : 0);
       meta.textContent =
         "Grade " +
         liveOffer.grade +
         " · " +
         accessHint(liveOffer.access, { buying }) +
+        shrineCostMetaSuffix({
+          scroll,
+          offering,
+          attempts: batchOn && batchN > 0 ? batchN : 1,
+          buyGold: batchOn ? batchPlan.goldNeed : singleBuyGold,
+        }) +
         luckyMetaSuffix();
       if (!busy) {
         if (pickFocus === "scroll") {
@@ -1640,12 +1780,32 @@ export function showUpgradeDialog(
       refreshChanceEstimate();
     };
 
+    let lastPlannedBatch = 0;
+    let batchRunTotal = 0;
+    let batchRunDone = 0;
+
     /** Next unlocked copy still at the batch level (same name + level + title). */
     const rebindBatchPeer = (
       keptScrollName: string | null,
       keptOfferingName: string | null,
       afterFail: boolean,
     ) => {
+      if (batchRunTotal > 1) {
+        batchRunDone = Math.min(batchRunTotal, batchRunDone + 1);
+        batchCheck.setProgress(
+          batchRunDone,
+          batchRunTotal,
+          `Upgrade ${batchRunDone} / ${batchRunTotal}`,
+        );
+        if (batchRunDone >= batchRunTotal) {
+          hint.textContent = afterFail
+            ? "Batch done — finished " + batchRunTotal + " upgrades."
+            : "Batch done — all " + batchRunTotal + " upgrades complete.";
+          busy = false;
+          window.setTimeout(() => closeDialog(null), 1600);
+          return;
+        }
+      }
       const bag = observingBagItems();
       const G = getG();
       const wantTitle = itemTitleKey(liveOffer.item.p);
@@ -1802,6 +1962,106 @@ export function showUpgradeDialog(
     });
 
     const tryConfirm = () => {
+      if (batchCheck.read() && lastPlannedBatch > 1) {
+        const scroll = findShrinePickById(liveOffer.scrolls, scrollId);
+        const offering = findShrinePickById(liveOffer.offerings, offeringId);
+        if (!scroll && !offering) return;
+        const skills = skillChecks.read();
+        const lucky = luckyCheck.read();
+        const wantTitle = itemTitleKey(liveOffer.item.p);
+        const countAtLevel = (lv: number) => {
+          const b = observingBagItems() || [];
+          let c = 0;
+          for (let i = 0; i < b.length; i++) {
+            const it = b[i];
+            if (!it || it.name !== liveOffer.item.name || bagItemLocked(it)) continue;
+            if ((it.level != null ? Number(it.level) : 0) !== lv) continue;
+            if (itemTitleKey(it.p) !== wantTitle) continue;
+            c++;
+          }
+          return c;
+        };
+        const startCopies = countAtLevel(fromLevel);
+        const startNext = countAtLevel(fromLevel + 1);
+        const total = lastPlannedBatch;
+        busy = true;
+        okBtn.disabled = true;
+        hint.textContent = `Running batch (${total}) on character…`;
+        batchCheck.setProgress(0, total, `Upgrade 0 / ${total}`);
+        const sent = batchUpgradeCommand(
+          {
+            itemName: liveOffer.item.name,
+            fromLevel,
+            title: liveOffer.item.p,
+            count: total,
+            scrollName: scroll ? scroll.name : null,
+            offeringName: offering ? offering.name : null,
+            buyScroll: !!(scroll && scroll.buy) || batchCheck.readBuyExtras(),
+            buyOffering: !!(offering && offering.buy) || batchCheck.readBuyExtras(),
+            massproduction: !!skills.massproduction,
+            massproductionpp: !!skills.massproductionpp,
+            luckySlot: lucky.enabled ? lucky.slot : null,
+          },
+          liveOffer.station,
+        );
+        if (!sent) {
+          busy = false;
+          hint.textContent = "Batch command failed to send.";
+          paint();
+          return;
+        }
+        let ticks = 0;
+        const maxTicks = Math.max(8, total * 4 + 4);
+        const pollId = window.setInterval(() => {
+          if (!backdrop.isConnected) {
+            window.clearInterval(pollId);
+            return;
+          }
+          ticks++;
+          try {
+            refreshObservedInventory();
+          } catch {
+            /* best-effort */
+          }
+          window.setTimeout(() => {
+            if (!backdrop.isConnected) return;
+            const rem = countAtLevel(fromLevel);
+            const done = Math.min(total, Math.max(0, startCopies - rem));
+            const okCount = Math.min(
+              done,
+              Math.max(0, countAtLevel(fromLevel + 1) - startNext),
+            );
+            const failCount = Math.max(0, done - okCount);
+            const tally = `${okCount} ok · ${failCount} fail`;
+            batchCheck.setProgress(
+              done,
+              total,
+              `Upgrade ${done} / ${total} · ${tally}`,
+            );
+            hint.textContent = `Batch running: ${done}/${total} (${tally})`;
+            if (done >= total || rem === 0 || ticks >= maxTicks) {
+              window.clearInterval(pollId);
+              batchCheck.setProgress(total, total, `Done · ${tally}`);
+              hint.textContent = `Batch finished · ${tally}.`;
+              busy = false;
+              window.setTimeout(() => {
+                try {
+                  refreshObservedInventory();
+                } catch {
+                  /* best-effort */
+                }
+              }, 900);
+              window.setTimeout(() => closeDialog(null), 2000);
+            }
+          }, 700);
+        }, 3500);
+        return;
+      }
+      if (batchCheck.read() && batchRunTotal === 0 && lastPlannedBatch > 1) {
+        batchRunTotal = lastPlannedBatch;
+        batchRunDone = 0;
+        batchCheck.setProgress(0, batchRunTotal, `Upgrade 0 / ${batchRunTotal}`);
+      }
       if (okBtn.disabled || busy) return;
       const scroll = findScroll(liveOffer.scrolls, scrollId);
       const offering = findOffering(liveOffer.offerings, offeringId);
@@ -1811,7 +2071,16 @@ export function showUpgradeDialog(
         item: fpFromPick(liveOffer.item),
         scroll: scroll ? fpFromShrinePick(scroll) : null,
         offering: offering ? fpFromShrinePick(offering) : null,
-        buyScroll: scroll && scroll.buy ? scroll.name : null,
+        buyScroll:
+          scroll && (scroll.buy || scroll.q < (scroll.neededQty || 1))
+            ? scroll.name
+            : null,
+        buyScrollQty:
+          scroll && scroll.buy
+            ? scroll.neededQty || 1
+            : scroll && scroll.q < (scroll.neededQty || 1)
+              ? (scroll.neededQty || 1) - scroll.q
+              : null,
         buyOffering: offering && offering.buy ? offering.name : null,
         skills,
         lucky,
@@ -1883,7 +2152,26 @@ export function showUpgradeDialog(
     };
 
     cancelBtn.addEventListener("click", () => closeDialog(null));
-    okBtn.addEventListener("click", () => tryConfirm());
+    let lastBankState = isBankMap(getObserving()?.map);
+    const bankPoll = window.setInterval(() => {
+      if (!backdrop.isConnected) {
+        window.clearInterval(bankPoll);
+        return;
+      }
+      const nowBank = isBankMap(getObserving()?.map);
+      if (nowBank !== lastBankState) {
+        lastBankState = nowBank;
+        paint();
+      }
+    }, 500);
+
+    okBtn.addEventListener("click", () => {
+      if (isBankMap(getObserving()?.map)) {
+        paint();
+        return;
+      }
+      tryConfirm();
+    });
 
     panel.appendChild(title);
     panel.appendChild(itemName);
@@ -2038,6 +2326,12 @@ export function showCompoundDialog(
         return;
       }
       const offering = findOffering(liveOffer.offerings, offeringId);
+      if (scroll && scroll.type === "pscroll") {
+        lastChance = offering ? 1 : 0.99999;
+        chanceUi.setApprox(lastChance, chancePickDetail(scroll, offering));
+        trial.chanceVal.textContent = offering ? "100%" : "99.999%";
+        return;
+      }
       lastChance = estimateShrineChance({
         mode: "compound",
         level: fromLevel,
@@ -2267,30 +2561,53 @@ export function showCompoundDialog(
         batchPlan.scrollBuy > 0 ||
         batchPlan.offeringBuy > 0;
       const batchSets = batchPlan.attempts;
+      if (batchOn && !busy && batchRunTotal === 0) {
+        lastPlannedBatch = batchSets;
+      }
+      const inBank = isBankMap(getObserving()?.map);
       okBtn.disabled =
+        inBank ||
         busy ||
         !ready ||
         (batchOn && batchPlan.wantAttempts > 0 && batchSets <= 0);
-      okBtn.textContent = buying
-        ? liveOffer.access.hasComputer
-          ? batchOn && batchSets > 1
-            ? "Buy & compound all (" + batchSets + ")"
-            : "Buy & compound"
+      okBtn.title = inBank
+        ? "Cannot compound inside the bank — leave the bank first."
+        : "";
+      okBtn.textContent = inBank
+        ? "Not allowed in bank"
+        : buying
+          ? liveOffer.access.hasComputer
+            ? batchOn && batchSets > 1
+              ? "Buy & compound all (" + batchSets + ")"
+              : "Buy & compound"
+            : batchOn && batchSets > 1
+              ? "Buy, travel & compound all (" + batchSets + ")"
+              : "Buy, travel & compound"
           : batchOn && batchSets > 1
-            ? "Buy, travel & compound all (" + batchSets + ")"
-            : "Buy, travel & compound"
-        : batchOn && batchSets > 1
-          ? liveOffer.access.ok
-            ? "Compound all (" + batchSets + ")"
-            : "Travel & compound all (" + batchSets + ")"
-          : liveOffer.access.ok
-            ? "Compound"
-            : "Travel & compound";
+            ? liveOffer.access.ok
+              ? "Compound all (" + batchSets + ")"
+              : "Travel & compound all (" + batchSets + ")"
+            : liveOffer.access.ok
+              ? "Compound"
+              : "Travel & compound";
+      const singleBuyGold =
+        (scroll && scroll.buy
+          ? (scroll.buyPrice ?? npcBuyPriceForItem(scroll.name, getG()) ?? 0)
+          : 0) +
+        (offering && offering.buy
+          ? (offering.buyPrice ?? npcBuyPriceForItem(offering.name, getG()) ?? 0)
+          : 0);
       meta.textContent =
         "Need 3 copies · Grade " +
         liveOffer.grade +
         " · " +
-        accessHint(liveOffer.access, { buying });
+        accessHint(liveOffer.access, { buying }) +
+        shrineCostMetaSuffix({
+          scroll,
+          offering,
+          attempts: batchOn && batchSets > 0 ? batchSets : 1,
+          buyGold: batchOn ? batchPlan.goldNeed : singleBuyGold,
+        });
       if (!busy) {
         if (pickFocus === "partner" || selected.size !== 2) {
           hint.textContent = "Select exactly two other copies (tiles or bag).";
@@ -2374,12 +2691,32 @@ export function showCompoundDialog(
       refreshChanceEstimate();
     };
 
+    let lastPlannedBatch = 0;
+    let batchRunTotal = 0;
+    let batchRunDone = 0;
+
     /** Next full set of 3 still at the batch level (same name + level + title). */
     const rebindBatchPeer = (
       keptScrollName: string | null,
       keptOfferingName: string | null,
       afterFail: boolean,
     ) => {
+      if (batchRunTotal > 1) {
+        batchRunDone = Math.min(batchRunTotal, batchRunDone + 1);
+        batchCheck.setProgress(
+          batchRunDone,
+          batchRunTotal,
+          `Compound ${batchRunDone} / ${batchRunTotal}`,
+        );
+        if (batchRunDone >= batchRunTotal) {
+          hint.textContent = afterFail
+            ? "Batch done — finished " + batchRunTotal + " compounds."
+            : "Batch done — all " + batchRunTotal + " compounds complete.";
+          busy = false;
+          window.setTimeout(() => closeDialog(null), 1600);
+          return;
+        }
+      }
       const bag = observingBagItems();
       const G = getG();
       const wantTitle = itemTitleKey(liveOffer.item.p);
@@ -2575,6 +2912,107 @@ export function showCompoundDialog(
     const skillChecks = makeMerchantSkillChecks();
 
     const tryConfirm = () => {
+      if (batchCheck.read() && lastPlannedBatch > 1) {
+        const scroll = findShrinePickById(liveOffer.scrolls, scrollId);
+        const offering = findShrinePickById(liveOffer.offerings, offeringId);
+        if (!scroll) return;
+        const skills = skillChecks.read();
+        const wantTitle = itemTitleKey(liveOffer.item.p);
+        const countAtLevel = (lv: number) => {
+          const b = observingBagItems() || [];
+          let c = 0;
+          for (let i = 0; i < b.length; i++) {
+            const it = b[i];
+            if (!it || it.name !== liveOffer.item.name || bagItemLocked(it)) continue;
+            if ((it.level != null ? Number(it.level) : 0) !== lv) continue;
+            if (itemTitleKey(it.p) !== wantTitle) continue;
+            c++;
+          }
+          return c;
+        };
+        const startCopies = countAtLevel(fromLevel);
+        const startNext = countAtLevel(fromLevel + 1);
+        const total = lastPlannedBatch;
+        busy = true;
+        okBtn.disabled = true;
+        hint.textContent = `Running batch (${total}) on character…`;
+        batchCheck.setProgress(0, total, `Compound 0 / ${total}`);
+        const sent = batchCompoundCommand(
+          {
+            itemName: liveOffer.item.name,
+            fromLevel,
+            title: liveOffer.item.p,
+            count: total,
+            scrollName: scroll.name,
+            offeringName: offering ? offering.name : null,
+            buyScroll: !!scroll.buy || batchCheck.readBuyExtras(),
+            buyOffering: !!(offering && offering.buy) || batchCheck.readBuyExtras(),
+            massproduction: !!skills.massproduction,
+            massproductionpp: !!skills.massproductionpp,
+          },
+          liveOffer.station,
+        );
+        if (!sent) {
+          busy = false;
+          hint.textContent = "Batch command failed to send.";
+          paint();
+          return;
+        }
+        let ticks = 0;
+        const maxTicks = Math.max(8, total * 4 + 4);
+        const pollId = window.setInterval(() => {
+          if (!backdrop.isConnected) {
+            window.clearInterval(pollId);
+            return;
+          }
+          ticks++;
+          try {
+            refreshObservedInventory();
+          } catch {
+            /* best-effort */
+          }
+          window.setTimeout(() => {
+            if (!backdrop.isConnected) return;
+            const rem = countAtLevel(fromLevel);
+            const done = Math.min(
+              total,
+              Math.floor(Math.max(0, startCopies - rem) / 3),
+            );
+            const okCount = Math.min(
+              done,
+              Math.max(0, countAtLevel(fromLevel + 1) - startNext),
+            );
+            const failCount = Math.max(0, done - okCount);
+            const tally = `${okCount} ok · ${failCount} fail`;
+            batchCheck.setProgress(
+              done,
+              total,
+              `Compound ${done} / ${total} · ${tally}`,
+            );
+            hint.textContent = `Batch running: ${done}/${total} (${tally})`;
+            if (done >= total || rem < 3 || ticks >= maxTicks) {
+              window.clearInterval(pollId);
+              batchCheck.setProgress(total, total, `Done · ${tally}`);
+              hint.textContent = `Batch finished · ${tally}.`;
+              busy = false;
+              window.setTimeout(() => {
+                try {
+                  refreshObservedInventory();
+                } catch {
+                  /* best-effort */
+                }
+              }, 900);
+              window.setTimeout(() => closeDialog(null), 2000);
+            }
+          }, 700);
+        }, 3500);
+        return;
+      }
+      if (batchCheck.read() && batchRunTotal === 0 && lastPlannedBatch > 1) {
+        batchRunTotal = lastPlannedBatch;
+        batchRunDone = 0;
+        batchCheck.setProgress(0, batchRunTotal, `Upgrade 0 / ${batchRunTotal}`);
+      }
       if (okBtn.disabled || busy) return;
       const scroll = findScroll(liveOffer.scrolls, scrollId);
       if (!scroll || selected.size !== 2) return;
@@ -2657,7 +3095,26 @@ export function showCompoundDialog(
     };
 
     cancelBtn.addEventListener("click", () => closeDialog(null));
-    okBtn.addEventListener("click", () => tryConfirm());
+    let lastBankState = isBankMap(getObserving()?.map);
+    const bankPoll = window.setInterval(() => {
+      if (!backdrop.isConnected) {
+        window.clearInterval(bankPoll);
+        return;
+      }
+      const nowBank = isBankMap(getObserving()?.map);
+      if (nowBank !== lastBankState) {
+        lastBankState = nowBank;
+        paint();
+      }
+    }, 500);
+
+    okBtn.addEventListener("click", () => {
+      if (isBankMap(getObserving()?.map)) {
+        paint();
+        return;
+      }
+      tryConfirm();
+    });
 
     panel.appendChild(title);
     panel.appendChild(itemName);

@@ -7,7 +7,9 @@ import {
   findCompoundPartners,
   formatShrineBatchSummary,
   listCompatibleScrollsInBag,
+  listOfferingsForShrine,
   listOfferingsInBag,
+  listReadyBagShrineCandidates,
   listScrollsForShrine,
   planShrineBatch,
   upgradeOfferForBagItem,
@@ -183,6 +185,35 @@ describe("scroll / offering listing", () => {
     assert.equal(scroll0.length, 1);
     assert.equal(scroll0[0].buy, undefined);
     assert.equal(scroll0[0].slot, 1);
+  });
+
+  it("keeps scrolls and offerings in static grade order across bag and vendor", () => {
+    const bagWithHighOnly = [
+      { name: "helmet", level: 2 },
+      { name: "scroll1", q: 2 },
+      { name: "offeringp", q: 1 },
+    ];
+    const scrolls = listScrollsForShrine(
+      bagWithHighOnly,
+      G.items!.helmet as any,
+      0,
+      "upgrade",
+      G,
+    );
+    assert.deepEqual(
+      scrolls.map((s) => s.name),
+      ["scroll0", "scroll1"],
+    );
+    assert.equal(scrolls[0].buy, true);
+    assert.equal(scrolls[1].buy, undefined);
+
+    const offerings = listOfferingsForShrine(bagWithHighOnly, G);
+    assert.deepEqual(
+      offerings.map((o) => o.name),
+      ["offering", "offeringp"],
+    );
+    assert.equal(offerings[0].buy, true);
+    assert.equal(offerings[1].buy, undefined);
   });
 });
 
@@ -533,5 +564,29 @@ describe("upgrade / compound scripts", () => {
     assert.match(script, /__c2Si===__c0\|\|__c2Si===__c1/);
     // Plain title key — empty/missing `p` must not rematch shiny twins.
     assert.match(script, /!==""/);
+  });
+
+  it("listReadyBagShrineCandidates returns only ready compounds and upgrades", () => {
+    const empty = listReadyBagShrineCandidates(
+      [{ name: "ringsj", level: 0 }, { name: "ringsj", level: 0 }],
+      G,
+    );
+    assert.equal(empty.total, 0);
+
+    const ready = listReadyBagShrineCandidates(
+      [
+        { name: "ringsj", level: 0 },
+        { name: "ringsj", level: 0 },
+        { name: "ringsj", level: 0 },
+        { name: "helmet", level: 2 },
+        { name: "helmet", level: 2 },
+      ],
+      G,
+    );
+    assert.equal(ready.compounds.length, 1);
+    assert.equal(ready.compounds[0].count, 3);
+    assert.equal(ready.upgrades.length, 1);
+    assert.equal(ready.upgrades[0].count, 2);
+    assert.equal(ready.total, 2);
   });
 });

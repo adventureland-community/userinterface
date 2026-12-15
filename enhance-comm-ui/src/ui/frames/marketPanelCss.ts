@@ -480,11 +480,19 @@ export const MARKET_PANEL_CSS = `
 .MarketPanel-itemCard__top {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 28px 0 10px;
+  padding: 6px 28px 0 10px;
   min-height: 48px;
+}
+.MarketPanel-itemCard__iconCol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .MarketPanel-itemCard__top .ecu-item-icon,
 .MarketPanel-itemCard__top .market-ico {
@@ -529,7 +537,7 @@ export const MARKET_PANEL_CSS = `
   flex: 0 0 auto;
   /* Always reserve two lines so wrap grows the slot, not the price gap. */
   min-height: calc(1.35em * 2);
-  padding: 8px 10px 6px;
+  padding: 6px 10px 6px;
   font-size: 12px;
   font-weight: 600;
   color: #f0f0f0;
@@ -537,6 +545,16 @@ export const MARKET_PANEL_CSS = `
   max-width: 100%;
   overflow-wrap: anywhere;
   word-break: normal;
+}
+.MarketPanel-itemKey {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #7d8696;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 .MarketPanel-itemCard__prices {
   flex: 0 0 auto;
@@ -834,10 +852,10 @@ export const MARKET_PANEL_CSS = `
   gap: 2px;
   margin-top: 4px;
 }
-/* Fixed columns: give · name · ratio · get · slot count · action */
+/* Fixed columns: give · name · ratio · get · name · slot count · action */
 .MarketPanel-tradeStackRow {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 44px 28px 3.6em auto;
+  grid-template-columns: 28px minmax(0, 1fr) 38px 28px minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: 6px;
   width: 100%;
@@ -866,8 +884,13 @@ export const MARKET_PANEL_CSS = `
 }
 .MarketPanel-tradeStackWant {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   font-size: 11px;
   color: #8ea4c4;
+}
+.MarketPanel-tradeStackWantName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

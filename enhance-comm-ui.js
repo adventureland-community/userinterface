@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.20.2
+// @version      0.21.0
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -1161,16 +1161,16 @@ var EnhanceCommUI = (() => {
 
   // src/sockets/hub.ts
   function createChannel() {
-    const listeners17 = [];
+    const listeners18 = [];
     return {
       emit: (ev) => {
-        for (let i = 0; i < listeners17.length; i++) listeners17[i](ev);
+        for (let i = 0; i < listeners18.length; i++) listeners18[i](ev);
       },
       subscribe: (listener) => {
-        listeners17.push(listener);
+        listeners18.push(listener);
         return () => {
-          const idx = listeners17.indexOf(listener);
-          if (idx >= 0) listeners17.splice(idx, 1);
+          const idx = listeners18.indexOf(listener);
+          if (idx >= 0) listeners18.splice(idx, 1);
         };
       }
     };
@@ -9676,6 +9676,61 @@ ${fightHoverTip(src)}`
     }
   ];
   var CHANGELOG = [
+    {
+      id: "0.21.0",
+      title: "0.21.0",
+      date: "2026-12-15",
+      summary: "Crafting Workbench with batch queue, Travel & Control window with click-to-move, batch shrine upgrades/compounds, smart multi-floor banking, batch dismantle, and cooperative bot pause.",
+      highlights: [
+        {
+          label: "Crafting Workbench & Queue",
+          detail: "Open the dedicated Crafting window from your bag to filter recipes by Bag + Bank, In Bag, or All, inspect ingredient counts and item keys, craft multiples at once, or queue several recipes in a single run.",
+          kind: "feature"
+        },
+        {
+          label: "Travel & Control + Click-to-Move",
+          detail: "New Travel window in the action bar with Favorites, Doors, Maps, NPCs, Monsters, Town warp, Stop, and a Click-Move toggle that lets you walk or enter doors directly on the map.",
+          kind: "feature"
+        },
+        {
+          label: "Batch Upgrade, Compound & Bag Helper",
+          detail: "Pick ready items straight from the bag toolbar and run batch upgrades or compounds in one pass with live progress, gold cost estimates, scroll/offering auto-buy, and bank-zone guards.",
+          kind: "feature"
+        },
+        {
+          label: "Smart Banking & Batch Withdraw",
+          detail: "Withdraw multiple items from the bank with a live progress bar, and deposit items across all bank floors automatically into matching stacks or open slots.",
+          kind: "feature"
+        }
+      ],
+      items: [
+        {
+          label: "Batch Dismantle",
+          detail: "Dismantle multiple items or stackable quantities from a dedicated dialog showing expected outputs and gold cost.",
+          kind: "feature"
+        },
+        {
+          label: "Cooperative Bot Pause",
+          detail: "Toggle a shared pause flag from the action bar or command panel so your character code can yield cleanly while you manage items or travel, with a one-time setup guide.",
+          kind: "feature"
+        },
+        {
+          label: "Market item keys",
+          detail: "Catalog cards and trade swap rows now display item keys alongside names for faster scanning.",
+          kind: "improve"
+        },
+        {
+          label: "Bag Sort & empty-slot swaps",
+          detail: "Bag Sort shows live progress and paces swaps to your ping. The Swap menu now includes empty bag slots.",
+          kind: "improve"
+        },
+        {
+          label: "Shrine scroll & offering reliability",
+          detail: "Scrolls and offerings sort by grade/strength consistently and no longer mismatch as stack counts drop mid-batch.",
+          kind: "fix"
+        }
+      ]
+    },
     {
       id: "0.20.2",
       title: "0.20.2",
@@ -28469,6 +28524,1232 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return true;
   }
 
+  // src/ui/chrome/batchProgressToast.ts
+  var activeEl = null;
+  var activeTimer = null;
+  function clearActive() {
+    if (activeTimer != null) {
+      window.clearInterval(activeTimer);
+      activeTimer = null;
+    }
+    if (activeEl) {
+      activeEl.remove();
+      activeEl = null;
+    }
+  }
+  function showBatchProgressToast(opts) {
+    if (typeof document === "undefined" || !(opts.total >= 1)) return;
+    clearActive();
+    const duration = Math.max(900, opts.durationMs | 0);
+    const started2 = Date.now();
+    const wrap = document.createElement("div");
+    wrap.className = "ecu-batch-toast";
+    wrap.style.cssText = [
+      "position:fixed",
+      "left:50%",
+      "bottom:calc(18px + env(safe-area-inset-bottom, 0px))",
+      "transform:translateX(-50%)",
+      "z-index:2147483002",
+      "min-width:240px",
+      "max-width:min(360px, 92vw)",
+      "padding:8px 12px",
+      "background:#121318",
+      "border:1px solid #5a5d66",
+      "border-radius:6px",
+      "box-shadow:0 10px 28px rgba(0,0,0,0.8)",
+      "color:#f0f1f4",
+      "font-family:system-ui,-apple-system,'Segoe UI',sans-serif",
+      "font-size:12px",
+      "pointer-events:none",
+      "display:flex",
+      "flex-direction:column",
+      "gap:5px"
+    ].join(";");
+    const row3 = document.createElement("div");
+    row3.style.cssText = "display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;";
+    const lbl = document.createElement("span");
+    lbl.textContent = opts.label;
+    lbl.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e8cf7a;font-weight:500;";
+    const pctEl = document.createElement("span");
+    pctEl.textContent = "0%";
+    pctEl.style.color = "#c8cdd8";
+    row3.appendChild(lbl);
+    row3.appendChild(pctEl);
+    const track = document.createElement("div");
+    track.style.cssText = "width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,0.1);overflow:hidden;";
+    const fill = document.createElement("div");
+    fill.style.cssText = "height:100%;width:0%;background:linear-gradient(90deg,#c9a227 0%,#f0d680 100%);transition:width 120ms linear;";
+    track.appendChild(fill);
+    wrap.appendChild(row3);
+    wrap.appendChild(track);
+    document.body.appendChild(wrap);
+    activeEl = wrap;
+    const tick3 = () => {
+      const elapsed = Date.now() - started2;
+      const ratio = Math.min(1, elapsed / duration);
+      const pct = Math.round(ratio * 100);
+      pctEl.textContent = `${pct}%`;
+      fill.style.width = `${pct}%`;
+      if (ratio >= 1) {
+        fill.style.background = "linear-gradient(90deg,#3dba5f 0%,#6ee08d 100%)";
+        lbl.style.color = "#9ee0b4";
+        if (activeTimer != null) {
+          window.clearInterval(activeTimer);
+          activeTimer = null;
+        }
+        window.setTimeout(() => {
+          if (activeEl === wrap) clearActive();
+        }, 900);
+      }
+    };
+    tick3();
+    activeTimer = window.setInterval(tick3, 120);
+  }
+
+  // src/host/travelCommands.ts
+  function lit4(v) {
+    return JSON.stringify(v);
+  }
+  function travelToMapCommand(map, label) {
+    const m = String(map || "").trim();
+    if (!m) return false;
+    const tag = label || m;
+    const script = wrapCommandScript(
+      [
+        `game_log(${lit4(commLogText("travel \u2192 " + tag))});`,
+        `try{await smart_move(${lit4(m)});game_log(${lit4(commLogText("arrived \xB7 " + tag))});}`,
+        `catch(__e){game_log(${lit4(commLogText("travel failed \xB7 " + tag))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+      ].join("")
+    );
+    const ok = emitObserverCommand(script, `travel ${tag}`);
+    if (ok) {
+      showBatchProgressToast({
+        label: `Traveling \u2192 ${tag}`,
+        total: 1,
+        durationMs: 4e3
+      });
+    }
+    return ok;
+  }
+  function travelToCoordsCommand(coords, label) {
+    const m = String(coords.map || "").trim();
+    const x = Math.round(Number(coords.x) || 0);
+    const y = Math.round(Number(coords.y) || 0);
+    if (!m) return false;
+    const tag = label || `${m} (${x}, ${y})`;
+    const script = wrapCommandScript(
+      [
+        `game_log(${lit4(commLogText("travel \u2192 " + tag))});`,
+        `try{await smart_move({map:${lit4(m)},x:${x},y:${y}});game_log(${lit4(commLogText("arrived \xB7 " + tag))});}`,
+        `catch(__e){game_log(${lit4(commLogText("travel failed \xB7 " + tag))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+      ].join("")
+    );
+    const ok = emitObserverCommand(script, `travel ${tag}`);
+    if (ok) {
+      showBatchProgressToast({
+        label: `Traveling \u2192 ${tag}`,
+        total: 1,
+        durationMs: 4e3
+      });
+    }
+    return ok;
+  }
+  function useTownCommand() {
+    const script = wrapCommandScript(
+      [
+        `game_log(${lit4(commLogText("town"))});`,
+        `try{await use_skill("town");}`,
+        `catch(__e){game_log(${lit4(commLogText("town failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+      ].join("")
+    );
+    return emitObserverCommand(script, "town");
+  }
+  function stopMoveCommand() {
+    const script = wrapCommandScript(
+      `try{stop("move");stop("smart");game_log(${lit4(commLogText("movement stopped"))});}catch(__e){}`
+    );
+    return emitObserverCommand(script, "stop move");
+  }
+  function moveToPointCommand(x, y) {
+    const tx = Math.round(Number(x) || 0);
+    const ty = Math.round(Number(y) || 0);
+    const script = wrapCommandScript(
+      `try{await xmove(${tx},${ty});}catch(__e){}`
+    );
+    return emitObserverCommand(script, `move (${tx},${ty})`);
+  }
+  var clickMoveEnabled = false;
+  var clickMoveInstalled = false;
+  function isClickMoveEnabled() {
+    return clickMoveEnabled;
+  }
+  function setClickMoveEnabled(on) {
+    clickMoveEnabled = !!on;
+    if (clickMoveEnabled) installWorldClickMove();
+  }
+  function screenToWorldXY(clientX, clientY) {
+    const w = window;
+    const sc = Number(w.scale) || 1;
+    const vw = Number(w.width) || window.innerWidth;
+    const vh = Number(w.height) || window.innerHeight;
+    if (w.map && Number.isFinite(Number(w.map.real_x)) && Number.isFinite(Number(w.map.real_y))) {
+      return {
+        x: Number(w.map.real_x) + (clientX - vw / 2) / sc,
+        y: Number(w.map.real_y) + (clientY - vh / 2) / sc
+      };
+    }
+    const obs = w.observing;
+    if (!obs) return null;
+    const ox = obs.real_x != null ? Number(obs.real_x) : Number(obs.x) || 0;
+    const oy = obs.real_y != null ? Number(obs.real_y) : Number(obs.y) || 0;
+    return {
+      x: ox + (clientX - vw / 2) / sc,
+      y: oy + (clientY - vh / 2) / sc
+    };
+  }
+  function findDoorAtWorld(wx, wy) {
+    const obs = getObserving();
+    const map = obs && obs.map ? String(obs.map) : "";
+    const G = getG();
+    if (!map || !G || !G.maps || !G.maps[map]) return null;
+    const rawDoors = G.maps[map].doors;
+    if (!Array.isArray(rawDoors)) return null;
+    for (let i = 0; i < rawDoors.length; i++) {
+      const d = rawDoors[i];
+      if (!Array.isArray(d) || d.length < 5) continue;
+      const dx = Number(d[0]);
+      const dy = Number(d[1]);
+      const dw = Math.max(24, Number(d[2]) || 32);
+      const dh = Math.max(24, Number(d[3]) || 32);
+      const toMap = String(d[4] || "");
+      if (!toMap) continue;
+      if (wx >= dx - dw / 2 && wx <= dx + dw / 2 && wy >= dy - dh && wy <= dy + 12) {
+        return toMap;
+      }
+    }
+    return null;
+  }
+  function installWorldClickMove() {
+    if (clickMoveInstalled || typeof window === "undefined") return;
+    clickMoveInstalled = true;
+    let downX = 0;
+    let downY = 0;
+    let downTarget = null;
+    window.addEventListener(
+      "pointerdown",
+      (ev) => {
+        if (ev.button !== 0) return;
+        downX = ev.clientX;
+        downY = ev.clientY;
+        downTarget = ev.target;
+      },
+      true
+    );
+    window.addEventListener(
+      "pointerup",
+      (ev) => {
+        if (ev.button !== 0) return;
+        if (!clickMoveEnabled && !ev.shiftKey) return;
+        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6) return;
+        const el = downTarget;
+        if (!el || el.tagName !== "CANVAS") return;
+        const world = screenToWorldXY(ev.clientX, ev.clientY);
+        if (!world) return;
+        const doorMap = findDoorAtWorld(world.x, world.y);
+        if (doorMap) {
+          travelToMapCommand(doorMap, doorMap);
+        } else {
+          moveToPointCommand(world.x, world.y);
+        }
+      },
+      true
+    );
+  }
+  function listCurrentMapDoors() {
+    const obs = getObserving();
+    const map = obs && obs.map ? String(obs.map) : "";
+    const G = getG();
+    if (!map || !G || !G.maps || !G.maps[map]) return { map, doors: [] };
+    const rawDoors = G.maps[map].doors;
+    if (!Array.isArray(rawDoors)) return { map, doors: [] };
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (let i = 0; i < rawDoors.length; i++) {
+      const d = rawDoors[i];
+      if (!Array.isArray(d) || d.length < 5) continue;
+      const x = Number(d[0]);
+      const y = Number(d[1]);
+      const toMap = String(d[4] || "");
+      const spawn = d.length > 5 ? Number(d[5]) || 0 : 0;
+      if (!toMap) continue;
+      const key = `${toMap}:${spawn}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ toMap, x, y, spawn });
+    }
+    return { map, doors: out };
+  }
+
+  // src/lib/stationAccess.ts
+  var STATION_SELL_DIST = 400;
+  function isBankMap(map) {
+    const m = map != null ? String(map) : "";
+    return m === "bank" || m === "bank_b" || m === "bank_u";
+  }
+  var COMPUTER_NAMES = {
+    computer: true,
+    supercomputer: true
+  };
+  function liveObservingItems() {
+    if (typeof window === "undefined") return null;
+    const obs = window.observing;
+    if (!obs || !Array.isArray(obs.items)) return null;
+    return obs.items;
+  }
+  function observingHasComputer(items) {
+    const bag = items || liveObservingItems();
+    if (!bag) return false;
+    for (let i = 0; i < bag.length; i++) {
+      const it = bag[i];
+      if (it && it.name && COMPUTER_NAMES[String(it.name)]) return true;
+    }
+    return false;
+  }
+  function findNpcCoords(npcId, G) {
+    const g = G || getG();
+    const id = String(npcId || "").trim();
+    if (!g || !g.maps || !id) return null;
+    const mapNames = Object.keys(g.maps);
+    for (let i = 0; i < mapNames.length; i++) {
+      const mapName = mapNames[i];
+      const map = g.maps[mapName];
+      const ref = map && map.ref;
+      if (!ref || !ref[id]) continue;
+      const c = ref[id];
+      const x = Number(c.x);
+      const y = Number(c.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      return {
+        map: String(c.map || mapName),
+        x,
+        y,
+        id: String(c.id || id)
+      };
+    }
+    return null;
+  }
+  function exchangeStationForItem(itemName, G) {
+    const g = G || getG();
+    if (!g) return null;
+    const def = g.items && g.items[itemName];
+    const quest = def && def.quest != null ? String(def.quest) : "";
+    if (quest) {
+      const quests = g.quests;
+      const q = quests && quests[quest];
+      if (q && Number.isFinite(Number(q.x)) && Number.isFinite(Number(q.y))) {
+        return {
+          map: String(q.map || q.in || "main"),
+          x: Number(q.x),
+          y: Number(q.y),
+          id: String(q.id || quest)
+        };
+      }
+      const byNpc = findNpcCoords(quest, g);
+      if (byNpc) return byNpc;
+    }
+    const main = g.maps && g.maps.main;
+    const exch = main && main.exchange;
+    if (exch && Number.isFinite(Number(exch.x)) && Number.isFinite(Number(exch.y))) {
+      return {
+        map: String(exch.map || "main"),
+        x: Number(exch.x),
+        y: Number(exch.y),
+        id: String(exch.id || "exchange")
+      };
+    }
+    return findNpcCoords("exchange", g);
+  }
+  function craftStationForRecipe(outputName, G) {
+    const g = G || getG();
+    if (!g) return null;
+    const craftMap = g.craft;
+    const recipe = craftMap && craftMap[outputName];
+    const quest = recipe && recipe.quest != null ? String(recipe.quest) : "";
+    if (quest) {
+      const byNpc = findNpcCoords(quest, g);
+      if (byNpc) return byNpc;
+    }
+    return findNpcCoords("craftsman", g);
+  }
+  function dismantleStation(G) {
+    return findNpcCoords("craftsman", G || getG());
+  }
+  function mainShrineCoords(kind, G) {
+    const g = G || getG();
+    const main = g && g.maps && g.maps.main;
+    const shrine = main && main[kind];
+    if (shrine && Number.isFinite(Number(shrine.x)) && Number.isFinite(Number(shrine.y))) {
+      return {
+        map: String(shrine.map || "main"),
+        x: Number(shrine.x),
+        y: Number(shrine.y),
+        id: String(shrine.id || kind)
+      };
+    }
+    return findNpcCoords(kind, g);
+  }
+  function upgradeStation(G) {
+    return mainShrineCoords("upgrade", G);
+  }
+  function compoundStation(G) {
+    return mainShrineCoords("compound", G);
+  }
+  var VENDOR_SELL_PREF = [
+    "basics",
+    "scrolls",
+    "fancypots",
+    "pots",
+    "wbartender",
+    "tbartender"
+  ];
+  function vendorSellPrefRank(id) {
+    if (!id) return 999;
+    const i = VENDOR_SELL_PREF.indexOf(id);
+    return i >= 0 ? i : 100;
+  }
+  function isGoldMerchantNpc(npc) {
+    if (!npc || npc.role !== "merchant") return false;
+    if (!Array.isArray(npc.items) || !npc.items.length) return false;
+    for (let i = 0; i < npc.items.length; i++) {
+      if (npc.items[i]) return true;
+    }
+    return false;
+  }
+  function pushVendorStation(out, seen, station) {
+    const key = String(station.map) + "|" + String(station.id || "") + "|" + station.x + "|" + station.y;
+    if (seen[key]) return;
+    seen[key] = true;
+    out.push(station);
+  }
+  function listVendorSellStations(G) {
+    const g = G || getG();
+    if (!g || !g.maps) return [];
+    const out = [];
+    const seen = {};
+    const mapNames = Object.keys(g.maps);
+    for (let i = 0; i < mapNames.length; i++) {
+      const mapName = mapNames[i];
+      const map = g.maps[mapName];
+      if (!map) continue;
+      const merchants = map.merchants;
+      if (Array.isArray(merchants) && merchants.length) {
+        for (let j = 0; j < merchants.length; j++) {
+          const c = merchants[j];
+          if (!c) continue;
+          const id = c.id != null ? String(c.id) : "";
+          const npc = id && g.npcs ? g.npcs[id] : null;
+          if (!isGoldMerchantNpc(npc)) continue;
+          const x = Number(c.x);
+          const y = Number(c.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          pushVendorStation(out, seen, {
+            map: String(c.map || mapName),
+            x,
+            y,
+            id: id || void 0
+          });
+        }
+        continue;
+      }
+      const npcs = map.npcs;
+      if (Array.isArray(npcs)) {
+        for (let j = 0; j < npcs.length; j++) {
+          const entry = npcs[j];
+          if (!entry || entry.id == null) continue;
+          const id = String(entry.id);
+          const npc = g.npcs ? g.npcs[id] : null;
+          if (!isGoldMerchantNpc(npc)) continue;
+          const pos = entry.position;
+          if (pos && pos.length >= 2) {
+            const x = Number(pos[0]);
+            const y = Number(pos[1]);
+            if (Number.isFinite(x) && Number.isFinite(y)) {
+              pushVendorStation(out, seen, { map: mapName, x, y, id });
+              continue;
+            }
+          }
+          const fromRef = findNpcCoords(id, g);
+          if (fromRef) pushVendorStation(out, seen, fromRef);
+        }
+      }
+    }
+    if (!out.length && g.npcs) {
+      const ids = Object.keys(g.npcs);
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        if (!isGoldMerchantNpc(g.npcs[id])) continue;
+        const coords = findNpcCoords(id, g);
+        if (coords) pushVendorStation(out, seen, coords);
+      }
+    }
+    return out;
+  }
+  function findVendorSellStation(G, entity) {
+    var _a;
+    const g = G || getG();
+    const stations = listVendorSellStations(g);
+    if (!stations.length) {
+      for (let i = 0; i < VENDOR_SELL_PREF.length; i++) {
+        const coords = findNpcCoords(VENDOR_SELL_PREF[i], g);
+        if (coords) return coords;
+      }
+      return null;
+    }
+    const ent = resolveObservedEntity(entity);
+    const entMap = ent && ent.map != null && String(ent.map) ? String(ent.map) : "";
+    const sameMap = entMap ? stations.filter((s) => s.map === entMap) : [];
+    const pool = sameMap.length ? sameMap : stations;
+    if (!ent || !Number.isFinite(Number((_a = ent.x) != null ? _a : ent.real_x))) {
+      let best2 = null;
+      let bestRank2 = Infinity;
+      for (let i = 0; i < pool.length; i++) {
+        const s = pool[i];
+        const rank = vendorSellPrefRank(s.id);
+        if (rank < bestRank2) {
+          bestRank2 = rank;
+          best2 = s;
+        }
+      }
+      return best2 || pool[0] || null;
+    }
+    let best = null;
+    let bestDist = Infinity;
+    let bestRank = Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const s = pool[i];
+      const dist = distToStation(ent, s);
+      const rank = vendorSellPrefRank(s.id);
+      if (!best || dist < bestDist - 0.5 || Math.abs(dist - bestDist) <= 0.5 && rank < bestRank) {
+        best = s;
+        bestDist = dist;
+        bestRank = rank;
+      }
+    }
+    return best;
+  }
+  function findVendorCoordsForItem(itemName, G) {
+    const g = G || getG();
+    const name = String(itemName || "").trim();
+    if (!g || !name) return null;
+    if (g.maps) {
+      const mapNames = Object.keys(g.maps);
+      for (let i = 0; i < mapNames.length; i++) {
+        const mapName = mapNames[i];
+        const map = g.maps[mapName];
+        const locs = map && map.items && map.items[name];
+        if (!locs || !locs.length) continue;
+        const c = locs[0];
+        const x = Number(c.x);
+        const y = Number(c.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        return {
+          map: String(c.map || mapName),
+          x,
+          y,
+          id: String(c.id || name)
+        };
+      }
+    }
+    if (g.npcs) {
+      const npcIds = Object.keys(g.npcs);
+      for (let i = 0; i < npcIds.length; i++) {
+        const id = npcIds[i];
+        const npc = g.npcs[id];
+        if (!npc || !Array.isArray(npc.items)) continue;
+        let hit = false;
+        for (let j = 0; j < npc.items.length; j++) {
+          if (npc.items[j] === name) {
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) continue;
+        const coords = findNpcCoords(id, g);
+        if (coords) return coords;
+      }
+    }
+    return findNpcCoords("scrolls", g);
+  }
+  function distToStation(ent, station) {
+    var _a, _b, _c, _d;
+    if (typeof window !== "undefined" && typeof window.simple_distance === "function") {
+      return simpleDistance(ent, station);
+    }
+    const ax = (_b = (_a = ent.real_x) != null ? _a : ent.x) != null ? _b : 0;
+    const ay = (_d = (_c = ent.real_y) != null ? _c : ent.y) != null ? _d : 0;
+    const dx = Number(ax) - station.x;
+    const dy = Number(ay) - station.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function entityAtStation(ent, station) {
+    if (!ent || !station) return { inRange: false };
+    const entMap = ent.map != null ? String(ent.map) : "";
+    if (entMap && entMap !== station.map) return { inRange: false };
+    const dist = distToStation(ent, station);
+    if (!Number.isFinite(dist)) return { inRange: false };
+    return { inRange: dist <= STATION_SELL_DIST, dist };
+  }
+  function resolveObservedEntity(explicit) {
+    if (explicit !== void 0) return explicit;
+    if (typeof window === "undefined") return null;
+    try {
+      return getObserving() || window.observing || null;
+    } catch (e2) {
+      return window.observing || null;
+    }
+  }
+  function evaluateStationAccess(station, options) {
+    const hasComputer = observingHasComputer(options && options.items);
+    const ent = resolveObservedEntity(options && options.entity);
+    if (isBankMap(ent && ent.map)) {
+      return {
+        ok: false,
+        hasComputer,
+        inRange: false,
+        inBank: true,
+        station,
+        reason: "Cannot use shrine in bank \u2014 will leave bank first"
+      };
+    }
+    if (hasComputer) {
+      return {
+        ok: true,
+        hasComputer: true,
+        inRange: true,
+        station
+      };
+    }
+    const { inRange, dist } = entityAtStation(ent, station);
+    if (inRange) {
+      return {
+        ok: true,
+        hasComputer: false,
+        inRange: true,
+        station
+      };
+    }
+    const where = station ? station.id || station.map : "station";
+    const distLabel = dist != null && Number.isFinite(dist) ? ` \xB7 ${Math.round(dist)}px` : "";
+    return {
+      ok: false,
+      hasComputer: false,
+      inRange: false,
+      station,
+      reason: station ? `Need computer or within ${STATION_SELL_DIST}px of ${where}${distLabel}` : "Need computer or a nearby station"
+    };
+  }
+
+  // src/ui/chrome/travelMenuDialog.ts
+  var FAV_STORAGE_KEY = "ecu_travel_favorites_v1";
+  function loadFavorites() {
+    try {
+      const raw = window.localStorage.getItem(FAV_STORAGE_KEY);
+      if (!raw) return /* @__PURE__ */ new Set();
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? new Set(arr.map(String)) : /* @__PURE__ */ new Set();
+    } catch (e2) {
+      return /* @__PURE__ */ new Set();
+    }
+  }
+  function saveFavorites(favs) {
+    try {
+      window.localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(favs)));
+    } catch (e2) {
+    }
+  }
+  var cssInjected3 = false;
+  var activeWindow = null;
+  function ensureCss2() {
+    if (cssInjected3) return;
+    cssInjected3 = true;
+    const style = document.createElement("style");
+    style.id = "ecu-travel-menu-css";
+    style.textContent = `
+.ecu-trv {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9500;
+  width: min(540px, 95vw);
+  height: min(560px, 86vh);
+  display: flex;
+  flex-direction: column;
+  background: #0e0e0e;
+  border: 2px solid #555;
+  border-radius: 2px;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.88);
+  color: #e8e8e8;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+.ecu-trv * {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a #111;
+}
+.ecu-trv__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #161616;
+  border-bottom: 1px solid #333;
+  cursor: move;
+  user-select: none;
+}
+.ecu-trv__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #e8c96a;
+}
+.ecu-trv__pos {
+  font-size: 11px;
+  color: #888;
+  font-variant-numeric: tabular-nums;
+  margin-left: 8px;
+}
+.ecu-trv__topBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #121212;
+  border-bottom: 1px solid #2a2a2a;
+  flex-wrap: wrap;
+}
+.ecu-trv__search {
+  flex: 1 1 160px;
+  min-width: 120px;
+  height: 28px;
+  padding: 0 8px;
+  background: #0a0a0a;
+  border: 1px solid #444;
+  border-radius: 2px;
+  color: #eee;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.ecu-trv__tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px;
+  background: #141414;
+  border-bottom: 1px solid #2a2a2a;
+}
+.ecu-trv__tab {
+  height: 26px;
+  padding: 0 10px;
+  background: #1a1a1a;
+  border: 1px solid #383838;
+  border-radius: 2px;
+  color: #aaa;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ecu-trv__tab.is-on {
+  background: #241f12;
+  border-color: #c9a227;
+  color: #e8c96a;
+}
+.ecu-trv__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ecu-trv__secLabel {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #888;
+  margin-bottom: 5px;
+}
+.ecu-trv__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 5px;
+}
+.ecu-trv__btn {
+  min-height: 30px;
+  padding: 4px 8px;
+  background: #171717;
+  border: 1px solid #333;
+  border-radius: 2px;
+  color: #e4e4e4;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  overflow: hidden;
+}
+.ecu-trv__btnIco {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.ecu-trv__btn:hover {
+  background: #222;
+  border-color: #666;
+}
+.ecu-trv__btnText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-trv__btnSub {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #777;
+  flex-shrink: 0;
+}
+.ecu-trv__star {
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  color: #555;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.ecu-trv__star:hover {
+  color: #c9a227;
+}
+.ecu-trv__star.is-on {
+  color: #f5de8a;
+}
+.ecu-trv__btn.is-accent {
+  border-color: #7a6830;
+  background: #221e14;
+  color: #e8c96a;
+  justify-content: center;
+}
+.ecu-trv__btn.is-danger {
+  border-color: #7a3b3b;
+  background: #241414;
+  color: #f09e9e;
+  justify-content: center;
+}
+@media (max-width: 640px) {
+  .ecu-trv {
+    width: 100vw;
+    height: 88dvh;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    transform: none;
+    border-radius: 10px 10px 0 0;
+  }
+  .ecu-trv__btn {
+    min-height: 40px;
+  }
+}
+`;
+    document.head.appendChild(style);
+  }
+  function showTravelMenuDialog() {
+    var _a, _b;
+    if (activeWindow && activeWindow.isConnected) {
+      activeWindow.remove();
+      activeWindow = null;
+      return;
+    }
+    ensureCss2();
+    installWorldClickMove();
+    const obs = getObserving();
+    const G = getG();
+    let activeTab = "quick";
+    const favorites = loadFavorites();
+    const toggleFav = (favId) => {
+      if (favorites.has(favId)) favorites.delete(favId);
+      else favorites.add(favId);
+      saveFavorites(favorites);
+      paint();
+    };
+    const panel = document.createElement("div");
+    panel.className = "ecu-trv";
+    activeWindow = panel;
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      panel.remove();
+      if (activeWindow === panel) activeWindow = null;
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    const head = document.createElement("div");
+    head.className = "ecu-trv__head";
+    head.addEventListener("mousedown", (ev) => {
+      var _a2;
+      if ((_a2 = ev.target) == null ? void 0 : _a2.closest("button")) return;
+      ev.preventDefault();
+      const rect = panel.getBoundingClientRect();
+      panel.style.transform = "none";
+      panel.style.left = `${rect.left}px`;
+      panel.style.top = `${rect.top}px`;
+      const startX = ev.clientX - rect.left;
+      const startY = ev.clientY - rect.top;
+      const onMove = (me) => {
+        panel.style.left = `${Math.max(0, Math.min(window.innerWidth - 80, me.clientX - startX))}px`;
+        panel.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, me.clientY - startY))}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+    const leftHead = document.createElement("div");
+    const titleEl = document.createElement("span");
+    titleEl.className = "ecu-trv__title";
+    titleEl.textContent = "Travel";
+    const posEl = document.createElement("span");
+    posEl.className = "ecu-trv__pos";
+    posEl.textContent = obs && obs.map ? `${obs.map} (${Math.round(Number(obs.x) || 0)}, ${Math.round(Number(obs.y) || 0)})` : "";
+    leftHead.appendChild(titleEl);
+    leftHead.appendChild(posEl);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ecu-trv__btn";
+    closeBtn.textContent = "Close";
+    closeBtn.addEventListener("click", close);
+    head.appendChild(leftHead);
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+    const topBar = document.createElement("div");
+    topBar.className = "ecu-trv__topBar";
+    const townBtn = document.createElement("button");
+    townBtn.type = "button";
+    townBtn.className = "ecu-trv__btn is-accent";
+    townBtn.textContent = "Town";
+    townBtn.addEventListener("click", () => {
+      useTownCommand();
+      close();
+    });
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "ecu-trv__btn is-danger";
+    stopBtn.textContent = "Stop";
+    stopBtn.addEventListener("click", () => {
+      stopMoveCommand();
+    });
+    const clickMoveBtn = document.createElement("button");
+    clickMoveBtn.type = "button";
+    const syncClickMoveBtn = () => {
+      const on = isClickMoveEnabled();
+      clickMoveBtn.className = "ecu-trv__btn" + (on ? " is-accent" : "");
+      clickMoveBtn.textContent = on ? "Click-Move: ON" : "Click-Move: OFF";
+      clickMoveBtn.title = "When ON, left-clicking the map moves your character (or enters a door). Shift+Click always works.";
+    };
+    syncClickMoveBtn();
+    clickMoveBtn.addEventListener("click", () => {
+      setClickMoveEnabled(!isClickMoveEnabled());
+      syncClickMoveBtn();
+    });
+    const searchInput = document.createElement("input");
+    searchInput.type = "search";
+    searchInput.className = "ecu-trv__search";
+    searchInput.placeholder = "Search maps, NPCs, monsters\u2026";
+    topBar.appendChild(townBtn);
+    topBar.appendChild(stopBtn);
+    topBar.appendChild(clickMoveBtn);
+    topBar.appendChild(searchInput);
+    panel.appendChild(topBar);
+    const tabsBar = document.createElement("div");
+    tabsBar.className = "ecu-trv__tabs";
+    const tabDefs = [
+      { id: "quick", label: "Quick & Doors" },
+      { id: "maps", label: "Maps" },
+      { id: "npcs", label: "NPCs" },
+      { id: "monsters", label: "Monsters" }
+    ];
+    const tabBtns = tabDefs.map((td2) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ecu-trv__tab";
+      b.textContent = td2.label;
+      b.addEventListener("click", () => {
+        activeTab = td2.id;
+        paint();
+      });
+      tabsBar.appendChild(b);
+      return { id: td2.id, btn: b };
+    });
+    panel.appendChild(tabsBar);
+    const body = document.createElement("div");
+    body.className = "ecu-trv__body";
+    panel.appendChild(body);
+    const { map: curMap, doors } = listCurrentMapDoors();
+    const uniqueDoorMaps = Array.from(new Set(doors.map((d) => d.toMap)));
+    const quickPlaces = [
+      { label: "Main", sub: "main", run: () => travelToMapCommand("main", "Main") },
+      {
+        label: "Upgrade / Cmp",
+        sub: "main",
+        run: () => {
+          const st = upgradeStation(G);
+          if (st) travelToCoordsCommand(st, "Upgrade Shrine");
+          else travelToMapCommand("main", "Upgrade Shrine");
+        }
+      },
+      { label: "Bank", sub: "bank", run: () => travelToMapCommand("bank", "Bank") },
+      { label: "Bank Basement", sub: "bank_b", run: () => travelToMapCommand("bank_b", "Bank Basement") },
+      { label: "Bank Underground", sub: "bank_u", run: () => travelToMapCommand("bank_u", "Bank Underground") },
+      {
+        label: "Scrolls",
+        sub: "npc",
+        run: () => {
+          const st = findNpcCoords("scrolls", G);
+          if (st) travelToCoordsCommand(st, "Scrolls");
+          else travelToMapCommand("main", "Scrolls");
+        }
+      },
+      {
+        label: "Ponty",
+        sub: "npc",
+        run: () => {
+          const st = findNpcCoords("secondhands", G);
+          if (st) travelToCoordsCommand(st, "Ponty");
+          else travelToMapCommand("main", "Ponty");
+        }
+      },
+      {
+        label: "Exchange",
+        sub: "npc",
+        run: () => {
+          const st = findNpcCoords("exchange", G);
+          if (st) travelToCoordsCommand(st, "Exchange");
+          else travelToMapCommand("main", "Exchange");
+        }
+      },
+      {
+        label: "Craftsman",
+        sub: "npc",
+        run: () => {
+          const st = findNpcCoords("craftsman", G);
+          if (st) travelToCoordsCommand(st, "Craftsman");
+          else travelToMapCommand("main", "Craftsman");
+        }
+      }
+    ];
+    const allMaps = [];
+    const allNpcs = [];
+    const allMonsters = [];
+    if (G && G.maps) {
+      const mapKeys = Object.keys(G.maps).sort();
+      const seenNpc = /* @__PURE__ */ new Set();
+      const seenMon = /* @__PURE__ */ new Set();
+      for (let i = 0; i < mapKeys.length; i++) {
+        const mId = mapKeys[i];
+        const m = G.maps[mId];
+        if (!m || m.ignore) continue;
+        allMaps.push({ id: mId, name: m.name || mId });
+        if (Array.isArray(m.npcs)) {
+          for (const n of m.npcs) {
+            if (!n || !n.id || !Array.isArray(n.position) || n.position.length < 2) continue;
+            const k = `${n.id}@${mId}`;
+            if (seenNpc.has(k)) continue;
+            seenNpc.add(k);
+            const npcDef = (_a = G.npcs) == null ? void 0 : _a[n.id];
+            allNpcs.push({
+              id: n.id,
+              name: (npcDef == null ? void 0 : npcDef.name) || n.id,
+              skin: npcDef == null ? void 0 : npcDef.skin,
+              map: mId,
+              x: Number(n.position[0]) || 0,
+              y: Number(n.position[1]) || 0
+            });
+          }
+        }
+        if (Array.isArray(m.monsters)) {
+          for (const mon of m.monsters) {
+            if (!mon || !mon.type) continue;
+            const b = mon.boundary || (Array.isArray(mon.boundaries) ? mon.boundaries[0] : null);
+            if (!Array.isArray(b) || b.length < 4) continue;
+            const k = `${mon.type}@${mId}`;
+            if (seenMon.has(k)) continue;
+            seenMon.add(k);
+            const mDef = (_b = G.monsters) == null ? void 0 : _b[mon.type];
+            allMonsters.push({
+              id: mon.type,
+              name: (mDef == null ? void 0 : mDef.name) || mon.type,
+              map: mId,
+              x: Math.round((Number(b[0]) + Number(b[2])) / 2),
+              y: Math.round((Number(b[1]) + Number(b[3])) / 2)
+            });
+          }
+        }
+      }
+      allNpcs.sort((a, b) => a.name.localeCompare(b.name));
+      allMonsters.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    const renderSection2 = (heading, items) => {
+      if (!items.length) return;
+      const sec = document.createElement("div");
+      const lbl = document.createElement("div");
+      lbl.className = "ecu-trv__secLabel";
+      lbl.textContent = heading;
+      const grid = document.createElement("div");
+      grid.className = "ecu-trv__grid";
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "ecu-trv__btn";
+        b.title = it.sub ? `${it.label} (${it.sub})` : it.label;
+        if (it.iconHtml) {
+          const ico = document.createElement("span");
+          ico.className = "ecu-trv__btnIco";
+          ico.innerHTML = it.iconHtml;
+          b.appendChild(ico);
+        }
+        const t = document.createElement("span");
+        t.className = "ecu-trv__btnText";
+        t.textContent = it.label;
+        b.appendChild(t);
+        if (it.sub) {
+          const s = document.createElement("span");
+          s.className = "ecu-trv__btnSub";
+          s.textContent = it.sub;
+          b.appendChild(s);
+        }
+        if (it.favId) {
+          const isFav = favorites.has(it.favId);
+          const star = document.createElement("span");
+          star.className = "ecu-trv__star" + (isFav ? " is-on" : "");
+          star.textContent = isFav ? "\u2605" : "\u2606";
+          star.title = isFav ? "Remove favorite" : "Add to favorites";
+          star.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            toggleFav(it.favId);
+          });
+          b.appendChild(star);
+        }
+        b.addEventListener("click", () => {
+          it.run();
+          close();
+        });
+        grid.appendChild(b);
+      }
+      sec.appendChild(lbl);
+      sec.appendChild(grid);
+      body.appendChild(sec);
+    };
+    const paint = () => {
+      for (const tb of tabBtns) tb.btn.classList.toggle("is-on", tb.id === activeTab);
+      const q = searchInput.value.trim().toLowerCase();
+      body.innerHTML = "";
+      const allFavEntries = [
+        ...allMaps.map((m) => ({
+          favId: `map:${m.id}`,
+          label: m.name,
+          sub: m.id,
+          iconHtml: void 0,
+          run: () => travelToMapCommand(m.id, m.name)
+        })),
+        ...allNpcs.map((n) => ({
+          favId: `npc:${n.id}@${n.map}`,
+          label: n.name,
+          sub: n.map,
+          iconHtml: n.skin ? skinSheetHtml(n.skin, 24) : void 0,
+          run: () => travelToCoordsCommand({ map: n.map, x: n.x, y: n.y }, n.name)
+        })),
+        ...allMonsters.map((m) => ({
+          favId: `mon:${m.id}@${m.map}`,
+          label: m.name,
+          sub: m.map,
+          iconHtml: monsterIconHtml(m.id, 24),
+          run: () => travelToCoordsCommand({ map: m.map, x: m.x, y: m.y }, m.name)
+        }))
+      ];
+      if (activeTab === "quick" || q) {
+        const favItems = allFavEntries.filter(
+          (e2) => favorites.has(e2.favId) && (!q || e2.label.toLowerCase().includes(q) || e2.sub && e2.sub.toLowerCase().includes(q))
+        );
+        renderSection2("Favorites", favItems);
+        const doorItems = uniqueDoorMaps.filter((m) => !q || m.toLowerCase().includes(q)).map((m) => ({
+          label: `\u2192 ${m}`,
+          run: () => travelToMapCommand(m, m)
+        }));
+        renderSection2(curMap ? `Doors on ${curMap}` : "Doors", doorItems);
+        const quickFiltered = quickPlaces.filter(
+          (p) => !q || p.label.toLowerCase().includes(q) || p.sub.toLowerCase().includes(q)
+        );
+        renderSection2("Quick Destinations", quickFiltered);
+      }
+      if (activeTab === "maps" || q) {
+        const mapItems = allMaps.filter((m) => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)).map((m) => ({
+          favId: `map:${m.id}`,
+          label: m.name,
+          sub: m.id,
+          run: () => travelToMapCommand(m.id, m.name)
+        }));
+        renderSection2("Maps", mapItems);
+      }
+      if (activeTab === "npcs" || q) {
+        const npcItems = allNpcs.filter(
+          (n) => !q || n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q) || n.map.toLowerCase().includes(q)
+        ).slice(0, q ? 40 : 120).map((n) => ({
+          favId: `npc:${n.id}@${n.map}`,
+          label: n.name,
+          sub: n.map,
+          iconHtml: n.skin ? skinSheetHtml(n.skin, 24) : void 0,
+          run: () => travelToCoordsCommand({ map: n.map, x: n.x, y: n.y }, n.name)
+        }));
+        renderSection2("NPCs", npcItems);
+      }
+      if (activeTab === "monsters" || q) {
+        const monItems = allMonsters.filter(
+          (m) => !q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || m.map.toLowerCase().includes(q)
+        ).slice(0, q ? 40 : 150).map((m) => ({
+          favId: `mon:${m.id}@${m.map}`,
+          label: m.name,
+          sub: m.map,
+          iconHtml: monsterIconHtml(m.id, 24),
+          run: () => travelToCoordsCommand({ map: m.map, x: m.x, y: m.y }, m.name)
+        }));
+        renderSection2("Monsters", monItems);
+      }
+    };
+    searchInput.addEventListener("input", paint);
+    paint();
+    document.body.appendChild(panel);
+  }
+
   // src/host/bank/bankSession.ts
   var openListeners3 = [];
   var viewCueListeners = [];
@@ -28874,7 +30155,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     items46: "bank_u",
     items47: "bank_u"
   };
-  function lit4(value) {
+  function lit5(value) {
     return JSON.stringify(String(value));
   }
   function bankPackMap(pack) {
@@ -28901,28 +30182,29 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   function buildEnsureBankFloorJs(wantMap) {
     const want = String(wantMap || "bank").trim() || "bank";
     return [
-      `var __want=${lit4(want)};`,
+      `var __want=${lit5(want)};`,
       `var __onBank=character.map==="bank"||character.map==="bank_b"||character.map==="bank_u";`,
       `if(!(character.bank&&character.map===__want)){`,
       `if(!__onBank){`,
-      `game_log(${lit4(commLogText("bank \xB7 smart_move \u2192 bank"))});`,
-      `try{await smart_move("bank");}catch(__e){game_log(${lit4(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
+      `game_log(${lit5(commLogText("bank \xB7 smart_move \u2192 bank"))});`,
+      `try{await smart_move("bank");}catch(__e){game_log(${lit5(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
       `}`,
       `if(__want!=="bank"&&character.map!==__want){`,
       `if(character.map!=="bank"){`,
-      `game_log(${lit4(commLogText("bank \xB7 smart_move \u2192 bank (via main)"))});`,
-      `try{await smart_move("bank");}catch(__e){game_log(${lit4(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
+      `game_log(${lit5(commLogText("bank \xB7 smart_move \u2192 bank (via main)"))});`,
+      `try{await smart_move("bank");}catch(__e){game_log(${lit5(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
       `}`,
       `if(character.map!==__want){`,
-      `game_log(${lit4(commLogText("bank \xB7 smart_move \u2192 " + want))});`,
-      `try{await smart_move(__want);}catch(__e){game_log(${lit4(commLogText("bank \xB7 smart_move floor failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
+      `game_log(${lit5(commLogText("bank \xB7 smart_move \u2192 " + want))});`,
+      `try{await smart_move(__want);}catch(__e){game_log(${lit5(commLogText("bank \xB7 smart_move floor failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
       `}`,
       `}`,
       `if(__want==="bank"&&character.map!=="bank"){`,
-      `game_log(${lit4(commLogText("bank \xB7 smart_move \u2192 bank"))});`,
-      `try{await smart_move("bank");}catch(__e){game_log(${lit4(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
+      `game_log(${lit5(commLogText("bank \xB7 smart_move \u2192 bank"))});`,
+      `try{await smart_move("bank");}catch(__e){game_log(${lit5(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
       `}`,
-      `if(!character.bank||character.map!==__want){game_log(${lit4(commLogText("bank \xB7 vault not open on " + want))});return;}`,
+      `for(var __bw=0;__bw<20&&(!character.bank||character.map!==__want);__bw++){await sleep(150);}`,
+      `if(!character.bank||character.map!==__want){game_log(${lit5(commLogText("bank \xB7 vault not open on " + want))});return;}`,
       `}`
     ].join("");
   }
@@ -28931,10 +30213,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       `var __onBank=character.map==="bank"||character.map==="bank_b"||character.map==="bank_u";`,
       `if(!character.bank){`,
       `if(!__onBank){`,
-      `game_log(${lit4(commLogText("bank \xB7 smart_move \u2192 bank"))});`,
-      `try{await smart_move("bank");}catch(__e){game_log(${lit4(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
+      `game_log(${lit5(commLogText("bank \xB7 smart_move \u2192 bank"))});`,
+      `try{await smart_move("bank");}catch(__e){game_log(${lit5(commLogText("bank \xB7 smart_move bank failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
       `}`,
-      `if(!character.bank){game_log(${lit4(commLogText("bank \xB7 vault not open"))});return;}`,
+      `for(var __bw=0;__bw<20&&!character.bank;__bw++){await sleep(150);}`,
+      `if(!character.bank){game_log(${lit5(commLogText("bank \xB7 vault not open"))});return;}`,
       `}`
     ].join("");
   }
@@ -28944,51 +30227,105 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const mapHint = bankPackMap(packId) || "bank";
     if (!packId || slot < 0) {
       return wrapCommandScript(
-        `game_log(${lit4(commLogText("bank-retrieve aborted \u2014 bad pack/slot"))});`
+        `game_log(${lit5(commLogText("bank-retrieve aborted \u2014 bad pack/slot"))});`
       );
     }
     const inv = options && options.inv != null && Number.isFinite(options.inv) ? Number(options.inv) | 0 : -1;
     const expect = options && options.expectName ? String(options.expectName) : "";
     const parts = [
       buildEnsureBankFloorJs(mapHint),
-      `var __pack=character.bank[${lit4(packId)}];`,
-      `if(!__pack){game_log(${lit4(commLogText("bank-retrieve \xB7 pack locked or wrong vault"))});return;}`,
+      `var __pack=character.bank[${lit5(packId)}];`,
+      `if(!__pack){game_log(${lit5(commLogText("bank-retrieve \xB7 pack locked or wrong vault"))});return;}`,
       `var __it=__pack[${slot}];`,
-      `if(!__it||!__it.name||__it.name==="placeholder"){game_log(${lit4(commLogText("bank-retrieve \xB7 empty slot"))});return;}`
+      `if(!__it||!__it.name||__it.name==="placeholder"){game_log(${lit5(commLogText("bank-retrieve \xB7 empty slot"))});return;}`
     ];
     if (expect) {
       parts.push(
-        `if(__it.name!==${lit4(expect)}){game_log(${lit4(commLogText("bank-retrieve \xB7 item mismatch (refresh Bank)"))});return;}`
+        `if(__it.name!==${lit5(expect)}){game_log(${lit5(commLogText("bank-retrieve \xB7 item mismatch (refresh Bank)"))});return;}`
       );
     }
     parts.push(
-      `try{await bank_retrieve(${lit4(packId)},${slot},${inv});game_log(${lit4(commLogText("bank-retrieve ok \xB7 " + packId + "[" + slot + "]"))});}`,
-      `catch(__e){game_log(${lit4(commLogText("bank-retrieve failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+      `try{await bank_retrieve(${lit5(packId)},${slot},${inv});game_log(${lit5(commLogText("bank-retrieve ok \xB7 " + packId + "[" + slot + "]"))});}`,
+      `catch(__e){game_log(${lit5(commLogText("bank-retrieve failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
     );
     return wrapCommandScript(parts.join(""));
   }
   function bankRetrieveCommand(pack, packSlot, options) {
+    var _a;
     const script = buildBankRetrieveScript(pack, packSlot, options);
     const ok = emitObserverCommand(
       script,
       `bank-retrieve ${pack}[${packSlot}]`
     );
     if (!ok) return false;
+    const obsMap = typeof window !== "undefined" ? String(((_a = window.observing) == null ? void 0 : _a.map) || "") : "";
+    const wantMap = bankPackMap(pack) || "bank";
+    const needTravel = obsMap !== wantMap;
+    const label = (options == null ? void 0 : options.expectName) ? (needTravel ? "Traveling & withdrawing " : "Withdrawing ") + options.expectName : needTravel ? "Traveling & withdrawing\u2026" : "Withdrawing\u2026";
+    showBatchProgressToast({
+      label,
+      total: 1,
+      durationMs: needTravel ? 4500 : 1200
+    });
     scheduleBankAndBagRefresh();
     return true;
   }
   function buildBankStoreScript(fp, options) {
     const pack = options && options.pack != null ? String(options.pack).trim() : "";
     const packSlot = options && options.packSlot != null && Number.isFinite(options.packSlot) ? Number(options.packSlot) | 0 : -1;
-    const storeCall = pack ? `await bank_store(__slot,${lit4(pack)},${packSlot})` : `await bank_store(__slot)`;
-    const okLabel = pack ? commLogText("bank-store ok \xB7 " + fp.name + " \u2192 " + pack) : commLogText("bank-store ok \xB7 " + fp.name);
-    const ensure = pack ? buildEnsureBankFloorJs(bankPackMap(pack) || "bank") : buildEnsureAnyBankJs();
+    const floor = options && options.floor ? options.floor : "";
+    if (pack || floor) {
+      const targetMap = pack ? bankPackMap(pack) || "bank" : floor;
+      const storeCall = pack ? `await bank_store(__slot,${lit5(pack)},${packSlot})` : `await bank_store(__slot)`;
+      const okLabel = commLogText(
+        "bank-store ok \xB7 " + fp.name + " \u2192 " + (pack || targetMap)
+      );
+      return wrapCommandScript(
+        [
+          buildEnsureBankFloorJs(targetMap),
+          resolveInvSlotJs(fp),
+          `try{${storeCall};game_log(${lit5(okLabel)});}`,
+          `catch(__e){game_log(${lit5(commLogText("bank-store failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+        ].join("")
+      );
+    }
     return wrapCommandScript(
       [
-        ensure,
+        buildEnsureAnyBankJs(),
         resolveInvSlotJs(fp),
-        `try{${storeCall};game_log(${lit4(okLabel)});}`,
-        `catch(__e){game_log(${lit4(commLogText("bank-store failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+        `var __it=character.items[__slot];`,
+        `var __def=__it&&G.items&&G.items[__it.name];`,
+        `var __stackCap=__def&&__def.s?Number(__def.s):0;`,
+        `var __itQ=__it&&__it.q!=null?Number(__it.q):1;`,
+        `var __itP=__it&&__it.p!=null?String(__it.p):"";`,
+        `var __packMap=function(pk){var m=/^items(\\d+)$/.exec(pk);if(!m)return "bank";var n=Number(m[1]);if(n<=7)return "bank";if(n<=23)return "bank_b";return "bank_u";};`,
+        `var __packs=Object.keys(character.bank||{}).filter(function(k){return /^items\\d+$/.test(k)&&Array.isArray(character.bank[k]);});`,
+        `__packs.sort(function(a,b){var ma=__packMap(a)===character.map?0:1,mb=__packMap(b)===character.map?0:1;if(ma!==mb)return ma-mb;return Number(a.slice(5))-Number(b.slice(5));});`,
+        `var __bestPack="",__bestIdx=-1;`,
+        `if(__stackCap>0){`,
+        `for(var __pi=0;__pi<__packs.length&&!__bestPack;__pi++){`,
+        `var __pk=__packs[__pi],__arr=character.bank[__pk];`,
+        `for(var __si=0;__si<__arr.length;__si++){`,
+        `var __s=__arr[__si];`,
+        `if(!__s||__s.name!==__it.name)continue;`,
+        `if((__s.p!=null?String(__s.p):"")!==__itP)continue;`,
+        `if(((__s.q!=null?Number(__s.q):1)+__itQ)<=__stackCap){__bestPack=__pk;__bestIdx=__si;break;}`,
+        `}}}`,
+        `if(!__bestPack){`,
+        `for(var __pi2=0;__pi2<__packs.length&&!__bestPack;__pi2++){`,
+        `var __pk2=__packs[__pi2],__arr2=character.bank[__pk2];`,
+        `for(var __si2=0;__si2<__arr2.length;__si2++){`,
+        `if(!__arr2[__si2]){__bestPack=__pk2;__bestIdx=__si2;break;}`,
+        `}}}`,
+        `if(!__bestPack){game_log(${lit5(commLogText("bank-store failed \xB7 all bank packs full"))});return;}`,
+        `var __targetFl=__packMap(__bestPack);`,
+        `if(character.map!==__targetFl){`,
+        `try{if(character.map!=="bank"&&__targetFl!=="bank"){await smart_move("bank");}await smart_move(__targetFl);`,
+        `for(var __bw2=0;__bw2<20&&(!character.bank||character.map!==__targetFl);__bw2++){await sleep(150);}`,
+        `}catch(__e){game_log(${lit5(commLogText("bank-store travel failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`,
+        `}`,
+        `try{await bank_store(__slot,__bestPack,__bestIdx);game_log(${lit5(commLogText("bank-store ok \xB7 " + fp.name + " \u2192 "))}+__bestPack+"["+__bestIdx+"]");}`,
+        `catch(__e2){game_log(${lit5(commLogText("bank-store failed"))}+(__e2&&__e2.reason?(" \xB7 "+__e2.reason):""));}`
       ].join("")
     );
   }
@@ -28999,13 +30336,80 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       `bank-store ${fp.name}`
     );
     if (!ok) return false;
+    showBatchProgressToast({
+      label: `Depositing ${fp.name}\u2026`,
+      total: 1,
+      durationMs: 2500
+    });
+    scheduleBankAndBagRefresh();
+    return true;
+  }
+  function buildBankBatchRetrieveScript(ops) {
+    const valid = (ops || []).filter(
+      (op) => op && String(op.pack || "").trim() && (Number(op.packSlot) | 0) >= 0
+    );
+    if (!valid.length) {
+      return wrapCommandScript(
+        `game_log(${lit5(commLogText("bank-batch aborted \u2014 no slots"))});`
+      );
+    }
+    const byFloor = /* @__PURE__ */ new Map();
+    for (let i = 0; i < valid.length; i++) {
+      const op = valid[i];
+      const floor = bankPackMap(String(op.pack).trim()) || "bank";
+      const list = byFloor.get(floor) || [];
+      list.push(op);
+      byFloor.set(floor, list);
+    }
+    const parts = [`var __ok=0;`];
+    for (const [floor, floorOps] of byFloor.entries()) {
+      parts.push(buildEnsureBankFloorJs(floor));
+      for (let i = 0; i < floorOps.length; i++) {
+        const op = floorOps[i];
+        const packId = String(op.pack).trim();
+        const slot = Number(op.packSlot) | 0;
+        const inv = op.inv != null && Number.isFinite(op.inv) ? Number(op.inv) | 0 : -1;
+        const expect = op.expectName ? String(op.expectName) : "";
+        parts.push(
+          `{var __p=character.bank[${lit5(packId)}];`,
+          `var __it=__p&&__p[${slot}];`,
+          `if(__it&&__it.name&&__it.name!=="placeholder"${expect ? `&&__it.name===${lit5(expect)}` : ""}){`,
+          `try{await bank_retrieve(${lit5(packId)},${slot},${inv});__ok++;}`,
+          `catch(__e){game_log(${lit5(commLogText("bank-batch failed \xB7 " + packId + "[" + slot + "]"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`,
+          `}}`
+        );
+      }
+    }
+    parts.push(
+      `game_log(${lit5(commLogText("bank-batch done \xB7 "))}+__ok+"/${valid.length}");`
+    );
+    return wrapCommandScript(parts.join(""));
+  }
+  function bankBatchRetrieveCommand(ops, label) {
+    var _a, _b;
+    if (!ops.length) return false;
+    const script = buildBankBatchRetrieveScript(ops);
+    const ok = emitObserverCommand(
+      script,
+      label || `bank-batch (${ops.length})`
+    );
+    if (!ok) return false;
+    const rawPing = typeof window !== "undefined" ? Number((_a = window.observing) == null ? void 0 : _a.ping) : 120;
+    const ping = Number.isFinite(rawPing) && rawPing > 0 ? Math.min(1500, rawPing) : 120;
+    const obsMap = typeof window !== "undefined" ? String(((_b = window.observing) == null ? void 0 : _b.map) || "") : "";
+    const inBank = obsMap === "bank" || obsMap === "bank_b" || obsMap === "bank_u";
+    showBatchProgressToast({
+      label: label || `Bank withdraw (${ops.length} ${ops.length === 1 ? "slot" : "slots"})`,
+      total: ops.length,
+      durationMs: ops.length * Math.max(200, ping + 90) + (inBank ? 700 : 4200)
+    });
     scheduleBankAndBagRefresh();
     return true;
   }
 
   // src/host/chat/commands.ts
   var MAX_LEN = 1200;
-  function lit5(value) {
+  function lit6(value) {
     return JSON.stringify(String(value));
   }
   function truncateChatMessage(message) {
@@ -29018,23 +30422,23 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     if (!text) return null;
     if (text.charAt(0) === "/") {
       return wrapCommandScript(
-        `if(typeof say!=="function"){game_log("chat \xB7 say missing");return;}say(${lit5(text)});`
+        `if(typeof say!=="function"){game_log("chat \xB7 say missing");return;}say(${lit6(text)});`
       );
     }
     if (mode === "party") {
       return wrapCommandScript(
-        `if(typeof party_say!=="function"){game_log("chat \xB7 party_say missing");return;}party_say(${lit5(text)});`
+        `if(typeof party_say!=="function"){game_log("chat \xB7 party_say missing");return;}party_say(${lit6(text)});`
       );
     }
     if (mode === "whisper") {
       const to = String(whisperTo || "").trim();
       if (!to) return null;
       return wrapCommandScript(
-        `if(typeof private_say!=="function"){game_log("chat \xB7 private_say missing");return;}private_say(${lit5(to)},${lit5(text)});`
+        `if(typeof private_say!=="function"){game_log("chat \xB7 private_say missing");return;}private_say(${lit6(to)},${lit6(text)});`
       );
     }
     return wrapCommandScript(
-      `if(typeof say!=="function"){game_log("chat \xB7 say missing");return;}say(${lit5(text)});`
+      `if(typeof say!=="function"){game_log("chat \xB7 say missing");return;}say(${lit6(text)});`
     );
   }
   function sendChatViaObserver(mode, message, whisperTo) {
@@ -29894,6 +31298,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     ev.stopPropagation();
     openBank({ toggle: true });
   }
+  function onTravelClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    showTravelMenuDialog();
+  }
   function openDocsMenu() {
     const showModal = window.show_modal;
     if (typeof showModal !== "function" || typeof window.render_guide !== "function" || typeof window.render_code_docs !== "function" || typeof window.render_others !== "function") {
@@ -29930,6 +31339,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     mail: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 7l9 7 9-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     market: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16l-1 12H5L4 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M9 7V5a3 3 0 0 1 6 0v2M8 11h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
     bank: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="10" width="18" height="11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 10V7a6 6 0 0 1 12 0v3M12 14v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
+    travel: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="16 8 14 14 8 16 10 10 16 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/></svg>',
     docs: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h8l4 4v12H5V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M13 4v4h4M8 12h8M8 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
     mainframe: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 8h10M7 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/><path d="M6 20h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>'
   };
@@ -29973,6 +31383,12 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         "Follow observed \u2014 eases to center when near the screen edge",
         onFollowClick
       ),
+      mk(
+        "travel",
+        "Travel",
+        "Travel & Control \u2014 Town, Stop, Doors, Maps, NPCs, Monsters",
+        onTravelClick
+      ),
       mk("bag", "Bag", "Observed inventory", onBagClick),
       mk("chat", "Chat", "Server chat \u2014 send as observed character", onChatClick),
       mk("mail", "Mail", "Account mail", onMailClick),
@@ -29999,6 +31415,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const map = {
       Center: "btn-center",
       Follow: "btn-follow",
+      Travel: "btn-travel",
       Bag: "btn-bag",
       Chat: "btn-chat",
       Mail: "btn-mail",
@@ -30075,7 +31492,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       if (!actionsEl) {
         actionsEl = buildActionsEl();
         existingStack.insertBefore(actionsEl, existingStack.firstChild);
-      } else if (!actionsEl.querySelector(".ecu-btn-icon-only") || !actionsEl.querySelector('[data-ecu-tour="btn-chat"]') || !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') || !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') || !actionsEl.querySelector('[data-ecu-tour="btn-bank"]')) {
+      } else if (!actionsEl.querySelector(".ecu-btn-icon-only") || !actionsEl.querySelector('[data-ecu-tour="btn-chat"]') || !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') || !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') || !actionsEl.querySelector('[data-ecu-tour="btn-bank"]') || !actionsEl.querySelector('[data-ecu-tour="btn-travel"]')) {
         const next = buildActionsEl();
         actionsEl.replaceWith(next);
         actionsEl = next;
@@ -31698,7 +33115,7 @@ body > .comm-disconnect-overlay .comm-disconnect-reason {
   function canUseDom() {
     return typeof document !== "undefined" && !!document.body;
   }
-  function ensureCss2() {
+  function ensureCss3() {
     if (!canUseDom()) return;
     const existing = document.getElementById(STYLE_ID6);
     if (existing) {
@@ -31825,7 +33242,7 @@ body > .comm-disconnect-overlay .comm-disconnect-reason {
   }
   function showDisconnectOverlay(reason) {
     if (!canUseDom()) return;
-    ensureCss2();
+    ensureCss3();
     const label = disconnectBannerLabel(reason);
     const detail = disconnectBannerDetail(reason);
     if (!overlayEl) {
@@ -31939,7 +33356,7 @@ body > .comm-disconnect-overlay .comm-disconnect-reason {
       everConnected = true;
       rememberObserveSecretFromRoster();
     }
-    ensureCss2();
+    ensureCss3();
     wrapDisconnect();
     wrapInitSocket();
     syncOverlay();
@@ -34071,8 +35488,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.20.2" : "unknown";
-    const builtAt = true ? "2026-12-02T11:52:40.050Z" : "unknown";
+    const version = true ? "0.21.0" : "unknown";
+    const builtAt = true ? "2026-12-15T14:07:51.839Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -41181,15 +42598,15 @@ button.comm-mail__stack-u {
   white-space: pre-wrap;
 }
 `;
-  var cssInjected3 = false;
+  var cssInjected4 = false;
   var hoverEl = null;
   var noticeEl = null;
   function canUseDom2() {
     return typeof document !== "undefined" && !!document.body;
   }
-  function ensureCss3() {
-    if (cssInjected3 || !canUseDom2()) return;
-    cssInjected3 = true;
+  function ensureCss4() {
+    if (cssInjected4 || !canUseDom2()) return;
+    cssInjected4 = true;
     const existing = document.querySelector(
       "style[data-ecu-comm-notice-css]"
     );
@@ -41212,7 +42629,7 @@ button.comm-mail__stack-u {
       hideCommHover();
       return;
     }
-    ensureCss3();
+    ensureCss4();
     if (!hoverEl) {
       hoverEl = document.createElement("div");
       hoverEl.className = "ecu-comm-hover";
@@ -41231,7 +42648,7 @@ button.comm-mail__stack-u {
   }
   function showCommNotice(notice) {
     if (!canUseDom2()) return;
-    ensureCss3();
+    ensureCss4();
     hideCommHover();
     hideCommNotice();
     noticeEl = document.createElement("div");
@@ -57018,11 +58435,300 @@ ${parts.map(cssSlice).join("\n")}
     );
   }
 
+  // src/host/codePauseCommand.ts
+  var GUIDE_DISMISS_KEY = "ecu_hide_pause_guide_v1";
+  var pausedByChar = /* @__PURE__ */ new Map();
+  var listeners17 = /* @__PURE__ */ new Set();
+  function notify10() {
+    for (const fn of listeners17) {
+      try {
+        fn();
+      } catch (e2) {
+      }
+    }
+  }
+  function subscribeCodePause(fn) {
+    listeners17.add(fn);
+    return () => {
+      listeners17.delete(fn);
+    };
+  }
+  function isObservedCodePaused() {
+    const id = getObservingId();
+    if (!id) return false;
+    return pausedByChar.get(id) === true;
+  }
+  function shouldShowPauseGuide() {
+    try {
+      return window.localStorage.getItem(GUIDE_DISMISS_KEY) !== "1";
+    } catch (e2) {
+      return true;
+    }
+  }
+  function setPauseGuideDismissed(dismissed) {
+    try {
+      if (dismissed) window.localStorage.setItem(GUIDE_DISMISS_KEY, "1");
+      else window.localStorage.removeItem(GUIDE_DISMISS_KEY);
+    } catch (e2) {
+    }
+  }
+  function buildSetCodePausedScript(paused) {
+    const flag = paused ? "true" : "false";
+    const msg = commLogText(
+      paused ? "code paused (globalThis.__ecuPaused = true)" : "code resumed (globalThis.__ecuPaused = false)"
+    );
+    return wrapCommandScript(
+      `globalThis.__ecuPaused=${flag};game_log(${JSON.stringify(msg)});`
+    );
+  }
+  function setObservedCodePaused(paused) {
+    const id = getObservingId();
+    if (!id) return false;
+    const ok = emitObserverCommand(
+      buildSetCodePausedScript(paused),
+      paused ? "pause code" : "resume code"
+    );
+    if (!ok) return false;
+    pausedByChar.set(id, paused);
+    notify10();
+    return true;
+  }
+
+  // src/ui/chrome/codePauseGuideDialog.ts
+  var SNIPPET = "if (globalThis.__ecuPaused) return;";
+  var cssInjected5 = false;
+  function ensureCss5() {
+    if (cssInjected5) return;
+    cssInjected5 = true;
+    const style = document.createElement("style");
+    style.id = "ecu-pause-guide-css";
+    style.textContent = `
+.ecu-pg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483006;
+  background: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.ecu-pg {
+  width: min(440px, 94vw);
+  background: #121318;
+  border: 2px solid #5a5d66;
+  border-radius: 6px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.88);
+  padding: 16px;
+  color: #f0f1f4;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+.ecu-pg__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #f5de8a;
+}
+.ecu-pg__body {
+  color: #c8cdd8;
+  margin: 0;
+}
+.ecu-pg__codeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #0c0d11;
+  border: 1px solid #323644;
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+.ecu-pg__code {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #9ee0b4;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.ecu-pg__copy {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 4px 10px;
+  background: #1e212a;
+  border: 1px solid #484d5c;
+  border-radius: 4px;
+  color: #e6e8ee;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ecu-pg__copy:hover {
+  background: #282c38;
+}
+.ecu-pg__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #b8c0d0;
+  cursor: pointer;
+  user-select: none;
+}
+.ecu-pg__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #2b2e36;
+}
+.ecu-pg__btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid #484d5c;
+  background: #1e212a;
+  color: #e6e8ee;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ecu-pg__btn.is-primary {
+  border-color: #a88934;
+  background: #2b2412;
+  color: #f5de8a;
+}
+@media (max-width: 640px) {
+  .ecu-pg-backdrop {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+  .ecu-pg {
+    width: 100vw;
+    max-width: 100vw;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    border-radius: 12px 12px 0 0;
+    padding: 16px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .ecu-pg__btn {
+    min-height: 44px;
+  }
+}
+`;
+    document.head.appendChild(style);
+  }
+  function showCodePauseGuideDialog(onConfirmPause) {
+    ensureCss5();
+    const backdrop = document.createElement("div");
+    backdrop.className = "ecu-pg-backdrop";
+    const panel = document.createElement("div");
+    panel.className = "ecu-pg";
+    backdrop.appendChild(panel);
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      backdrop.remove();
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+    const title = document.createElement("div");
+    title.className = "ecu-pg__title";
+    title.textContent = "Pause bot code (globalThis.__ecuPaused)";
+    const body = document.createElement("p");
+    body.className = "ecu-pg__body";
+    body.textContent = "Neither the official client nor caracAL has a native code pause. ECU toggles globalThis.__ecuPaused (true / false) on the observed character \u2014 add this line to the top of your bot's main loop(s) to respect it:";
+    const codeRow = document.createElement("div");
+    codeRow.className = "ecu-pg__codeRow";
+    const codeEl = document.createElement("code");
+    codeEl.className = "ecu-pg__code";
+    codeEl.textContent = SNIPPET;
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "ecu-pg__copy";
+    copyBtn.textContent = "Copy";
+    copyBtn.addEventListener("click", () => {
+      try {
+        void navigator.clipboard.writeText(SNIPPET);
+        copyBtn.textContent = "Copied!";
+        window.setTimeout(() => {
+          copyBtn.textContent = "Copy";
+        }, 1500);
+      } catch (e2) {
+        copyBtn.textContent = "Copy failed";
+      }
+    });
+    codeRow.appendChild(codeEl);
+    codeRow.appendChild(copyBtn);
+    const checkLabel = document.createElement("label");
+    checkLabel.className = "ecu-pg__check";
+    const checkInput = document.createElement("input");
+    checkInput.type = "checkbox";
+    const checkSpan = document.createElement("span");
+    checkSpan.textContent = "Don't show this again";
+    checkLabel.appendChild(checkInput);
+    checkLabel.appendChild(checkSpan);
+    const actions = document.createElement("div");
+    actions.className = "ecu-pg__actions";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "ecu-pg__btn";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", close);
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "ecu-pg__btn is-primary";
+    okBtn.textContent = "Pause now";
+    okBtn.addEventListener("click", () => {
+      if (checkInput.checked) setPauseGuideDismissed(true);
+      onConfirmPause();
+      close();
+    });
+    actions.appendChild(cancelBtn);
+    actions.appendChild(okBtn);
+    panel.appendChild(title);
+    panel.appendChild(body);
+    panel.appendChild(codeRow);
+    panel.appendChild(checkLabel);
+    panel.appendChild(actions);
+    document.body.appendChild(backdrop);
+  }
+
   // src/ui/frames/comm/CommControlStrip.ts
   function stopPtr(ev) {
     if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
   }
   function CommControlStrip(props) {
+    const React = getReact();
+    const [codePaused, setCodePaused] = React.useState(
+      () => isObservedCodePaused()
+    );
+    React.useEffect(() => {
+      setCodePaused(isObservedCodePaused());
+      return subscribeCodePause(() => setCodePaused(isObservedCodePaused()));
+    }, []);
+    const onTogglePause = (ev) => {
+      stopPtr(ev);
+      if (isObservedCodePaused()) {
+        setObservedCodePaused(false);
+      } else if (shouldShowPauseGuide()) {
+        showCodePauseGuideDialog(() => setObservedCodePaused(true));
+      } else {
+        setObservedCodePaused(true);
+      }
+    };
     const touchPad = isTouchishProfile(props.viewportProfile);
     const toggleBtnPad = touchPad ? "10px 16px" : "5px 12px";
     const toggleFont = touchPad ? "16px" : "14px";
@@ -57036,6 +58742,30 @@ ${parts.map(cssSlice).join("\n")}
           pointerEvents: "auto"
         }
       },
+      e(
+        "button",
+        {
+          type: "button",
+          title: codePaused ? "Resume bot code (sets globalThis.__ecuPaused = false)" : "Pause bot code (sets globalThis.__ecuPaused = true \u2014 requires bot loop to check flag)",
+          style: {
+            cursor: "pointer",
+            padding: toggleBtnPad,
+            fontSize: toggleFont,
+            minHeight: touchPad ? "40px" : void 0,
+            border: codePaused ? "1px solid #d4883a" : "1px solid #555",
+            background: codePaused ? "#2e1c10" : "#1a1a1a",
+            color: codePaused ? "#ffb86c" : "#eee",
+            textShadow: "none",
+            fontWeight: "normal",
+            pointerEvents: "auto",
+            position: "relative",
+            zIndex: 1
+          },
+          onPointerDown: stopPtr,
+          onClick: onTogglePause
+        },
+        codePaused ? "Code: PAUSED" : "Pause Code"
+      ),
       e(
         "button",
         {
@@ -57139,7 +58869,7 @@ ${parts.map(cssSlice).join("\n")}
   }
   var ICON_CENTER = '<svg class="ecu-cam-chrome__ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>';
   var ICON_FOLLOW = '<svg class="ecu-cam-chrome__ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 19c0-3.3 2.7-6 6-6s6 2.7 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.5 5.5a8 8 0 0 0-11.5-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 5.2L8 3.5M7.2 5.2L5.4 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-  function ensureCss4() {
+  function ensureCss6() {
     if (typeof document === "undefined") return;
     let style = document.getElementById(STYLE_ID8);
     if (!style) {
@@ -57397,7 +59127,7 @@ ${parts.map(cssSlice).join("\n")}
   }
   function CameraJoystick() {
     const React = getReact();
-    ensureCss4();
+    ensureCss6();
     const rootRef = React.useRef(null);
     const knobRef = React.useRef(null);
     const [following, setFollowing] = React.useState(() => isFollowCamera());
@@ -81382,6 +83112,22 @@ ${ESTIMATE_HINT}`,
     const showCode = !usePhoneTabs || phoneTab === "code";
     const showSnippets = !usePhoneTabs || phoneTab === "snippets";
     const hintLabel = phoneUi ? "Write code \xB7 Save template \xB7 Quick to re-run" : "observer \u2192 code_eval \xB7 Ctrl+Enter \xB7 Ctrl+Space";
+    const [codePaused, setCodePaused] = React.useState(
+      () => isObservedCodePaused()
+    );
+    React.useEffect(() => {
+      setCodePaused(isObservedCodePaused());
+      return subscribeCodePause(() => setCodePaused(isObservedCodePaused()));
+    }, []);
+    const onTogglePause = () => {
+      if (isObservedCodePaused()) {
+        setObservedCodePaused(false);
+      } else if (shouldShowPauseGuide()) {
+        showCodePauseGuideDialog(() => setObservedCodePaused(true));
+      } else {
+        setObservedCodePaused(true);
+      }
+    };
     const toolbar = e(
       "div",
       { className: "CommandPanel-toolbar" },
@@ -81394,6 +83140,25 @@ ${ESTIMATE_HINT}`,
           style: btnStyle2({ accent: true })
         },
         "Run"
+      ),
+      e(
+        "button",
+        {
+          type: "button",
+          className: "CommandPanel-pause",
+          title: codePaused ? "Resume bot code (sets globalThis.__ecuPaused = false)" : "Pause bot code (sets globalThis.__ecuPaused = true \u2014 requires bot loop to check flag)",
+          onClick: onTogglePause,
+          style: Object.assign(
+            {},
+            btnStyle2(),
+            codePaused ? {
+              borderColor: "#d4883a",
+              background: "#2e1c10",
+              color: "#ffb86c"
+            } : {}
+          )
+        },
+        codePaused ? "Resume" : "Pause"
       ),
       e("input", {
         type: "text",
@@ -84770,14 +86535,14 @@ ${ESTIMATE_HINT}`,
 
   // src/host/sendItem.ts
   var SEND_ITEM_RANGE = 400;
-  function lit6(value) {
+  function lit7(value) {
     return JSON.stringify(String(value));
   }
   function fingerprintCheckJs3(fp, varName) {
-    const parts = [`!${varName}`, `${varName}.name!==${lit6(fp.name)}`];
+    const parts = [`!${varName}`, `${varName}.name!==${lit7(fp.name)}`];
     if (fp.level != null) parts.push(`${varName}.level!==${fp.level}`);
     if (fp.q != null) parts.push(`${varName}.q!==${fp.q}`);
-    if (fp.p != null) parts.push(`${varName}.p!==${lit6(fp.p)}`);
+    if (fp.p != null) parts.push(`${varName}.p!==${lit7(fp.p)}`);
     return parts.join("||");
   }
   function selfNameLower() {
@@ -84857,13 +86622,13 @@ ${ESTIMATE_HINT}`,
         `var __cand=character.items[__si];`,
         `if(!(${candMismatch})){__slot=__si;break;}`,
         `}`,
-        `if(__slot<0){game_log(${lit6("Send item aborted \u2014 item mismatch")});return;}`,
+        `if(__slot<0){game_log(${lit7("Send item aborted \u2014 item mismatch")});return;}`,
         `it=character.items[__slot];`,
         `}`,
         `var __q=Math.min(${q | 0},it&&it.q?it.q:1);`,
         `if(!__q)__q=1;`,
-        `try{await send_item(${lit6(to)},__slot,__q);}catch(__e){`,
-        `game_log(${lit6("Send item failed \u2192 " + to)}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));`,
+        `try{await send_item(${lit7(to)},__slot,__q);}catch(__e){`,
+        `game_log(${lit7("Send item failed \u2192 " + to)}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));`,
         `}`
       ].join("")
     );
@@ -85017,6 +86782,39 @@ ${ESTIMATE_HINT}`,
   }
   function buildSwapSubmenu(fromSlot, obsItems) {
     const children = [];
+    const emptySlots = [];
+    for (let i = 0; i < obsItems.length; i++) {
+      if (i === fromSlot) continue;
+      const other = obsItems[i];
+      if (!other || !other.name || other.name === "placeholder") {
+        emptySlots.push(i);
+      }
+    }
+    if (emptySlots.length > 0) {
+      const firstEmpty = emptySlots[0];
+      children.push({
+        id: `swap-first-empty-${firstEmpty}`,
+        label: `Move to empty slot [${firstEmpty}]`,
+        title: `Move slot ${fromSlot} \u2192 empty slot ${firstEmpty}`,
+        run: () => {
+          invSwapCommand(fromSlot, firstEmpty);
+        }
+      });
+      if (emptySlots.length > 1) {
+        for (let eIdx = 1; eIdx < emptySlots.length; eIdx++) {
+          const slot = emptySlots[eIdx];
+          children.push({
+            id: `swap-empty-${slot}`,
+            label: `[${slot}] (empty)`,
+            title: `Move slot ${fromSlot} \u2192 empty slot ${slot}`,
+            run: () => {
+              invSwapCommand(fromSlot, slot);
+            }
+          });
+        }
+      }
+    }
+    let firstOccupied = true;
     for (let i = 0; i < obsItems.length; i++) {
       if (i === fromSlot) continue;
       const other = obsItems[i];
@@ -85025,10 +86823,12 @@ ${ESTIMATE_HINT}`,
         id: `swap-${i}`,
         label: formatSwapTargetLabel(i, other),
         title: `Swap slot ${fromSlot} \u2194 ${i}`,
+        separatorBefore: firstOccupied && emptySlots.length > 0,
         run: () => {
           invSwapCommand(fromSlot, i);
         }
       });
+      firstOccupied = false;
     }
     children.push({
       id: "swap-prompt",
@@ -85322,360 +87122,43 @@ ${ESTIMATE_HINT}`,
       {
         id: "bank-store",
         label: "Deposit to bank\u2026",
-        title: "bank_store on the observed character \u2014 smart_moves to bank if needed",
+        title: "Deposit into vault \u2014 auto-falls back across bank, bank_b, and bank_u if a floor is full",
         separatorBefore: true,
-        run: () => {
-          bankStoreCommand(ctx.fp);
-        }
+        children: [
+          {
+            id: "bank-store-auto",
+            label: "Auto (best floor)",
+            title: "Try current/main floor, then bank_b, then bank_u if full",
+            run: () => {
+              bankStoreCommand(ctx.fp);
+            }
+          },
+          {
+            id: "bank-store-main",
+            label: "Main floor (bank)",
+            run: () => {
+              bankStoreCommand(ctx.fp, { floor: "bank" });
+            }
+          },
+          {
+            id: "bank-store-b",
+            label: "Basement (bank_b)",
+            run: () => {
+              bankStoreCommand(ctx.fp, { floor: "bank_b" });
+            }
+          },
+          {
+            id: "bank-store-u",
+            label: "Underground (bank_u)",
+            run: () => {
+              bankStoreCommand(ctx.fp, { floor: "bank_u" });
+            }
+          }
+        ]
       }
     ];
   }
   registerBagMenuProvider(buildBankBagMenuActions);
-
-  // src/lib/stationAccess.ts
-  var STATION_SELL_DIST = 400;
-  var COMPUTER_NAMES = {
-    computer: true,
-    supercomputer: true
-  };
-  function liveObservingItems() {
-    if (typeof window === "undefined") return null;
-    const obs = window.observing;
-    if (!obs || !Array.isArray(obs.items)) return null;
-    return obs.items;
-  }
-  function observingHasComputer(items) {
-    const bag = items || liveObservingItems();
-    if (!bag) return false;
-    for (let i = 0; i < bag.length; i++) {
-      const it = bag[i];
-      if (it && it.name && COMPUTER_NAMES[String(it.name)]) return true;
-    }
-    return false;
-  }
-  function findNpcCoords(npcId, G) {
-    const g = G || getG();
-    const id = String(npcId || "").trim();
-    if (!g || !g.maps || !id) return null;
-    const mapNames = Object.keys(g.maps);
-    for (let i = 0; i < mapNames.length; i++) {
-      const mapName = mapNames[i];
-      const map = g.maps[mapName];
-      const ref = map && map.ref;
-      if (!ref || !ref[id]) continue;
-      const c = ref[id];
-      const x = Number(c.x);
-      const y = Number(c.y);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      return {
-        map: String(c.map || mapName),
-        x,
-        y,
-        id: String(c.id || id)
-      };
-    }
-    return null;
-  }
-  function exchangeStationForItem(itemName, G) {
-    const g = G || getG();
-    if (!g) return null;
-    const def = g.items && g.items[itemName];
-    const quest = def && def.quest != null ? String(def.quest) : "";
-    if (quest) {
-      const quests = g.quests;
-      const q = quests && quests[quest];
-      if (q && Number.isFinite(Number(q.x)) && Number.isFinite(Number(q.y))) {
-        return {
-          map: String(q.map || q.in || "main"),
-          x: Number(q.x),
-          y: Number(q.y),
-          id: String(q.id || quest)
-        };
-      }
-      const byNpc = findNpcCoords(quest, g);
-      if (byNpc) return byNpc;
-    }
-    const main = g.maps && g.maps.main;
-    const exch = main && main.exchange;
-    if (exch && Number.isFinite(Number(exch.x)) && Number.isFinite(Number(exch.y))) {
-      return {
-        map: String(exch.map || "main"),
-        x: Number(exch.x),
-        y: Number(exch.y),
-        id: String(exch.id || "exchange")
-      };
-    }
-    return findNpcCoords("exchange", g);
-  }
-  function craftStationForRecipe(outputName, G) {
-    const g = G || getG();
-    if (!g) return null;
-    const craftMap = g.craft;
-    const recipe = craftMap && craftMap[outputName];
-    const quest = recipe && recipe.quest != null ? String(recipe.quest) : "";
-    if (quest) {
-      const byNpc = findNpcCoords(quest, g);
-      if (byNpc) return byNpc;
-    }
-    return findNpcCoords("craftsman", g);
-  }
-  function dismantleStation(G) {
-    return findNpcCoords("craftsman", G || getG());
-  }
-  function mainShrineCoords(kind, G) {
-    const g = G || getG();
-    const main = g && g.maps && g.maps.main;
-    const shrine = main && main[kind];
-    if (shrine && Number.isFinite(Number(shrine.x)) && Number.isFinite(Number(shrine.y))) {
-      return {
-        map: String(shrine.map || "main"),
-        x: Number(shrine.x),
-        y: Number(shrine.y),
-        id: String(shrine.id || kind)
-      };
-    }
-    return findNpcCoords(kind, g);
-  }
-  function upgradeStation(G) {
-    return mainShrineCoords("upgrade", G);
-  }
-  function compoundStation(G) {
-    return mainShrineCoords("compound", G);
-  }
-  var VENDOR_SELL_PREF = [
-    "basics",
-    "scrolls",
-    "fancypots",
-    "pots",
-    "wbartender",
-    "tbartender"
-  ];
-  function vendorSellPrefRank(id) {
-    if (!id) return 999;
-    const i = VENDOR_SELL_PREF.indexOf(id);
-    return i >= 0 ? i : 100;
-  }
-  function isGoldMerchantNpc(npc) {
-    if (!npc || npc.role !== "merchant") return false;
-    if (!Array.isArray(npc.items) || !npc.items.length) return false;
-    for (let i = 0; i < npc.items.length; i++) {
-      if (npc.items[i]) return true;
-    }
-    return false;
-  }
-  function pushVendorStation(out, seen, station) {
-    const key = String(station.map) + "|" + String(station.id || "") + "|" + station.x + "|" + station.y;
-    if (seen[key]) return;
-    seen[key] = true;
-    out.push(station);
-  }
-  function listVendorSellStations(G) {
-    const g = G || getG();
-    if (!g || !g.maps) return [];
-    const out = [];
-    const seen = {};
-    const mapNames = Object.keys(g.maps);
-    for (let i = 0; i < mapNames.length; i++) {
-      const mapName = mapNames[i];
-      const map = g.maps[mapName];
-      if (!map) continue;
-      const merchants = map.merchants;
-      if (Array.isArray(merchants) && merchants.length) {
-        for (let j = 0; j < merchants.length; j++) {
-          const c = merchants[j];
-          if (!c) continue;
-          const id = c.id != null ? String(c.id) : "";
-          const npc = id && g.npcs ? g.npcs[id] : null;
-          if (!isGoldMerchantNpc(npc)) continue;
-          const x = Number(c.x);
-          const y = Number(c.y);
-          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-          pushVendorStation(out, seen, {
-            map: String(c.map || mapName),
-            x,
-            y,
-            id: id || void 0
-          });
-        }
-        continue;
-      }
-      const npcs = map.npcs;
-      if (Array.isArray(npcs)) {
-        for (let j = 0; j < npcs.length; j++) {
-          const entry = npcs[j];
-          if (!entry || entry.id == null) continue;
-          const id = String(entry.id);
-          const npc = g.npcs ? g.npcs[id] : null;
-          if (!isGoldMerchantNpc(npc)) continue;
-          const pos = entry.position;
-          if (pos && pos.length >= 2) {
-            const x = Number(pos[0]);
-            const y = Number(pos[1]);
-            if (Number.isFinite(x) && Number.isFinite(y)) {
-              pushVendorStation(out, seen, { map: mapName, x, y, id });
-              continue;
-            }
-          }
-          const fromRef = findNpcCoords(id, g);
-          if (fromRef) pushVendorStation(out, seen, fromRef);
-        }
-      }
-    }
-    if (!out.length && g.npcs) {
-      const ids = Object.keys(g.npcs);
-      for (let i = 0; i < ids.length; i++) {
-        const id = ids[i];
-        if (!isGoldMerchantNpc(g.npcs[id])) continue;
-        const coords = findNpcCoords(id, g);
-        if (coords) pushVendorStation(out, seen, coords);
-      }
-    }
-    return out;
-  }
-  function findVendorSellStation(G, entity) {
-    var _a;
-    const g = G || getG();
-    const stations = listVendorSellStations(g);
-    if (!stations.length) {
-      for (let i = 0; i < VENDOR_SELL_PREF.length; i++) {
-        const coords = findNpcCoords(VENDOR_SELL_PREF[i], g);
-        if (coords) return coords;
-      }
-      return null;
-    }
-    const ent = resolveObservedEntity(entity);
-    const entMap = ent && ent.map != null && String(ent.map) ? String(ent.map) : "";
-    const sameMap = entMap ? stations.filter((s) => s.map === entMap) : [];
-    const pool = sameMap.length ? sameMap : stations;
-    if (!ent || !Number.isFinite(Number((_a = ent.x) != null ? _a : ent.real_x))) {
-      let best2 = null;
-      let bestRank2 = Infinity;
-      for (let i = 0; i < pool.length; i++) {
-        const s = pool[i];
-        const rank = vendorSellPrefRank(s.id);
-        if (rank < bestRank2) {
-          bestRank2 = rank;
-          best2 = s;
-        }
-      }
-      return best2 || pool[0] || null;
-    }
-    let best = null;
-    let bestDist = Infinity;
-    let bestRank = Infinity;
-    for (let i = 0; i < pool.length; i++) {
-      const s = pool[i];
-      const dist = distToStation(ent, s);
-      const rank = vendorSellPrefRank(s.id);
-      if (!best || dist < bestDist - 0.5 || Math.abs(dist - bestDist) <= 0.5 && rank < bestRank) {
-        best = s;
-        bestDist = dist;
-        bestRank = rank;
-      }
-    }
-    return best;
-  }
-  function findVendorCoordsForItem(itemName, G) {
-    const g = G || getG();
-    const name = String(itemName || "").trim();
-    if (!g || !name) return null;
-    if (g.maps) {
-      const mapNames = Object.keys(g.maps);
-      for (let i = 0; i < mapNames.length; i++) {
-        const mapName = mapNames[i];
-        const map = g.maps[mapName];
-        const locs = map && map.items && map.items[name];
-        if (!locs || !locs.length) continue;
-        const c = locs[0];
-        const x = Number(c.x);
-        const y = Number(c.y);
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-        return {
-          map: String(c.map || mapName),
-          x,
-          y,
-          id: String(c.id || name)
-        };
-      }
-    }
-    if (g.npcs) {
-      const npcIds = Object.keys(g.npcs);
-      for (let i = 0; i < npcIds.length; i++) {
-        const id = npcIds[i];
-        const npc = g.npcs[id];
-        if (!npc || !Array.isArray(npc.items)) continue;
-        let hit = false;
-        for (let j = 0; j < npc.items.length; j++) {
-          if (npc.items[j] === name) {
-            hit = true;
-            break;
-          }
-        }
-        if (!hit) continue;
-        const coords = findNpcCoords(id, g);
-        if (coords) return coords;
-      }
-    }
-    return findNpcCoords("scrolls", g);
-  }
-  function distToStation(ent, station) {
-    var _a, _b, _c, _d;
-    if (typeof window !== "undefined" && typeof window.simple_distance === "function") {
-      return simpleDistance(ent, station);
-    }
-    const ax = (_b = (_a = ent.real_x) != null ? _a : ent.x) != null ? _b : 0;
-    const ay = (_d = (_c = ent.real_y) != null ? _c : ent.y) != null ? _d : 0;
-    const dx = Number(ax) - station.x;
-    const dy = Number(ay) - station.y;
-    return Math.sqrt(dx * dx + dy * dy);
-  }
-  function entityAtStation(ent, station) {
-    if (!ent || !station) return { inRange: false };
-    const entMap = ent.map != null ? String(ent.map) : "";
-    if (entMap && entMap !== station.map) return { inRange: false };
-    const dist = distToStation(ent, station);
-    if (!Number.isFinite(dist)) return { inRange: false };
-    return { inRange: dist <= STATION_SELL_DIST, dist };
-  }
-  function resolveObservedEntity(explicit) {
-    if (explicit !== void 0) return explicit;
-    if (typeof window === "undefined") return null;
-    try {
-      return getObserving() || window.observing || null;
-    } catch (e2) {
-      return window.observing || null;
-    }
-  }
-  function evaluateStationAccess(station, options) {
-    const hasComputer = observingHasComputer(options && options.items);
-    if (hasComputer) {
-      return {
-        ok: true,
-        hasComputer: true,
-        inRange: true,
-        station
-      };
-    }
-    const ent = resolveObservedEntity(options && options.entity);
-    const { inRange, dist } = entityAtStation(ent, station);
-    if (inRange) {
-      return {
-        ok: true,
-        hasComputer: false,
-        inRange: true,
-        station
-      };
-    }
-    const where = station ? station.id || station.map : "station";
-    const distLabel = dist != null && Number.isFinite(dist) ? ` \xB7 ${Math.round(dist)}px` : "";
-    return {
-      ok: false,
-      hasComputer: false,
-      inRange: false,
-      station,
-      reason: station ? `Need computer or within ${STATION_SELL_DIST}px of ${where}${distLabel}` : "Need computer or a nearby station"
-    };
-  }
 
   // src/lib/bagStationActions.ts
   function parseCraftRow(row3) {
@@ -85782,40 +87265,6 @@ ${ESTIMATE_HINT}`,
       access
     };
   }
-  function ingredientShortLabel(ing) {
-    let label = itemDisplayName(ing.name);
-    if (ing.level != null && ing.level > 0) label += `+${ing.level}`;
-    return label;
-  }
-  function craftOfferNotReadySuffix(offer) {
-    if (offer.bagReady) return "";
-    const miss = [];
-    for (let i = 0; i < offer.ingredients.length; i++) {
-      const ing = offer.ingredients[i];
-      if (ing.bagSlotHave >= ing.need) continue;
-      miss.push(ing);
-    }
-    if (miss.length) {
-      if (offer.withdrawCanReady) {
-        const inBank = [];
-        for (let i = 0; i < miss.length; i++) {
-          if (miss[i].bankHave > 0) inBank.push(ingredientShortLabel(miss[i]));
-        }
-        if (inBank.length) {
-          const shown2 = inBank.slice(0, 2).join(", ");
-          const more2 = inBank.length > 2 ? ` +${inBank.length - 2}` : "";
-          return ` (${shown2}${more2} in bank)`;
-        }
-        return " (need bag)";
-      }
-      const names = miss.map(ingredientShortLabel);
-      const shown = names.slice(0, 2).join(", ");
-      const more = names.length > 2 ? ` +${names.length - 2}` : "";
-      return ` (need ${shown}${more})`;
-    }
-    if (offer.cost > 0) return " (need gold)";
-    return " (need bag)";
-  }
   function dismantleUnavailableHint(item, G) {
     if (!item || !item.name || !G || !G.items) return null;
     if (dismantleOfferForBagItem(item, null, G)) return null;
@@ -85839,6 +87288,30 @@ ${ESTIMATE_HINT}`,
       };
     }
     return null;
+  }
+  function listAllCraftOffers(bagItems, options) {
+    const G = options && options.G || null;
+    if (!G) return [];
+    const craftMap = G.craft;
+    if (!craftMap || typeof craftMap !== "object") return [];
+    const gold = options && options.gold != null && Number.isFinite(options.gold) ? Number(options.gold) : 0;
+    const bankAgg = options && options.bankAgg ? options.bankAgg : null;
+    const out = [];
+    const outputs = Object.keys(craftMap);
+    for (let i = 0; i < outputs.length; i++) {
+      const output = outputs[i];
+      const recipe = craftMap[output];
+      if (!recipe || !Array.isArray(recipe.items) || !recipe.items.length) continue;
+      out.push(buildCraftOffer(output, recipe, bagItems, bankAgg, gold, G));
+    }
+    out.sort((a, b) => {
+      if (a.bagReady !== b.bagReady) return a.bagReady ? -1 : 1;
+      if (a.withdrawCanReady !== b.withdrawCanReady) {
+        return a.withdrawCanReady ? -1 : 1;
+      }
+      return a.outputName.localeCompare(b.outputName);
+    });
+    return out;
   }
   function listCraftOffersForBagItem(itemName, bagItems, options) {
     const G = options && options.G || null;
@@ -86128,7 +87601,7 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/host/stationCommands.ts
-  function lit7(value) {
+  function lit8(value) {
     return JSON.stringify(String(value));
   }
   function scheduleBagRefresh4() {
@@ -86165,11 +87638,12 @@ ${ESTIMATE_HINT}`,
         `var __cit=character.items[__ci];`,
         `if(__cit&&(__cit.name==="computer"||__cit.name==="supercomputer")){__hasComp=true;break;}`,
         `}`,
-        `if(!__hasComp){`
+        `var __inBank=character.map==="bank"||character.map==="bank_b"||character.map==="bank_u";`,
+        `if(!__hasComp||__inBank){`
       );
     }
     parts.push(
-      `var __stMap=${lit7(station.map)};`,
+      `var __stMap=${lit8(station.map)};`,
       `var __stx=${Number(station.x)};`,
       `var __sty=${Number(station.y)};`,
       `var __needTravel=character.map!==__stMap;`,
@@ -86179,36 +87653,81 @@ ${ESTIMATE_HINT}`,
       `if(Math.sqrt(__dx*__dx+__dy*__dy)>400)__needTravel=true;`,
       `}`,
       `if(__needTravel){`,
-      `game_log(${lit7(commLogText("station \xB7 smart_move \u2192 " + (station.id || station.map)))});`,
+      `game_log(${lit8(commLogText("station \xB7 smart_move \u2192 " + (station.id || station.map)))});`,
       `try{await smart_move({map:__stMap,x:__stx,y:__sty});}catch(__e){`,
-      `game_log(${lit7(commLogText("station \xB7 smart_move failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;`,
+      `game_log(${lit8(commLogText("station \xB7 smart_move failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;`,
       `}`,
       `}`
     );
     if (skipComputer) parts.push(`}`);
     return parts.join("");
   }
-  function buildAutoCraftScript(outputName, station) {
-    const name = String(outputName || "").trim();
-    if (!name) {
-      return wrapCommandScript(
-        `game_log(${lit7(commLogText("craft aborted \u2014 no recipe"))});`
-      );
-    }
+  function buildBatchAutoCraftScript(outputName, count, station) {
+    const n = Math.max(1, count | 0);
     return wrapCommandScript(
       [
         buildEnsureStationJs(station),
-        `try{await auto_craft(${lit7(name)});game_log(${lit7(commLogText("craft ok \xB7 " + name))});}`,
-        `catch(__e){game_log(${lit7(commLogText("craft failed \xB7 " + name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+        `var __cOk=0;`,
+        `for(var __ci=0;__ci<${n};__ci++){`,
+        `try{await auto_craft(${lit8(outputName)});__cOk++;}`,
+        `catch(__e){game_log(${lit8(commLogText("batch craft err \xB7 " + outputName))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));break;}`,
+        `await sleep(Math.max(100,Math.min(500,Math.ceil((character.ping||0)*0.7))));`,
+        `}`,
+        `game_log(${lit8(commLogText("batch craft done \xB7 " + outputName + " \xB7 "))}+__cOk+"/${n}");`
       ].join("")
     );
   }
-  function autoCraftCommand(outputName, station) {
+  function batchAutoCraftCommand(outputName, count, station) {
+    var _a;
+    const n = Math.max(1, count | 0);
     const ok = emitObserverCommand(
-      buildAutoCraftScript(outputName, station),
-      `craft ${outputName}`
+      buildBatchAutoCraftScript(outputName, n, station),
+      `batch craft ${outputName} \xD7${n}`
     );
     if (!ok) return false;
+    const rawPing = typeof window !== "undefined" ? Number((_a = window.observing) == null ? void 0 : _a.ping) : 120;
+    const ping = Number.isFinite(rawPing) && rawPing > 0 ? Math.min(1500, rawPing) : 120;
+    showBatchProgressToast({
+      label: `Crafting ${outputName} (\xD7${n})`,
+      total: n,
+      durationMs: n * Math.max(180, ping + 80) + 600
+    });
+    scheduleBagRefresh4();
+    return true;
+  }
+  function batchCraftQueueCommand(queue, station) {
+    var _a;
+    const valid = queue.filter((q) => q.output && (q.count | 0) > 0);
+    if (!valid.length) return false;
+    let totalCrafts = 0;
+    const parts = [buildEnsureStationJs(station), `var __qOk=0;`];
+    for (let i = 0; i < valid.length; i++) {
+      const entry = valid[i];
+      const n = entry.count | 0;
+      totalCrafts += n;
+      parts.push(
+        `for(var __qi${i}=0;__qi${i}<${n};__qi${i}++){`,
+        `try{await auto_craft(${lit8(entry.output)});__qOk++;}`,
+        `catch(__e){game_log(${lit8(commLogText("craft queue err \xB7 " + entry.output))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));break;}`,
+        `await sleep(Math.max(100,Math.min(500,Math.ceil((character.ping||0)*0.7))));`,
+        `}`
+      );
+    }
+    parts.push(
+      `game_log(${lit8(commLogText("craft queue done \xB7 "))}+__qOk+"/${totalCrafts}");`
+    );
+    const ok = emitObserverCommand(
+      wrapCommandScript(parts.join("")),
+      `craft queue (${totalCrafts})`
+    );
+    if (!ok) return false;
+    const rawPing = typeof window !== "undefined" ? Number((_a = window.observing) == null ? void 0 : _a.ping) : 120;
+    const ping = Number.isFinite(rawPing) && rawPing > 0 ? Math.min(1500, rawPing) : 120;
+    showBatchProgressToast({
+      label: `Crafting queue (${totalCrafts} items)`,
+      total: totalCrafts,
+      durationMs: totalCrafts * Math.max(180, ping + 80) + 600
+    });
     scheduleBagRefresh4();
     return true;
   }
@@ -86217,8 +87736,8 @@ ${ESTIMATE_HINT}`,
       [
         buildEnsureStationJs(station),
         resolveInvSlotJs(fp),
-        `try{await exchange(__slot);game_log(${lit7(commLogText("exchange ok \xB7 " + fp.name))});}`,
-        `catch(__e){game_log(${lit7(commLogText("exchange failed \xB7 " + fp.name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+        `try{await exchange(__slot);game_log(${lit8(commLogText("exchange ok \xB7 " + fp.name))});}`,
+        `catch(__e){game_log(${lit8(commLogText("exchange failed \xB7 " + fp.name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
       ].join("")
     );
   }
@@ -86236,8 +87755,8 @@ ${ESTIMATE_HINT}`,
       [
         buildEnsureStationJs(station),
         resolveInvSlotJs(fp),
-        `try{await dismantle(__slot);game_log(${lit7(commLogText("dismantle ok \xB7 " + fp.name))});}`,
-        `catch(__e){game_log(${lit7(commLogText("dismantle failed \xB7 " + fp.name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+        `try{await dismantle(__slot);game_log(${lit8(commLogText("dismantle ok \xB7 " + fp.name))});}`,
+        `catch(__e){game_log(${lit8(commLogText("dismantle failed \xB7 " + fp.name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
       ].join("")
     );
   }
@@ -86247,6 +87766,48 @@ ${ESTIMATE_HINT}`,
       `dismantle ${fp.name}`
     );
     if (!ok) return false;
+    return true;
+  }
+  function buildBatchDismantleScript(opts, station) {
+    const count = Math.max(1, opts.count | 0);
+    const wantTitle = opts.title != null && String(opts.title).trim() !== "" ? String(opts.title) : "";
+    const parts = [
+      buildEnsureStationJs(station),
+      `var __dOk=0;`,
+      `for(var __di=0;__di<${count};__di++){`,
+      `var __dSlot=-1;`,
+      `for(var __i=0;__i<character.items.length;__i++){`,
+      `var __it=character.items[__i];`,
+      `if(!__it||__it.name!==${lit8(opts.itemName)}||__it.l)continue;`,
+      `if((__it.level||0)!==${opts.level | 0})continue;`,
+      `var __tp=__it.p!=null?String(__it.p):"";`,
+      `if(__tp!==${lit8(wantTitle)})continue;`,
+      `__dSlot=__i;break;`,
+      `}`,
+      `if(__dSlot<0)break;`,
+      `try{await dismantle(__dSlot);__dOk++;}`,
+      `catch(__e){game_log(${lit8(commLogText("batch dismantle err \xB7 " + opts.itemName))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));break;}`,
+      `await sleep(Math.max(100,Math.min(500,Math.ceil((character.ping||0)*0.7))));`,
+      `}`,
+      `game_log(${lit8(commLogText("batch dismantle done \xB7 " + opts.itemName + " \xB7 "))}+__dOk+"/${count}");`
+    ];
+    return wrapCommandScript(parts.join(""));
+  }
+  function batchDismantleCommand(opts, station) {
+    var _a;
+    const count = Math.max(1, opts.count | 0);
+    const ok = emitObserverCommand(
+      buildBatchDismantleScript(opts, station),
+      `batch dismantle ${opts.itemName} \xD7${count}`
+    );
+    if (!ok) return false;
+    const rawPing = typeof window !== "undefined" ? Number((_a = window.observing) == null ? void 0 : _a.ping) : 120;
+    const ping = Number.isFinite(rawPing) && rawPing > 0 ? Math.min(1500, rawPing) : 120;
+    showBatchProgressToast({
+      label: `Dismantling ${opts.itemName} (\xD7${count})`,
+      total: count,
+      durationMs: count * Math.max(180, ping + 80) + 600
+    });
     scheduleBagRefresh4();
     return true;
   }
@@ -86254,14 +87815,14 @@ ${ESTIMATE_HINT}`,
     return p != null && String(p).trim() !== "" ? String(p) : "";
   }
   function fingerprintCheckNamedJs(fp, varName) {
-    const parts = [`!${varName}`, `${varName}.name!==${lit7(fp.name)}`];
+    const parts = [`!${varName}`, `${varName}.name!==${lit8(fp.name)}`];
     if (fp.level != null) parts.push(`${varName}.level!==${fp.level}`);
     if (fp.q != null) parts.push(`${varName}.q!==${fp.q}`);
     const wantTitle = fingerprintTitleKey(fp.p);
     parts.push(
-      `((${varName}.p!=null&&String(${varName}.p).trim()!=="")?String(${varName}.p):"")!==${lit7(wantTitle)}`
+      `((${varName}.p!=null&&String(${varName}.p).trim()!=="")?String(${varName}.p):"")!==${lit8(wantTitle)}`
     );
-    if (fp.data != null) parts.push(`${varName}.data!==${lit7(fp.data)}`);
+    if (fp.data != null) parts.push(`${varName}.data!==${lit8(fp.data)}`);
     return parts.join("||");
   }
   function resolveInvSlotNamedJs(fp, slotVar, excludeSlotVars) {
@@ -86295,8 +87856,8 @@ ${ESTIMATE_HINT}`,
     const q = Math.max(1, quantity | 0);
     return [
       buildEnsureStationJs(vendor),
-      `try{await buy(${lit7(itemName)},${q});game_log(${lit7(commLogText("buy ok \xB7 " + itemName + (q > 1 ? " \xD7" + q : "")))});}`,
-      `catch(__e){game_log(${lit7(commLogText("buy failed \xB7 " + itemName))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`
+      `try{await buy(${lit8(itemName)},${q});game_log(${lit8(commLogText("buy ok \xB7 " + itemName + (q > 1 ? " \xD7" + q : "")))});}`,
+      `catch(__e){game_log(${lit8(commLogText("buy failed \xB7 " + itemName))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`
     ].join("");
   }
   function resolveInvSlotByNameJs(itemName, slotVar) {
@@ -86304,9 +87865,9 @@ ${ESTIMATE_HINT}`,
       `var ${slotVar}=-1;`,
       `for(var __bi=0;__bi<character.items.length;__bi++){`,
       `var __bit=character.items[__bi];`,
-      `if(__bit&&__bit.name===${lit7(itemName)}){${slotVar}=__bi;break;}`,
+      `if(__bit&&__bit.name===${lit8(itemName)}){${slotVar}=__bi;break;}`,
       `}`,
-      `if(${slotVar}<0){game_log(${lit7(commLogText("station \xB7 missing after buy \xB7 " + itemName))});return;}`
+      `if(${slotVar}<0){game_log(${lit8(commLogText("station \xB7 missing after buy \xB7 " + itemName))});return;}`
     ].join("");
   }
   var LUCKY_SWAP_SLEEP_MS = 160;
@@ -86327,35 +87888,35 @@ ${ESTIMATE_HINT}`,
       `{`,
       `var __luckyN=Math.max(character.isize||0,character.items.length);`,
       `if(${dest}<0||${dest}>=__luckyN){`,
-      `game_log(${lit7(commLogText("lucky slot \xB7 aborted \u2014 invalid slot " + dest))});return;}`,
+      `game_log(${lit8(commLogText("lucky slot \xB7 aborted \u2014 invalid slot " + dest))});return;}`,
       `if(${slotVar}!==${dest}){`,
       `if(${slotVar}<0||${slotVar}>=__luckyN){`,
-      `game_log(${lit7(commLogText("lucky slot \xB7 aborted \u2014 item slot invalid"))});return;}`,
+      `game_log(${lit8(commLogText("lucky slot \xB7 aborted \u2014 item slot invalid"))});return;}`,
       `var __luckyFrom=${slotVar};`,
       `var __luckyIt=character.items[__luckyFrom];`,
       `var __luckyDest=character.items[${dest}];`,
       `if(!__luckyIt||!__luckyIt.name||__luckyIt.name==="placeholder"){`,
-      `game_log(${lit7(commLogText("lucky slot \xB7 aborted \u2014 item placeholder"))});return;}`,
+      `game_log(${lit8(commLogText("lucky slot \xB7 aborted \u2014 item placeholder"))});return;}`,
       `if(__luckyDest&&__luckyDest.name==="placeholder"){`,
-      `game_log(${lit7(commLogText("lucky slot \xB7 aborted \u2014 dest placeholder"))});return;}`,
+      `game_log(${lit8(commLogText("lucky slot \xB7 aborted \u2014 dest placeholder"))});return;}`,
       `try{`,
       `await swap(${dest},__luckyFrom);`,
-      `await sleep(${LUCKY_SWAP_SLEEP_MS});`,
+      `await sleep(Math.max(${LUCKY_SWAP_SLEEP_MS},Math.min(1000,Math.ceil((character.ping||0)*1.25))));`,
       `var __land=character.items[${dest}];`,
       `var __lv0=__luckyIt.level!=null?Number(__luckyIt.level):0;`,
       `var __lv1=__land&&__land.level!=null?Number(__land.level):0;`,
       `var __p0=__luckyIt.p!=null?String(__luckyIt.p):"";`,
       `var __p1=__land&&__land.p!=null?String(__land.p):"";`,
       `if(!(__land&&__land.name===__luckyIt.name&&__lv0===__lv1&&__p0===__p1)){`,
-      `game_log(${lit7(commLogText("lucky slot \xB7 verify failed \u2014 rolling back"))});`,
+      `game_log(${lit8(commLogText("lucky slot \xB7 verify failed \u2014 rolling back"))});`,
       `try{await swap(${dest},__luckyFrom);await sleep(${LUCKY_SWAP_SLEEP_MS});}catch(__rb){}`,
       `return;`,
       `}`,
       remaps.join(""),
       `${slotVar}=${dest};`,
-      `game_log(${lit7(commLogText("lucky slot \xB7 swapped \u2192 " + dest))});`,
+      `game_log(${lit8(commLogText("lucky slot \xB7 swapped \u2192 " + dest))});`,
       `}catch(__e){`,
-      `game_log(${lit7(commLogText("lucky slot \xB7 swap failed \u2014 upgrade aborted"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));`,
+      `game_log(${lit8(commLogText("lucky slot \xB7 swap failed \u2014 upgrade aborted"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));`,
       `return;`,
       `}`,
       `}`,
@@ -86367,12 +87928,12 @@ ${ESTIMATE_HINT}`,
     const parts = [];
     if (opts.massproduction) {
       parts.push(
-        `try{if(!(character.s&&character.s.massproduction)){await use_skill("massproduction");game_log(${lit7(commLogText("skill \xB7 massproduction"))});}}catch(__e){}`
+        `try{if(!(character.s&&character.s.massproduction)){await use_skill("massproduction");game_log(${lit8(commLogText("skill \xB7 massproduction"))});}}catch(__e){}`
       );
     }
     if (opts.massproductionpp) {
       parts.push(
-        `try{if(!(character.s&&character.s.massproductionpp)){await use_skill("massproductionpp");game_log(${lit7(commLogText("skill \xB7 massproductionpp"))});}}catch(__e){}`
+        `try{if(!(character.s&&character.s.massproductionpp)){await use_skill("massproductionpp");game_log(${lit8(commLogText("skill \xB7 massproductionpp"))});}}catch(__e){}`
       );
     }
     return parts.join("");
@@ -86384,14 +87945,18 @@ ${ESTIMATE_HINT}`,
   function buildUpgradeScript(item, scroll, offering, station, buyOpts) {
     if (!scroll && !offering) {
       return wrapCommandScript(
-        `game_log(${lit7(commLogText("upgrade aborted \u2014 need scroll or offering"))});`
+        `game_log(${lit8(commLogText("upgrade aborted \u2014 need scroll or offering"))});`
       );
     }
     const buyScroll = buyOpts && buyOpts.buyScroll ? String(buyOpts.buyScroll) : "";
+    const buyScrollQty = Math.max(
+      1,
+      Math.floor(Number(buyOpts && buyOpts.buyScrollQty) || 1)
+    );
     const buyOffering = buyOpts && buyOpts.buyOffering ? String(buyOpts.buyOffering) : "";
     const parts = [];
     if (buyScroll) {
-      parts.push(buildBuyNamedJs(buyScroll, 1, vendorForBuy(buyScroll)));
+      parts.push(buildBuyNamedJs(buyScroll, buyScrollQty, vendorForBuy(buyScroll)));
     }
     if (buyOffering) {
       parts.push(buildBuyNamedJs(buyOffering, 1, vendorForBuy(buyOffering)));
@@ -86401,20 +87966,12 @@ ${ESTIMATE_HINT}`,
     parts.push(buildShrineSkillPrefixJs(buyOpts));
     parts.push(resolveInvSlotNamedJs(item, "__uItem"));
     if (scroll) {
-      if (buyScroll) {
-        parts.push(resolveInvSlotByNameJs(scroll.name, "__uScroll"));
-      } else {
-        parts.push(resolveInvSlotNamedJs(scroll, "__uScroll"));
-      }
+      parts.push(resolveInvSlotByNameJs(scroll.name, "__uScroll"));
     } else {
       parts.push(`var __uScroll=null;`);
     }
     if (offering) {
-      if (buyOffering) {
-        parts.push(resolveInvSlotByNameJs(offering.name, "__uOffering"));
-      } else {
-        parts.push(resolveInvSlotNamedJs(offering, "__uOffering"));
-      }
+      parts.push(resolveInvSlotByNameJs(offering.name, "__uOffering"));
     } else {
       parts.push(`var __uOffering=null;`);
     }
@@ -86424,10 +87981,10 @@ ${ESTIMATE_HINT}`,
       `var __uCalc=await upgrade(__uItem,__uScroll,__uOffering,true);`,
       `var __uChance=__uCalc&&__uCalc.chance!=null?(Number(__uCalc.chance)*100).toFixed(2):"?";`,
       `var __uGrace=__uCalc&&__uCalc.grace!=null?Number(__uCalc.grace).toFixed(2):"0.00";`,
-      `game_log(${lit7(commLogText("upgrade chance \xB7 " + item.name))}+" \xB7 %"+__uChance+" \xB7 grace "+__uGrace);`,
+      `game_log(${lit8(commLogText("upgrade chance \xB7 " + item.name))}+" \xB7 %"+__uChance+" \xB7 grace "+__uGrace);`,
       `await upgrade(__uItem,__uScroll,__uOffering);`,
-      `game_log(${lit7(commLogText("upgrade ok \xB7 " + item.name))}+" \xB7 %"+__uChance);`,
-      `}catch(__e){game_log(${lit7(commLogText("upgrade failed \xB7 " + item.name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+      `game_log(${lit8(commLogText("upgrade ok \xB7 " + item.name))}+" \xB7 %"+__uChance);`,
+      `}catch(__e){game_log(${lit8(commLogText("upgrade failed \xB7 " + item.name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
     );
     return wrapCommandScript(parts.join(""));
   }
@@ -86437,7 +87994,6 @@ ${ESTIMATE_HINT}`,
       `upgrade ${item.name}`
     );
     if (!ok) return false;
-    scheduleBagRefresh4();
     return true;
   }
   function buildCompoundScript(items, scroll, offering, station, buyOpts) {
@@ -86455,39 +88011,22 @@ ${ESTIMATE_HINT}`,
     parts.push(resolveInvSlotNamedJs(items[0], "__c0"));
     parts.push(resolveInvSlotNamedJs(items[1], "__c1", ["__c0"]));
     parts.push(resolveInvSlotNamedJs(items[2], "__c2", ["__c0", "__c1"]));
-    if (buyScroll) {
-      parts.push(resolveInvSlotByNameJs(scroll.name, "__cScroll"));
-    } else {
-      parts.push(
-        resolveInvSlotNamedJs(scroll, "__cScroll", ["__c0", "__c1", "__c2"])
-      );
-    }
+    parts.push(resolveInvSlotByNameJs(scroll.name, "__cScroll"));
     if (offering) {
-      if (buyOffering) {
-        parts.push(resolveInvSlotByNameJs(offering.name, "__cOffering"));
-      } else {
-        parts.push(
-          resolveInvSlotNamedJs(offering, "__cOffering", [
-            "__c0",
-            "__c1",
-            "__c2",
-            "__cScroll"
-          ])
-        );
-      }
+      parts.push(resolveInvSlotByNameJs(offering.name, "__cOffering"));
     } else {
       parts.push(`var __cOffering=null;`);
     }
     parts.push(
-      `if(__c0===__c1||__c1===__c2||__c0===__c2){game_log(${lit7(commLogText("compound aborted \u2014 duplicate slots"))});return;}`,
+      `if(__c0===__c1||__c1===__c2||__c0===__c2){game_log(${lit8(commLogText("compound aborted \u2014 duplicate slots"))});return;}`,
       `try{`,
       `var __cCalc=await compound(__c0,__c1,__c2,__cScroll,__cOffering,true);`,
       `var __cChance=__cCalc&&__cCalc.chance!=null?(Number(__cCalc.chance)*100).toFixed(2):"?";`,
       `var __cGrace=__cCalc&&__cCalc.grace!=null?Number(__cCalc.grace).toFixed(2):"0.00";`,
-      `game_log(${lit7(commLogText("compound chance \xB7 " + items[0].name))}+" \xB7 %"+__cChance+" \xB7 grace "+__cGrace);`,
+      `game_log(${lit8(commLogText("compound chance \xB7 " + items[0].name))}+" \xB7 %"+__cChance+" \xB7 grace "+__cGrace);`,
       `await compound(__c0,__c1,__c2,__cScroll,__cOffering);`,
-      `game_log(${lit7(commLogText("compound ok \xB7 " + items[0].name))}+" \xB7 %"+__cChance);`,
-      `}catch(__e){game_log(${lit7(commLogText("compound failed \xB7 " + items[0].name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+      `game_log(${lit8(commLogText("compound ok \xB7 " + items[0].name))}+" \xB7 %"+__cChance);`,
+      `}catch(__e){game_log(${lit8(commLogText("compound failed \xB7 " + items[0].name))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
     );
     return wrapCommandScript(parts.join(""));
   }
@@ -86497,14 +88036,138 @@ ${ESTIMATE_HINT}`,
       `compound ${items[0].name}`
     );
     if (!ok) return false;
-    scheduleBagRefresh4();
     return true;
+  }
+  function buildBatchUpgradeScript(opts, station) {
+    const count = Math.max(1, opts.count | 0);
+    const wantTitle = opts.title != null && String(opts.title).trim() !== "" ? String(opts.title) : "";
+    const luckySlot = opts.luckySlot != null && Number.isFinite(Number(opts.luckySlot)) ? Number(opts.luckySlot) | 0 : null;
+    const parts = [
+      buildEnsureStationJs(station),
+      `var __bOk=0,__bFail=0;`,
+      `for(var __bi=0;__bi<${count};__bi++){`,
+      // Wait for prior upgrade / placeholder to clear before picking next item.
+      `for(var __w=0;__w<40&&(character.q&&character.q.upgrade);__w++){await sleep(200);}`,
+      luckySlot != null ? `for(var __wp=0;__wp<20&&character.items[${luckySlot}]&&character.items[${luckySlot}].name==="placeholder";__wp++){await sleep(150);}` : "",
+      // Find next unlocked matching item in live character.items.
+      `var __uItem=-1;`,
+      `for(var __i=0;__i<character.items.length;__i++){`,
+      `var __it=character.items[__i];`,
+      `if(!__it||__it.name!==${lit8(opts.itemName)}||__it.l)continue;`,
+      `if((__it.level||0)!==${opts.fromLevel | 0})continue;`,
+      `var __tp=__it.p!=null?String(__it.p):"";`,
+      `if(__tp!==${lit8(wantTitle)})continue;`,
+      `__uItem=__i;break;`,
+      `}`,
+      `if(__uItem<0){game_log(${lit8(commLogText("batch upgrade \xB7 no more copies"))});break;}`
+    ];
+    if (opts.scrollName) {
+      parts.push(
+        `var __uScroll=locate_item(${lit8(opts.scrollName)});`,
+        opts.buyScroll ? `if(__uScroll<0){try{await buy(${lit8(opts.scrollName)},1);await sleep(150);__uScroll=locate_item(${lit8(opts.scrollName)});}catch(__e){}}` : "",
+        `if(__uScroll<0){game_log(${lit8(commLogText("batch upgrade \xB7 out of " + opts.scrollName))});break;}`
+      );
+    } else {
+      parts.push(`var __uScroll=null;`);
+    }
+    if (opts.offeringName) {
+      parts.push(
+        `var __uOffering=locate_item(${lit8(opts.offeringName)});`,
+        opts.buyOffering ? `if(__uOffering<0){try{await buy(${lit8(opts.offeringName)},1);await sleep(150);__uOffering=locate_item(${lit8(opts.offeringName)});}catch(__e){}}` : "",
+        `if(__uOffering<0){game_log(${lit8(commLogText("batch upgrade \xB7 out of " + opts.offeringName))});break;}`
+      );
+    } else {
+      parts.push(`var __uOffering=null;`);
+    }
+    parts.push(
+      buildShrineSkillPrefixJs({
+        massproduction: opts.massproduction,
+        massproductionpp: opts.massproductionpp
+      })
+    );
+    parts.push(buildLuckySwapJs("__uItem", luckySlot, ["__uScroll", "__uOffering"]));
+    parts.push(
+      `try{`,
+      `var __res=await upgrade(__uItem,__uScroll,__uOffering);`,
+      `if(__res&&__res.success){__bOk++;}else{__bFail++;}`,
+      `}catch(__e){__bFail++;game_log(${lit8(commLogText("batch upgrade err \xB7 " + opts.itemName))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));break;}`,
+      `await sleep(Math.max(120,Math.min(600,Math.ceil((character.ping||0)*0.8))));`,
+      `}`,
+      `game_log(${lit8(commLogText("batch upgrade done \xB7 " + opts.itemName + " \xB7 "))}+__bOk+" ok / "+__bFail+" fail");`
+    );
+    return wrapCommandScript(parts.join(""));
+  }
+  function batchUpgradeCommand(opts, station) {
+    return emitObserverCommand(
+      buildBatchUpgradeScript(opts, station),
+      `batch upgrade ${opts.itemName} \xD7${opts.count}`
+    );
+  }
+  function buildBatchCompoundScript(opts, station) {
+    const count = Math.max(1, opts.count | 0);
+    const wantTitle = opts.title != null && String(opts.title).trim() !== "" ? String(opts.title) : "";
+    const parts = [
+      buildEnsureStationJs(station),
+      `var __bOk=0,__bFail=0;`,
+      `for(var __bi=0;__bi<${count};__bi++){`,
+      `for(var __w=0;__w<40&&(character.q&&character.q.compound);__w++){await sleep(200);}`,
+      `var __cs=[];`,
+      `for(var __i=0;__i<character.items.length&&__cs.length<3;__i++){`,
+      `var __it=character.items[__i];`,
+      `if(!__it||__it.name!==${lit8(opts.itemName)}||__it.l)continue;`,
+      `if((__it.level||0)!==${opts.fromLevel | 0})continue;`,
+      `var __tp=__it.p!=null?String(__it.p):"";`,
+      `if(__tp!==${lit8(wantTitle)})continue;`,
+      `__cs.push(__i);`,
+      `}`,
+      `if(__cs.length<3){game_log(${lit8(commLogText("batch compound \xB7 fewer than 3 copies left"))});break;}`
+    ];
+    if (opts.scrollName) {
+      parts.push(
+        `var __cScroll=locate_item(${lit8(opts.scrollName)});`,
+        opts.buyScroll ? `if(__cScroll<0){try{await buy(${lit8(opts.scrollName)},1);await sleep(150);__cScroll=locate_item(${lit8(opts.scrollName)});}catch(__e){}}` : "",
+        `if(__cScroll<0){game_log(${lit8(commLogText("batch compound \xB7 out of " + opts.scrollName))});break;}`
+      );
+    } else {
+      parts.push(`game_log(${lit8(commLogText("batch compound \xB7 no scroll"))});break;`);
+    }
+    if (opts.offeringName) {
+      parts.push(
+        `var __cOffering=locate_item(${lit8(opts.offeringName)});`,
+        opts.buyOffering ? `if(__cOffering<0){try{await buy(${lit8(opts.offeringName)},1);await sleep(150);__cOffering=locate_item(${lit8(opts.offeringName)});}catch(__e){}}` : "",
+        `if(__cOffering<0){game_log(${lit8(commLogText("batch compound \xB7 out of " + opts.offeringName))});break;}`
+      );
+    } else {
+      parts.push(`var __cOffering=null;`);
+    }
+    parts.push(
+      buildShrineSkillPrefixJs({
+        massproduction: opts.massproduction,
+        massproductionpp: opts.massproductionpp
+      })
+    );
+    parts.push(
+      `try{`,
+      `var __res=await compound(__cs[0],__cs[1],__cs[2],__cScroll,__cOffering);`,
+      `if(__res&&__res.success){__bOk++;}else{__bFail++;}`,
+      `}catch(__e){__bFail++;game_log(${lit8(commLogText("batch compound err \xB7 " + opts.itemName))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));break;}`,
+      `await sleep(Math.max(120,Math.min(600,Math.ceil((character.ping||0)*0.8))));`,
+      `}`,
+      `game_log(${lit8(commLogText("batch compound done \xB7 " + opts.itemName + " \xB7 "))}+__bOk+" ok / "+__bFail+" fail");`
+    );
+    return wrapCommandScript(parts.join(""));
+  }
+  function batchCompoundCommand(opts, station) {
+    return emitObserverCommand(
+      buildBatchCompoundScript(opts, station),
+      `batch compound ${opts.itemName} \xD7${opts.count}`
+    );
   }
   function buildWithdrawCraftIngredientsScript(offer) {
     const snap = getCachedBankSnapshot();
     if (!snap) {
       return wrapCommandScript(
-        `game_log(${lit7(commLogText("withdraw \xB7 open Bank and Refresh first"))});`
+        `game_log(${lit8(commLogText("withdraw \xB7 open Bank and Refresh first"))});`
       );
     }
     const slots = flattenBankSlots(snap.packs);
@@ -86528,7 +88191,7 @@ ${ESTIMATE_HINT}`,
     }
     if (!retrieves.length) {
       return wrapCommandScript(
-        `game_log(${lit7(commLogText("withdraw \xB7 nothing missing in bag"))});`
+        `game_log(${lit8(commLogText("withdraw \xB7 nothing missing in bag"))});`
       );
     }
     const byMap = /* @__PURE__ */ Object.create(null);
@@ -86547,12 +88210,12 @@ ${ESTIMATE_HINT}`,
       for (let i = 0; i < list.length; i++) {
         const r = list[i];
         parts.push(
-          `var __pack=character.bank[${lit7(r.pack)}];`,
-          `if(!__pack){game_log(${lit7(commLogText("withdraw \xB7 pack locked " + r.pack))});return;}`,
+          `var __pack=character.bank[${lit8(r.pack)}];`,
+          `if(!__pack){game_log(${lit8(commLogText("withdraw \xB7 pack locked " + r.pack))});return;}`,
           `var __it=__pack[${r.index | 0}];`,
-          `if(!__it||__it.name!==${lit7(r.expect)}){game_log(${lit7(commLogText("withdraw \xB7 mismatch (refresh Bank)"))});return;}`,
-          `try{await bank_retrieve(${lit7(r.pack)},${r.index | 0});game_log(${lit7(commLogText("withdraw ok \xB7 " + r.expect))});}`,
-          `catch(__e){game_log(${lit7(commLogText("withdraw failed \xB7 " + r.expect))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`
+          `if(!__it||__it.name!==${lit8(r.expect)}){game_log(${lit8(commLogText("withdraw \xB7 mismatch (refresh Bank)"))});return;}`,
+          `try{await bank_retrieve(${lit8(r.pack)},${r.index | 0});game_log(${lit8(commLogText("withdraw ok \xB7 " + r.expect))});}`,
+          `catch(__e){game_log(${lit8(commLogText("withdraw failed \xB7 " + r.expect))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));return;}`
         );
       }
     }
@@ -86586,7 +88249,7 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/host/vendorSellCommands.ts
-  function lit8(value) {
+  function lit9(value) {
     return JSON.stringify(String(value));
   }
   function scheduleBagRefresh5() {
@@ -86626,7 +88289,7 @@ ${ESTIMATE_HINT}`,
     const qty = Number(quantity) | 0;
     if (qty <= 0) {
       return wrapCommandScript(
-        `game_log(${lit8(commLogText("vendor-sell aborted \u2014 invalid quantity"))});`
+        `game_log(${lit9(commLogText("vendor-sell aborted \u2014 invalid quantity"))});`
       );
     }
     const dest = station !== void 0 ? station : observingHasComputer() ? null : defaultVendorSellStation(getG());
@@ -86639,9 +88302,9 @@ ${ESTIMATE_HINT}`,
       [
         buildEnsureStationJs(dest),
         resolveInvSlotJs(fp),
-        `if(it&&it.l){game_log(${lit8(commLogText("vendor-sell aborted \u2014 locked"))});return;}`,
-        `try{${sellCall};game_log(${lit8(okLabel + " \xB7 " + via)});}`,
-        `catch(__e){game_log(${lit8(commLogText("vendor-sell failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
+        `if(it&&it.l){game_log(${lit9(commLogText("vendor-sell aborted \u2014 locked"))});return;}`,
+        `try{${sellCall};game_log(${lit9(okLabel + " \xB7 " + via)});}`,
+        `catch(__e){game_log(${lit9(commLogText("vendor-sell failed"))}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));}`
       ].join("")
     );
   }
@@ -86706,6 +88369,15 @@ ${ESTIMATE_HINT}`,
   registerBagMenuProvider(buildVendorSellBagMenuActions);
 
   // src/lib/bagUpgradeCompound.ts
+  var PSCROLL_NEEDED_BY_GRADE = [1, 10, 100, 1e3, 9999];
+  function scrollQtyNeeded(scrollType, itemGrade) {
+    if (scrollType !== "pscroll") return 1;
+    const g = Math.max(
+      0,
+      Math.min(PSCROLL_NEEDED_BY_GRADE.length - 1, Number(itemGrade) || 0)
+    );
+    return PSCROLL_NEEDED_BY_GRADE[g];
+  }
   function shrinePickId(pick) {
     return pick.buy ? "buy:" + pick.name : "bag:" + pick.slot;
   }
@@ -86753,13 +88425,16 @@ ${ESTIMATE_HINT}`,
     return out;
   }
   function scrollCompatible(scrollDef, itemDef, itemGrade, mode) {
-    if (!scrollDef || scrollDef.grade == null) return false;
+    if (!scrollDef) return false;
+    if (mode === "upgrade" && scrollDef.type === "pscroll") {
+      return !!itemDef.stat;
+    }
+    if (scrollDef.grade == null) return false;
     if (Number(scrollDef.grade) < itemGrade) return false;
     if (mode === "compound") {
       return scrollDef.type === "cscroll";
     }
     if (scrollDef.type === "uscroll") return !!itemDef.upgrade;
-    if (scrollDef.type === "pscroll") return !!itemDef.stat;
     return false;
   }
   function isOfferingDef(def) {
@@ -86783,6 +88458,31 @@ ${ESTIMATE_HINT}`,
     }
     return null;
   }
+  function compareScrollPicks(a, b) {
+    const aStat = a.type === "pscroll" ? 1 : 0;
+    const bStat = b.type === "pscroll" ? 1 : 0;
+    if (aStat !== bStat) return aStat - bStat;
+    if (a.grade !== b.grade) return a.grade - b.grade;
+    const nameCmp = a.name.localeCompare(b.name);
+    if (nameCmp !== 0) return nameCmp;
+    return a.slot - b.slot;
+  }
+  function offeringSortGrade(pick) {
+    return pick.grade != null && Number.isFinite(pick.grade) ? pick.grade : Number.POSITIVE_INFINITY;
+  }
+  function compareOfferingPicks(a, b, G) {
+    const ga = offeringSortGrade(a);
+    const gb = offeringSortGrade(b);
+    if (ga !== gb) return ga - gb;
+    const defA = G.items && G.items[a.name];
+    const defB = G.items && G.items[b.name];
+    const priceA = defA && typeof defA.g === "number" && Number.isFinite(defA.g) ? defA.g : Number.POSITIVE_INFINITY;
+    const priceB = defB && typeof defB.g === "number" && Number.isFinite(defB.g) ? defB.g : Number.POSITIVE_INFINITY;
+    if (priceA !== priceB) return priceA - priceB;
+    const nameCmp = a.name.localeCompare(b.name);
+    if (nameCmp !== 0) return nameCmp;
+    return a.slot - b.slot;
+  }
   function listCompatibleScrollsInBag(items, itemDef, itemGrade, mode, G) {
     const slots = listBagSlots(items);
     const out = [];
@@ -86798,14 +88498,11 @@ ${ESTIMATE_HINT}`,
         grade,
         type: String(def.type || ""),
         displayName: itemDisplayName(s.name),
-        recommended: grade === itemGrade
+        recommended: def.type !== "pscroll" && grade === itemGrade,
+        neededQty: scrollQtyNeeded(String(def.type || ""), itemGrade)
       });
     }
-    out.sort((a, b) => {
-      if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
-      if (a.grade !== b.grade) return a.grade - b.grade;
-      return a.slot - b.slot;
-    });
+    out.sort(compareScrollPicks);
     return out;
   }
   function listCompatibleVendorScrolls(itemDef, itemGrade, mode, G, excludeNames) {
@@ -86827,16 +88524,13 @@ ${ESTIMATE_HINT}`,
         grade,
         type: String(def.type || ""),
         displayName: itemDisplayName(name),
-        recommended: grade === itemGrade,
+        recommended: def.type !== "pscroll" && grade === itemGrade,
         buy: true,
-        buyPrice: vendorBuyPrice(def)
+        buyPrice: vendorBuyPrice(def),
+        neededQty: scrollQtyNeeded(String(def.type || ""), itemGrade)
       });
     }
-    out.sort((a, b) => {
-      if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
-      if (a.grade !== b.grade) return a.grade - b.grade;
-      return a.name.localeCompare(b.name);
-    });
+    out.sort(compareScrollPicks);
     return out;
   }
   function listScrollsForShrine(items, itemDef, itemGrade, mode, G) {
@@ -86850,7 +88544,9 @@ ${ESTIMATE_HINT}`,
       G,
       have
     );
-    return bag.concat(vendor);
+    const merged = bag.concat(vendor);
+    merged.sort(compareScrollPicks);
+    return merged;
   }
   function listOfferingsInBag(items, G) {
     const slots = listBagSlots(items);
@@ -86867,7 +88563,7 @@ ${ESTIMATE_HINT}`,
         displayName: itemDisplayName(s.name)
       });
     }
-    out.sort((a, b) => a.slot - b.slot);
+    out.sort((a, b) => compareOfferingPicks(a, b, G));
     return out;
   }
   function listVendorOfferings(G, excludeNames) {
@@ -86890,14 +88586,16 @@ ${ESTIMATE_HINT}`,
         buyPrice: vendorBuyPrice(def)
       });
     }
-    out.sort((a, b) => a.name.localeCompare(b.name));
+    out.sort((a, b) => compareOfferingPicks(a, b, G));
     return out;
   }
   function listOfferingsForShrine(items, G) {
     const bag = listOfferingsInBag(items, G);
     const have = /* @__PURE__ */ new Set();
     for (let i = 0; i < bag.length; i++) have.add(bag[i].name);
-    return bag.concat(listVendorOfferings(G, have));
+    const merged = bag.concat(listVendorOfferings(G, have));
+    merged.sort((a, b) => compareOfferingPicks(a, b, G));
+    return merged;
   }
   function titleKey2(p) {
     return p != null && String(p).trim() !== "" ? String(p) : "";
@@ -87143,6 +88841,52 @@ ${ESTIMATE_HINT}`,
       );
     }
     return parts.join(" \xB7 ");
+  }
+  function listReadyBagShrineCandidates(bagItems, G) {
+    const compounds = [];
+    const upgrades = [];
+    if (!Array.isArray(bagItems) || !G || !G.items) {
+      return { compounds, upgrades, total: 0 };
+    }
+    const seenCompound = /* @__PURE__ */ new Set();
+    const upgradeByKey = /* @__PURE__ */ new Map();
+    for (let slot = 0; slot < bagItems.length; slot++) {
+      const item = bagItems[slot];
+      if (!item || !item.name) continue;
+      const lv = item.level != null ? Number(item.level) : 0;
+      const key = `${item.name}|${lv}|${titleKey2(item.p)}`;
+      if (!seenCompound.has(key)) {
+        const cmp = compoundOfferForBagItem(item, slot, bagItems, G);
+        if (cmp && !cmp.locked && !cmp.maxLevel && cmp.partners.length >= 2 && cmp.scrolls.length > 0 && (cmp.access.ok || !!cmp.station)) {
+          seenCompound.add(key);
+          compounds.push({
+            key,
+            count: 1 + cmp.partners.length,
+            offer: cmp
+          });
+        }
+      }
+      const existingUpg = upgradeByKey.get(key);
+      if (existingUpg) {
+        if (!isLocked(item)) existingUpg.count += 1;
+      } else {
+        const upg = upgradeOfferForBagItem(item, slot, bagItems, G);
+        if (upg && !upg.locked && !upg.maxLevel && (upg.scrolls.length > 0 || upg.offerings.length > 0) && (upg.access.ok || !!upg.station)) {
+          const entry = {
+            key,
+            count: 1,
+            offer: upg
+          };
+          upgradeByKey.set(key, entry);
+          upgrades.push(entry);
+        }
+      }
+    }
+    return {
+      compounds,
+      upgrades,
+      total: compounds.length + upgrades.length
+    };
   }
 
   // src/lib/shrineChanceEstimate.ts
@@ -87674,10 +89418,6 @@ ${ESTIMATE_HINT}`,
     inset 0 0 10px rgba(232, 201, 106, 0.12);
   background: linear-gradient(180deg, #2a2418, #16120c);
 }
-.ecu-upg__tile.is-rec:not(.is-on) {
-  border-color: rgba(232, 201, 106, 0.72);
-  box-shadow: inset 0 0 8px rgba(232, 201, 106, 0.1);
-}
 .ecu-upg__tile.is-rec.is-on {
   border-color: #f0d078;
 }
@@ -87908,6 +89648,61 @@ ${ESTIMATE_HINT}`,
   line-height: 1.35;
   color: rgba(200, 185, 150, 0.82);
 }
+.ecu-upg__progress {
+  margin: 6px 8px 2px;
+  display: none;
+  flex-direction: column;
+  gap: 3px;
+}
+.ecu-upg__progress.is-active {
+  display: flex;
+}
+.ecu-upg__progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: #e8cf7a;
+}
+.ecu-upg__progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.ecu-upg__progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #c9a227 0%, #f0d680 100%);
+  transition: width 180ms ease-out;
+}
+.ecu-upg__progress.is-done .ecu-upg__progress-fill {
+  background: linear-gradient(90deg, #3dba5f 0%, #6ee08d 100%);
+}
+@media (max-width: 640px) {
+  .ecu-upg-backdrop {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+  .ecu-upg {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    border-radius: 12px 12px 0 0;
+    padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .ecu-upg__btn {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .ecu-upg__tile {
+    min-height: 54px;
+  }
+}
 `;
   function ensureUpgradeCompoundDialogCss() {
     if (injected14) return;
@@ -87970,6 +89765,39 @@ ${ESTIMATE_HINT}`,
     if (n >= 1e6) return Math.floor(n / 1e6) + "m";
     if (n >= 1e4) return Math.floor(n / 1e3) + "k";
     return String(n);
+  }
+  function formatShrineGold(n) {
+    if (!(n > 0)) return "0";
+    if (n >= 1e9) {
+      const b = n / 1e9;
+      return (b >= 10 || b % 1 === 0 ? b.toFixed(0) : b.toFixed(2)) + "B";
+    }
+    if (n >= 1e6) {
+      const m = n / 1e6;
+      return (m >= 10 || m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)) + "M";
+    }
+    if (n >= 1e3) {
+      const k = n / 1e3;
+      return (k >= 100 || k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)) + "k";
+    }
+    return String(Math.round(n));
+  }
+  function shrineCostMetaSuffix(opts) {
+    var _a, _b, _c, _d;
+    const G = getG();
+    const sPrice = opts.scroll ? (_b = (_a = opts.scroll.buyPrice) != null ? _a : npcBuyPriceForItem(opts.scroll.name, G)) != null ? _b : 0 : 0;
+    const oPrice = opts.offering ? (_d = (_c = opts.offering.buyPrice) != null ? _c : npcBuyPriceForItem(opts.offering.name, G)) != null ? _d : 0 : 0;
+    const attempts = Math.max(1, opts.attempts | 0);
+    const total = (sPrice + oPrice) * attempts;
+    if (!(total > 0) && !(opts.buyGold > 0)) return "";
+    const shown = total > 0 ? total : opts.buyGold;
+    if (opts.buyGold > 0 && opts.buyGold < shown) {
+      return " \xB7 Cost " + formatShrineGold(shown) + " (buy " + formatShrineGold(opts.buyGold) + ")";
+    }
+    if (opts.buyGold > 0) {
+      return " \xB7 Buy " + formatShrineGold(opts.buyGold);
+    }
+    return " \xB7 Cost " + formatShrineGold(shown);
   }
   function mountItemIcon(host6, opts) {
     const html = itemInstanceHtml(opts.name, {
@@ -88155,7 +89983,7 @@ ${ESTIMATE_HINT}`,
     root.className = "ecu-upg__skills ecu-upg__batch";
     const label = document.createElement("div");
     label.className = "ecu-upg__section-label";
-    label.textContent = "Batch";
+    label.textContent = "Options";
     root.appendChild(label);
     const row3 = document.createElement("div");
     row3.className = "ecu-upg__skills-row";
@@ -88195,6 +90023,22 @@ ${ESTIMATE_HINT}`,
     const detail = document.createElement("div");
     detail.className = "ecu-upg__batch-detail";
     root.appendChild(detail);
+    const progWrap = document.createElement("div");
+    progWrap.className = "ecu-upg__progress";
+    const progMeta = document.createElement("div");
+    progMeta.className = "ecu-upg__progress-meta";
+    const progLbl = document.createElement("span");
+    const progPct = document.createElement("span");
+    progMeta.appendChild(progLbl);
+    progMeta.appendChild(progPct);
+    const progTrack = document.createElement("div");
+    progTrack.className = "ecu-upg__progress-track";
+    const progFill = document.createElement("div");
+    progFill.className = "ecu-upg__progress-fill";
+    progTrack.appendChild(progFill);
+    progWrap.appendChild(progMeta);
+    progWrap.appendChild(progTrack);
+    root.appendChild(progWrap);
     input.addEventListener("change", () => {
       shrineBatchMode = input.checked;
       opts.onChange();
@@ -88206,17 +90050,30 @@ ${ESTIMATE_HINT}`,
     return {
       root,
       read: () => input.checked,
-      readBuyExtras: () => input.checked && buyInput.checked,
+      readBuyExtras: () => buyInput.checked,
       setPlanSummary: (summary, detailText) => {
         count.textContent = summary;
         detail.textContent = detailText;
         detail.style.display = detailText ? "" : "none";
       },
       syncBuyExtras: (state3) => {
-        const show = state3.batchOn && state3.canBuyExtras;
+        const show = state3.canBuyExtras;
         buyRow.style.display = show ? "" : "none";
         buyInput.disabled = !show;
-        buyInput.checked = show && shrineBatchBuyExtras;
+        buyInput.checked = shrineBatchBuyExtras;
+      },
+      setProgress: (done, total, labelText) => {
+        if (!(total > 1)) {
+          progWrap.classList.remove("is-active", "is-done");
+          return;
+        }
+        const clampedDone = Math.max(0, Math.min(total, done | 0));
+        const pct = Math.round(clampedDone / total * 100);
+        progWrap.classList.add("is-active");
+        progWrap.classList.toggle("is-done", clampedDone >= total);
+        progLbl.textContent = labelText || `${clampedDone} / ${total}`;
+        progPct.textContent = `${pct}%`;
+        progFill.style.width = `${pct}%`;
       }
     };
   }
@@ -88263,6 +90120,7 @@ ${ESTIMATE_HINT}`,
     return "";
   }
   function watchLevelBump(opts) {
+    var _a;
     let done = false;
     const started2 = Date.now();
     const timers = [];
@@ -88300,7 +90158,16 @@ ${ESTIMATE_HINT}`,
         if (opts.onProgress) opts.onProgress();
       }
     };
-    const refreshKicks = [700, 2800];
+    const obsPing = Math.max(
+      0,
+      Math.min(
+        1500,
+        Math.ceil(
+          Number((_a = getObserving()) == null ? void 0 : _a.ping) || 0
+        )
+      )
+    );
+    const refreshKicks = [2800 + obsPing * 4, 6500 + obsPing * 4];
     for (let i = 0; i < refreshKicks.length; i++) {
       timers.push(
         window.setTimeout(() => {
@@ -88563,7 +90430,7 @@ ${ESTIMATE_HINT}`,
       const cantAfford = !!s.buy && s.buyPrice != null && gold < s.buyPrice;
       btn.className = "ecu-upg__tile" + (s.recommended ? " is-rec" : "") + (s.buy ? " is-buy" : "") + (selectedId2 === id ? " is-on" : "");
       btn.disabled = cantAfford;
-      btn.title = s.displayName + " \xB7 " + s.name + " \xB7 grade " + s.grade + (s.recommended ? " \xB7 best match" : "") + (s.buy ? " \xB7 buy " + formatBuyGold(s.buyPrice || 0) + "g" + (cantAfford ? " \xB7 not enough gold" : "") : " \xB7 \xD7" + s.q);
+      btn.title = s.displayName + " \xB7 " + s.name + (s.type === "pscroll" ? " \xB7 stat scroll" : " \xB7 grade " + s.grade) + (s.recommended ? " \xB7 best match" : "") + (s.buy ? " \xB7 buy " + formatBuyGold(s.buyPrice || 0) + "g" + (cantAfford ? " \xB7 not enough gold" : "") : " \xB7 \xD7" + s.q);
       const icon = document.createElement("span");
       mountItemIcon(icon, {
         name: s.name,
@@ -88582,10 +90449,12 @@ ${ESTIMATE_HINT}`,
         badge.textContent = "BEST";
         btn.appendChild(badge);
       }
-      const grade = document.createElement("span");
-      grade.className = "ecu-upg__tile-grade";
-      grade.textContent = String(s.grade);
-      btn.appendChild(grade);
+      if (s.type !== "pscroll") {
+        const grade = document.createElement("span");
+        grade.className = "ecu-upg__tile-grade";
+        grade.textContent = String(s.grade);
+        btn.appendChild(grade);
+      }
       const qty = document.createElement("span");
       qty.className = "ecu-upg__tile-qty";
       qty.textContent = s.buy ? formatBuyGold(s.buyPrice || 0) + "g" : "\xD7" + s.q;
@@ -88757,6 +90626,7 @@ ${ESTIMATE_HINT}`,
     closeDialog2(null);
     ensureUpgradeCompoundDialogCss();
     return new Promise((resolve) => {
+      var _a;
       finishOpen3 = resolve;
       let liveOffer = offer;
       let scrollId = liveOffer.scrolls[0] ? shrinePickId(liveOffer.scrolls[0]) : null;
@@ -88829,6 +90699,12 @@ ${ESTIMATE_HINT}`,
           chanceUi.setEmpty("Pick a scroll or offering to estimate chance");
           return;
         }
+        if (scroll && scroll.type === "pscroll") {
+          lastChance = offering ? 1 : 0.99999;
+          chanceUi.setApprox(lastChance, chancePickDetail(scroll, offering));
+          trial.chanceVal.textContent = offering ? "100%" : "99.999%";
+          return;
+        }
         lastChance = estimateShrineChance({
           mode: "upgrade",
           level: fromLevel,
@@ -88847,8 +90723,14 @@ ${ESTIMATE_HINT}`,
         onChange: () => paint()
       });
       const paint = () => {
+        var _a2, _b, _c, _d, _e;
         const scroll = findScroll(liveOffer.scrolls, scrollId);
         const offering = findOffering(liveOffer.offerings, offeringId);
+        const isStatScroll = !!(scroll && scroll.type === "pscroll");
+        itemName.textContent = isStatScroll ? levelPlus(fromLevel) + " " + (stripTrailingLevelSuffix(liveOffer.displayName) || liveOffer.displayName) + " (stat scroll)" : levelTransitionLabel(fromLevel, liveOffer.displayName);
+        trial.resultLevel.textContent = String(
+          isStatScroll ? fromLevel : fromLevel + 1
+        );
         const bagNow = observingBagItems();
         const peerSlots = listBagSlotsAtNameLevelTitle(
           bagNow,
@@ -88978,9 +90860,20 @@ ${ESTIMATE_HINT}`,
         const ready = scrollId != null || offeringId != null;
         const buying = !!(scroll && scroll.buy) || !!(offering && offering.buy) || batchPlan.scrollBuy > 0 || batchPlan.offeringBuy > 0;
         const batchN = batchPlan.attempts;
-        okBtn.disabled = busy || !ready || batchOn && batchPlan.wantAttempts > 0 && batchN <= 0;
-        okBtn.textContent = buying ? liveOffer.access.hasComputer ? batchOn && batchN > 1 ? "Buy & upgrade all (" + batchN + ")" : "Buy & upgrade" : batchOn && batchN > 1 ? "Buy, travel & upgrade all (" + batchN + ")" : "Buy, travel & upgrade" : batchOn && batchN > 1 ? liveOffer.access.ok ? "Upgrade all (" + batchN + ")" : "Travel & upgrade all (" + batchN + ")" : liveOffer.access.ok ? "Upgrade" : "Travel & upgrade";
-        meta2.textContent = "Grade " + liveOffer.grade + " \xB7 " + accessHint(liveOffer.access, { buying }) + luckyMetaSuffix();
+        if (batchOn && !busy && batchRunTotal === 0) {
+          lastPlannedBatch = batchN;
+        }
+        const inBank = isBankMap((_a2 = getObserving()) == null ? void 0 : _a2.map);
+        okBtn.disabled = inBank || busy || !ready || batchOn && batchPlan.wantAttempts > 0 && batchN <= 0;
+        okBtn.title = inBank ? "Cannot upgrade inside the bank \u2014 leave the bank first." : "";
+        okBtn.textContent = inBank ? "Not allowed in bank" : buying ? liveOffer.access.hasComputer ? batchOn && batchN > 1 ? "Buy & upgrade all (" + batchN + ")" : "Buy & upgrade" : batchOn && batchN > 1 ? "Buy, travel & upgrade all (" + batchN + ")" : "Buy, travel & upgrade" : batchOn && batchN > 1 ? liveOffer.access.ok ? "Upgrade all (" + batchN + ")" : "Travel & upgrade all (" + batchN + ")" : liveOffer.access.ok ? "Upgrade" : "Travel & upgrade";
+        const singleBuyGold = (scroll && scroll.buy ? (_c = (_b = scroll.buyPrice) != null ? _b : npcBuyPriceForItem(scroll.name, getG())) != null ? _c : 0 : 0) + (offering && offering.buy ? (_e = (_d = offering.buyPrice) != null ? _d : npcBuyPriceForItem(offering.name, getG())) != null ? _e : 0 : 0);
+        meta2.textContent = "Grade " + liveOffer.grade + " \xB7 " + accessHint(liveOffer.access, { buying }) + shrineCostMetaSuffix({
+          scroll,
+          offering,
+          attempts: batchOn && batchN > 0 ? batchN : 1,
+          buyGold: batchOn ? batchPlan.goldNeed : singleBuyGold
+        }) + luckyMetaSuffix();
         if (!busy) {
           if (pickFocus === "scroll") {
             hint.textContent = "Pick a scroll (tiles, bag, buy) or None for offering-only / primstack.";
@@ -89016,7 +90909,24 @@ ${ESTIMATE_HINT}`,
         paint();
         refreshChanceEstimate();
       };
+      let lastPlannedBatch = 0;
+      let batchRunTotal = 0;
+      let batchRunDone = 0;
       const rebindBatchPeer = (keptScrollName, keptOfferingName, afterFail) => {
+        if (batchRunTotal > 1) {
+          batchRunDone = Math.min(batchRunTotal, batchRunDone + 1);
+          batchCheck.setProgress(
+            batchRunDone,
+            batchRunTotal,
+            `Upgrade ${batchRunDone} / ${batchRunTotal}`
+          );
+          if (batchRunDone >= batchRunTotal) {
+            hint.textContent = afterFail ? "Batch done \u2014 finished " + batchRunTotal + " upgrades." : "Batch done \u2014 all " + batchRunTotal + " upgrades complete.";
+            busy = false;
+            window.setTimeout(() => closeDialog2(null), 1600);
+            return;
+          }
+        }
         const bag = observingBagItems();
         const G = getG();
         const wantTitle = itemTitleKey(liveOffer.item.p);
@@ -89154,6 +91064,104 @@ ${ESTIMATE_HINT}`,
         }
       });
       const tryConfirm = () => {
+        if (batchCheck.read() && lastPlannedBatch > 1) {
+          const scroll2 = findShrinePickById(liveOffer.scrolls, scrollId);
+          const offering2 = findShrinePickById(liveOffer.offerings, offeringId);
+          if (!scroll2 && !offering2) return;
+          const skills2 = skillChecks.read();
+          const lucky2 = luckyCheck.read();
+          const wantTitle = itemTitleKey(liveOffer.item.p);
+          const countAtLevel = (lv) => {
+            const b = observingBagItems() || [];
+            let c = 0;
+            for (let i = 0; i < b.length; i++) {
+              const it = b[i];
+              if (!it || it.name !== liveOffer.item.name || bagItemLocked(it)) continue;
+              if ((it.level != null ? Number(it.level) : 0) !== lv) continue;
+              if (itemTitleKey(it.p) !== wantTitle) continue;
+              c++;
+            }
+            return c;
+          };
+          const startCopies = countAtLevel(fromLevel);
+          const startNext = countAtLevel(fromLevel + 1);
+          const total = lastPlannedBatch;
+          busy = true;
+          okBtn.disabled = true;
+          hint.textContent = `Running batch (${total}) on character\u2026`;
+          batchCheck.setProgress(0, total, `Upgrade 0 / ${total}`);
+          const sent2 = batchUpgradeCommand(
+            {
+              itemName: liveOffer.item.name,
+              fromLevel,
+              title: liveOffer.item.p,
+              count: total,
+              scrollName: scroll2 ? scroll2.name : null,
+              offeringName: offering2 ? offering2.name : null,
+              buyScroll: !!(scroll2 && scroll2.buy) || batchCheck.readBuyExtras(),
+              buyOffering: !!(offering2 && offering2.buy) || batchCheck.readBuyExtras(),
+              massproduction: !!skills2.massproduction,
+              massproductionpp: !!skills2.massproductionpp,
+              luckySlot: lucky2.enabled ? lucky2.slot : null
+            },
+            liveOffer.station
+          );
+          if (!sent2) {
+            busy = false;
+            hint.textContent = "Batch command failed to send.";
+            paint();
+            return;
+          }
+          let ticks = 0;
+          const maxTicks = Math.max(8, total * 4 + 4);
+          const pollId5 = window.setInterval(() => {
+            if (!backdrop.isConnected) {
+              window.clearInterval(pollId5);
+              return;
+            }
+            ticks++;
+            try {
+              refreshObservedInventory();
+            } catch (e2) {
+            }
+            window.setTimeout(() => {
+              if (!backdrop.isConnected) return;
+              const rem = countAtLevel(fromLevel);
+              const done = Math.min(total, Math.max(0, startCopies - rem));
+              const okCount = Math.min(
+                done,
+                Math.max(0, countAtLevel(fromLevel + 1) - startNext)
+              );
+              const failCount = Math.max(0, done - okCount);
+              const tally = `${okCount} ok \xB7 ${failCount} fail`;
+              batchCheck.setProgress(
+                done,
+                total,
+                `Upgrade ${done} / ${total} \xB7 ${tally}`
+              );
+              hint.textContent = `Batch running: ${done}/${total} (${tally})`;
+              if (done >= total || rem === 0 || ticks >= maxTicks) {
+                window.clearInterval(pollId5);
+                batchCheck.setProgress(total, total, `Done \xB7 ${tally}`);
+                hint.textContent = `Batch finished \xB7 ${tally}.`;
+                busy = false;
+                window.setTimeout(() => {
+                  try {
+                    refreshObservedInventory();
+                  } catch (e2) {
+                  }
+                }, 900);
+                window.setTimeout(() => closeDialog2(null), 2e3);
+              }
+            }, 700);
+          }, 3500);
+          return;
+        }
+        if (batchCheck.read() && batchRunTotal === 0 && lastPlannedBatch > 1) {
+          batchRunTotal = lastPlannedBatch;
+          batchRunDone = 0;
+          batchCheck.setProgress(0, batchRunTotal, `Upgrade 0 / ${batchRunTotal}`);
+        }
         if (okBtn.disabled || busy) return;
         const scroll = findScroll(liveOffer.scrolls, scrollId);
         const offering = findOffering(liveOffer.offerings, offeringId);
@@ -89163,7 +91171,8 @@ ${ESTIMATE_HINT}`,
           item: fpFromPick(liveOffer.item),
           scroll: scroll ? fpFromShrinePick(scroll) : null,
           offering: offering ? fpFromShrinePick(offering) : null,
-          buyScroll: scroll && scroll.buy ? scroll.name : null,
+          buyScroll: scroll && (scroll.buy || scroll.q < (scroll.neededQty || 1)) ? scroll.name : null,
+          buyScrollQty: scroll && scroll.buy ? scroll.neededQty || 1 : scroll && scroll.q < (scroll.neededQty || 1) ? (scroll.neededQty || 1) - scroll.q : null,
           buyOffering: offering && offering.buy ? offering.name : null,
           skills,
           lucky
@@ -89234,7 +91243,27 @@ ${ESTIMATE_HINT}`,
         });
       };
       cancelBtn.addEventListener("click", () => closeDialog2(null));
-      okBtn.addEventListener("click", () => tryConfirm());
+      let lastBankState = isBankMap((_a = getObserving()) == null ? void 0 : _a.map);
+      const bankPoll = window.setInterval(() => {
+        var _a2;
+        if (!backdrop.isConnected) {
+          window.clearInterval(bankPoll);
+          return;
+        }
+        const nowBank = isBankMap((_a2 = getObserving()) == null ? void 0 : _a2.map);
+        if (nowBank !== lastBankState) {
+          lastBankState = nowBank;
+          paint();
+        }
+      }, 500);
+      okBtn.addEventListener("click", () => {
+        var _a2;
+        if (isBankMap((_a2 = getObserving()) == null ? void 0 : _a2.map)) {
+          paint();
+          return;
+        }
+        tryConfirm();
+      });
       panel.appendChild(title);
       panel.appendChild(itemName);
       panel.appendChild(meta2);
@@ -89261,6 +91290,7 @@ ${ESTIMATE_HINT}`,
     closeDialog2(null);
     ensureUpgradeCompoundDialogCss();
     return new Promise((resolve) => {
+      var _a;
       finishOpen3 = resolve;
       let liveOffer = offer;
       const defaults = defaultCompoundPartners(
@@ -89352,6 +91382,12 @@ ${ESTIMATE_HINT}`,
           return;
         }
         const offering = findOffering(liveOffer.offerings, offeringId);
+        if (scroll && scroll.type === "pscroll") {
+          lastChance = offering ? 1 : 0.99999;
+          chanceUi.setApprox(lastChance, chancePickDetail(scroll, offering));
+          trial.chanceVal.textContent = offering ? "100%" : "99.999%";
+          return;
+        }
         lastChance = estimateShrineChance({
           mode: "compound",
           level: fromLevel,
@@ -89370,6 +91406,7 @@ ${ESTIMATE_HINT}`,
         onChange: () => paint()
       });
       const paint = () => {
+        var _a2, _b, _c, _d, _e;
         const partnerList = [];
         const keys = Array.from(selected.values()).sort((a, b) => a - b);
         for (let i = 0; i < keys.length; i++) {
@@ -89552,9 +91589,20 @@ ${ESTIMATE_HINT}`,
         const ready = selected.size === 2 && scrollId != null;
         const buying = !!(scroll && scroll.buy) || !!(offering && offering.buy) || batchPlan.scrollBuy > 0 || batchPlan.offeringBuy > 0;
         const batchSets = batchPlan.attempts;
-        okBtn.disabled = busy || !ready || batchOn && batchPlan.wantAttempts > 0 && batchSets <= 0;
-        okBtn.textContent = buying ? liveOffer.access.hasComputer ? batchOn && batchSets > 1 ? "Buy & compound all (" + batchSets + ")" : "Buy & compound" : batchOn && batchSets > 1 ? "Buy, travel & compound all (" + batchSets + ")" : "Buy, travel & compound" : batchOn && batchSets > 1 ? liveOffer.access.ok ? "Compound all (" + batchSets + ")" : "Travel & compound all (" + batchSets + ")" : liveOffer.access.ok ? "Compound" : "Travel & compound";
-        meta2.textContent = "Need 3 copies \xB7 Grade " + liveOffer.grade + " \xB7 " + accessHint(liveOffer.access, { buying });
+        if (batchOn && !busy && batchRunTotal === 0) {
+          lastPlannedBatch = batchSets;
+        }
+        const inBank = isBankMap((_a2 = getObserving()) == null ? void 0 : _a2.map);
+        okBtn.disabled = inBank || busy || !ready || batchOn && batchPlan.wantAttempts > 0 && batchSets <= 0;
+        okBtn.title = inBank ? "Cannot compound inside the bank \u2014 leave the bank first." : "";
+        okBtn.textContent = inBank ? "Not allowed in bank" : buying ? liveOffer.access.hasComputer ? batchOn && batchSets > 1 ? "Buy & compound all (" + batchSets + ")" : "Buy & compound" : batchOn && batchSets > 1 ? "Buy, travel & compound all (" + batchSets + ")" : "Buy, travel & compound" : batchOn && batchSets > 1 ? liveOffer.access.ok ? "Compound all (" + batchSets + ")" : "Travel & compound all (" + batchSets + ")" : liveOffer.access.ok ? "Compound" : "Travel & compound";
+        const singleBuyGold = (scroll && scroll.buy ? (_c = (_b = scroll.buyPrice) != null ? _b : npcBuyPriceForItem(scroll.name, getG())) != null ? _c : 0 : 0) + (offering && offering.buy ? (_e = (_d = offering.buyPrice) != null ? _d : npcBuyPriceForItem(offering.name, getG())) != null ? _e : 0 : 0);
+        meta2.textContent = "Need 3 copies \xB7 Grade " + liveOffer.grade + " \xB7 " + accessHint(liveOffer.access, { buying }) + shrineCostMetaSuffix({
+          scroll,
+          offering,
+          attempts: batchOn && batchSets > 0 ? batchSets : 1,
+          buyGold: batchOn ? batchPlan.goldNeed : singleBuyGold
+        });
         if (!busy) {
           if (pickFocus === "partner" || selected.size !== 2) {
             hint.textContent = "Select exactly two other copies (tiles or bag).";
@@ -89599,7 +91647,24 @@ ${ESTIMATE_HINT}`,
         paint();
         refreshChanceEstimate();
       };
+      let lastPlannedBatch = 0;
+      let batchRunTotal = 0;
+      let batchRunDone = 0;
       const rebindBatchPeer = (keptScrollName, keptOfferingName, afterFail) => {
+        if (batchRunTotal > 1) {
+          batchRunDone = Math.min(batchRunTotal, batchRunDone + 1);
+          batchCheck.setProgress(
+            batchRunDone,
+            batchRunTotal,
+            `Compound ${batchRunDone} / ${batchRunTotal}`
+          );
+          if (batchRunDone >= batchRunTotal) {
+            hint.textContent = afterFail ? "Batch done \u2014 finished " + batchRunTotal + " compounds." : "Batch done \u2014 all " + batchRunTotal + " compounds complete.";
+            busy = false;
+            window.setTimeout(() => closeDialog2(null), 1600);
+            return;
+          }
+        }
         const bag = observingBagItems();
         const G = getG();
         const wantTitle = itemTitleKey(liveOffer.item.p);
@@ -89765,6 +91830,105 @@ ${ESTIMATE_HINT}`,
       };
       const skillChecks = makeMerchantSkillChecks();
       const tryConfirm = () => {
+        if (batchCheck.read() && lastPlannedBatch > 1) {
+          const scroll2 = findShrinePickById(liveOffer.scrolls, scrollId);
+          const offering2 = findShrinePickById(liveOffer.offerings, offeringId);
+          if (!scroll2) return;
+          const skills2 = skillChecks.read();
+          const wantTitle = itemTitleKey(liveOffer.item.p);
+          const countAtLevel = (lv) => {
+            const b = observingBagItems() || [];
+            let c = 0;
+            for (let i = 0; i < b.length; i++) {
+              const it = b[i];
+              if (!it || it.name !== liveOffer.item.name || bagItemLocked(it)) continue;
+              if ((it.level != null ? Number(it.level) : 0) !== lv) continue;
+              if (itemTitleKey(it.p) !== wantTitle) continue;
+              c++;
+            }
+            return c;
+          };
+          const startCopies = countAtLevel(fromLevel);
+          const startNext = countAtLevel(fromLevel + 1);
+          const total = lastPlannedBatch;
+          busy = true;
+          okBtn.disabled = true;
+          hint.textContent = `Running batch (${total}) on character\u2026`;
+          batchCheck.setProgress(0, total, `Compound 0 / ${total}`);
+          const sent2 = batchCompoundCommand(
+            {
+              itemName: liveOffer.item.name,
+              fromLevel,
+              title: liveOffer.item.p,
+              count: total,
+              scrollName: scroll2.name,
+              offeringName: offering2 ? offering2.name : null,
+              buyScroll: !!scroll2.buy || batchCheck.readBuyExtras(),
+              buyOffering: !!(offering2 && offering2.buy) || batchCheck.readBuyExtras(),
+              massproduction: !!skills2.massproduction,
+              massproductionpp: !!skills2.massproductionpp
+            },
+            liveOffer.station
+          );
+          if (!sent2) {
+            busy = false;
+            hint.textContent = "Batch command failed to send.";
+            paint();
+            return;
+          }
+          let ticks = 0;
+          const maxTicks = Math.max(8, total * 4 + 4);
+          const pollId5 = window.setInterval(() => {
+            if (!backdrop.isConnected) {
+              window.clearInterval(pollId5);
+              return;
+            }
+            ticks++;
+            try {
+              refreshObservedInventory();
+            } catch (e2) {
+            }
+            window.setTimeout(() => {
+              if (!backdrop.isConnected) return;
+              const rem = countAtLevel(fromLevel);
+              const done = Math.min(
+                total,
+                Math.floor(Math.max(0, startCopies - rem) / 3)
+              );
+              const okCount = Math.min(
+                done,
+                Math.max(0, countAtLevel(fromLevel + 1) - startNext)
+              );
+              const failCount = Math.max(0, done - okCount);
+              const tally = `${okCount} ok \xB7 ${failCount} fail`;
+              batchCheck.setProgress(
+                done,
+                total,
+                `Compound ${done} / ${total} \xB7 ${tally}`
+              );
+              hint.textContent = `Batch running: ${done}/${total} (${tally})`;
+              if (done >= total || rem < 3 || ticks >= maxTicks) {
+                window.clearInterval(pollId5);
+                batchCheck.setProgress(total, total, `Done \xB7 ${tally}`);
+                hint.textContent = `Batch finished \xB7 ${tally}.`;
+                busy = false;
+                window.setTimeout(() => {
+                  try {
+                    refreshObservedInventory();
+                  } catch (e2) {
+                  }
+                }, 900);
+                window.setTimeout(() => closeDialog2(null), 2e3);
+              }
+            }, 700);
+          }, 3500);
+          return;
+        }
+        if (batchCheck.read() && batchRunTotal === 0 && lastPlannedBatch > 1) {
+          batchRunTotal = lastPlannedBatch;
+          batchRunDone = 0;
+          batchCheck.setProgress(0, batchRunTotal, `Upgrade 0 / ${batchRunTotal}`);
+        }
         if (okBtn.disabled || busy) return;
         const scroll = findScroll(liveOffer.scrolls, scrollId);
         if (!scroll || selected.size !== 2) return;
@@ -89846,7 +92010,27 @@ ${ESTIMATE_HINT}`,
         });
       };
       cancelBtn.addEventListener("click", () => closeDialog2(null));
-      okBtn.addEventListener("click", () => tryConfirm());
+      let lastBankState = isBankMap((_a = getObserving()) == null ? void 0 : _a.map);
+      const bankPoll = window.setInterval(() => {
+        var _a2;
+        if (!backdrop.isConnected) {
+          window.clearInterval(bankPoll);
+          return;
+        }
+        const nowBank = isBankMap((_a2 = getObserving()) == null ? void 0 : _a2.map);
+        if (nowBank !== lastBankState) {
+          lastBankState = nowBank;
+          paint();
+        }
+      }, 500);
+      okBtn.addEventListener("click", () => {
+        var _a2;
+        if (isBankMap((_a2 = getObserving()) == null ? void 0 : _a2.map)) {
+          paint();
+          return;
+        }
+        tryConfirm();
+      });
       panel.appendChild(title);
       panel.appendChild(itemName);
       panel.appendChild(meta2);
@@ -89867,37 +92051,932 @@ ${ESTIMATE_HINT}`,
     });
   }
 
+  // src/ui/bag/dismantleBatchDialog.ts
+  var cssInjected6 = false;
+  function ensureCss7() {
+    if (cssInjected6) return;
+    cssInjected6 = true;
+    const style = document.createElement("style");
+    style.id = "ecu-dismantle-batch-css";
+    style.textContent = `
+.ecu-dmb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483006;
+  background: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.ecu-dmb {
+  width: min(380px, 94vw);
+  background: #121318;
+  border: 2px solid #5a5d66;
+  border-radius: 6px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.88);
+  padding: 14px;
+  color: #f0f1f4;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+}
+.ecu-dmb__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #2b2e36;
+}
+.ecu-dmb__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f5f6f8;
+}
+.ecu-dmb__sub {
+  font-size: 11px;
+  color: #9aa2b2;
+  margin-top: 2px;
+}
+.ecu-dmb__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ecu-dmb__input {
+  width: 68px;
+  height: 34px;
+  padding: 0 6px;
+  background: #1b1d24;
+  border: 1px solid #484d5c;
+  border-radius: 4px;
+  color: #f5f6f8;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  box-sizing: border-box;
+  -moz-appearance: textfield;
+}
+.ecu-dmb__input::-webkit-outer-spin-button,
+.ecu-dmb__input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.ecu-dmb__chip {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  background: #1d2028;
+  border: 1px solid #3e4352;
+  border-radius: 4px;
+  color: #d8dce6;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.ecu-dmb__chip:hover {
+  background: #272b36;
+  border-color: #646c82;
+}
+.ecu-dmb__outputs {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  background: #171920;
+  border: 1px solid #2b2e36;
+  border-radius: 5px;
+}
+.ecu-dmb__outputs-lbl {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8cb4e8;
+}
+.ecu-dmb__outRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #e6e8ee;
+}
+.ecu-dmb__outName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-dmb__outVal {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #9ee0b4;
+}
+.ecu-dmb__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #2b2e36;
+}
+.ecu-dmb__cost {
+  font-size: 12px;
+  font-weight: 500;
+  color: #e8cf7a;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-dmb__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ecu-dmb__btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid #484d5c;
+  background: #1e212a;
+  color: #e6e8ee;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ecu-dmb__btn.is-primary {
+  border-color: #a88934;
+  background: #2b2412;
+  color: #f5de8a;
+}
+.ecu-dmb__btn.is-primary:hover:not(:disabled) {
+  background: #382f18;
+  border-color: #d4b04a;
+}
+@media (max-width: 640px) {
+  .ecu-dmb-backdrop {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+  .ecu-dmb {
+    width: 100vw;
+    max-width: 100vw;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    border-radius: 12px 12px 0 0;
+    padding: 16px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .ecu-dmb__btn,
+  .ecu-dmb__chip {
+    min-height: 44px;
+  }
+}
+`;
+    document.head.appendChild(style);
+  }
+  function fmtGold(n) {
+    if (!(n > 0)) return "0";
+    if (n >= 1e6) {
+      const m = n / 1e6;
+      return (m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)) + "M";
+    }
+    if (n >= 1e3) {
+      const k = n / 1e3;
+      return (k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)) + "k";
+    }
+    return String(Math.round(n));
+  }
+  function showDismantleBatchDialog(opts) {
+    var _a;
+    ensureCss7();
+    const max = Math.max(1, opts.maxCount | 0);
+    let qty = max;
+    const backdrop = document.createElement("div");
+    backdrop.className = "ecu-dmb-backdrop";
+    const panel = document.createElement("div");
+    panel.className = "ecu-dmb";
+    backdrop.appendChild(panel);
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      backdrop.remove();
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        close();
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        opts.onConfirm(qty);
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+    const head = document.createElement("div");
+    head.className = "ecu-dmb__head";
+    const ico = document.createElement("span");
+    ico.innerHTML = itemInstanceHtml(opts.itemName, {
+      level: opts.level > 0 ? opts.level : void 0,
+      p: opts.title != null ? String(opts.title) : void 0,
+      size: 32,
+      bare: true
+    });
+    const meta2 = document.createElement("div");
+    const titleEl = document.createElement("div");
+    titleEl.className = "ecu-dmb__title";
+    titleEl.textContent = "Dismantle \xB7 " + itemInstanceLabel(opts.itemName, {
+      level: opts.level > 0 ? opts.level : void 0,
+      p: opts.title
+    });
+    const subEl = document.createElement("div");
+    subEl.className = "ecu-dmb__sub";
+    subEl.textContent = `Available: ${max}` + (opts.unitCost > 0 ? ` \xB7 ${fmtGold(opts.unitCost)} gold each` : "");
+    meta2.appendChild(titleEl);
+    meta2.appendChild(subEl);
+    head.appendChild(ico);
+    head.appendChild(meta2);
+    panel.appendChild(head);
+    const row3 = document.createElement("div");
+    row3.className = "ecu-dmb__row";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "1";
+    input.max = String(max);
+    input.value = String(qty);
+    input.className = "ecu-dmb__input";
+    const makeChip = (label, onClick) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ecu-dmb__chip";
+      b.textContent = label;
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    const setQty = (n) => {
+      qty = Math.max(1, Math.min(max, n | 0));
+      input.value = String(qty);
+      paint();
+    };
+    row3.appendChild(makeChip("\u2212", () => setQty(qty - 1)));
+    row3.appendChild(input);
+    row3.appendChild(makeChip("+", () => setQty(qty + 1)));
+    if (max >= 10) {
+      row3.appendChild(makeChip("Half", () => setQty(Math.floor(max / 2))));
+    }
+    row3.appendChild(makeChip(`Max (${max})`, () => setQty(max)));
+    input.addEventListener("input", () => {
+      const n = Number(input.value) | 0;
+      if (n >= 1) {
+        qty = Math.min(max, n);
+        paint();
+      }
+    });
+    panel.appendChild(row3);
+    const G = getG();
+    const dismantleMap = G == null ? void 0 : G.dismantle;
+    const rawOutputs = dismantleMap && ((_a = dismantleMap[opts.itemName]) == null ? void 0 : _a.items);
+    const parsedOutputs = [];
+    if (Array.isArray(rawOutputs)) {
+      for (let i = 0; i < rawOutputs.length; i++) {
+        const entry = rawOutputs[i];
+        if (!Array.isArray(entry) || entry.length < 2) continue;
+        const chance = Number(entry[0]);
+        const outName = String(entry[1] || "");
+        if (!outName || !Number.isFinite(chance) || chance <= 0) continue;
+        parsedOutputs.push({ chance, name: outName });
+      }
+    }
+    const outBox = document.createElement("div");
+    outBox.className = "ecu-dmb__outputs";
+    if (parsedOutputs.length > 0) {
+      panel.appendChild(outBox);
+    }
+    const foot = document.createElement("div");
+    foot.className = "ecu-dmb__foot";
+    const costEl = document.createElement("div");
+    costEl.className = "ecu-dmb__cost";
+    const actions = document.createElement("div");
+    actions.className = "ecu-dmb__actions";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "ecu-dmb__btn";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", close);
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "ecu-dmb__btn is-primary";
+    okBtn.addEventListener("click", () => {
+      opts.onConfirm(qty);
+      close();
+    });
+    actions.appendChild(cancelBtn);
+    actions.appendChild(okBtn);
+    foot.appendChild(costEl);
+    foot.appendChild(actions);
+    panel.appendChild(foot);
+    const paint = () => {
+      if (parsedOutputs.length > 0) {
+        outBox.innerHTML = "";
+        const outLbl = document.createElement("div");
+        outLbl.className = "ecu-dmb__outputs-lbl";
+        outLbl.textContent = `Output (for \xD7${qty})`;
+        outBox.appendChild(outLbl);
+        for (let i = 0; i < parsedOutputs.length; i++) {
+          const o = parsedOutputs[i];
+          const r = document.createElement("div");
+          r.className = "ecu-dmb__outRow";
+          const oIco = document.createElement("span");
+          oIco.innerHTML = itemInstanceHtml(o.name, { size: 22, bare: true });
+          const oName = document.createElement("span");
+          oName.className = "ecu-dmb__outName";
+          oName.textContent = itemDisplayName(o.name);
+          const oVal = document.createElement("span");
+          oVal.className = "ecu-dmb__outVal";
+          if (o.chance >= 1) {
+            oVal.textContent = `\xD7${Math.round(o.chance * qty)}`;
+          } else {
+            const pct = Math.round(o.chance * 100);
+            const expected = (o.chance * qty).toFixed(1).replace(/\.0$/, "");
+            oVal.textContent = `${pct}% (~${expected})`;
+          }
+          r.appendChild(oIco);
+          r.appendChild(oName);
+          r.appendChild(oVal);
+          outBox.appendChild(r);
+        }
+      }
+      costEl.textContent = opts.unitCost > 0 ? `Cost: ${fmtGold(opts.unitCost * qty)}` : "";
+      okBtn.textContent = `Dismantle (${qty})`;
+    };
+    paint();
+    document.body.appendChild(backdrop);
+    input.focus();
+    input.select();
+  }
+
+  // src/ui/bag/craftBatchDialog.ts
+  var cssInjected7 = false;
+  function ensureCss8() {
+    if (cssInjected7) return;
+    cssInjected7 = true;
+    const style = document.createElement("style");
+    style.id = "ecu-craft-batch-css";
+    style.textContent = `
+.ecu-crb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483006;
+  background: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.ecu-crb {
+  width: min(500px, 95vw);
+  max-height: min(90vh, 760px);
+  background: #121318;
+  border: 2px solid #5a5d66;
+  border-radius: 6px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.88);
+  padding: 14px;
+  color: #f0f1f4;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+.ecu-crb__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #2b2e36;
+}
+.ecu-crb__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #f5de8a;
+}
+.ecu-crb__list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.ecu-crb__recipe {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  background: #191b20;
+  border: 1px solid #2b2e36;
+  border-radius: 5px;
+  color: #e6e8ee;
+  cursor: pointer;
+  text-align: left;
+  box-sizing: border-box;
+}
+.ecu-crb__recipe:hover {
+  background: #222630;
+  border-color: #50586d;
+}
+.ecu-crb__recipe.is-selected {
+  background: #252116;
+  border-color: #d4b04a;
+}
+.ecu-crb__recipe.is-dim {
+  opacity: 0.65;
+}
+.ecu-crb__recipe-meta {
+  flex: 1;
+  min-width: 0;
+}
+.ecu-crb__recipe-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f2f3f5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-crb__recipe-sub {
+  font-size: 11px;
+  color: #9aa2b2;
+  margin-top: 1px;
+}
+.ecu-crb__pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-crb__pill.is-ok {
+  background: #13261a;
+  border: 1px solid #2f6b44;
+  color: #9ee0b4;
+}
+.ecu-crb__pill.is-miss {
+  background: #261616;
+  border: 1px solid #6b3030;
+  color: #f09e9e;
+}
+.ecu-crb__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #171920;
+  border: 1px solid #2b2e36;
+  border-radius: 5px;
+}
+.ecu-crb__secLbl {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8cb4e8;
+}
+.ecu-crb__ings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+}
+.ecu-crb__ing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  background: #12141a;
+  border: 1px solid #2b2e36;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.ecu-crb__ing.is-ok {
+  border-color: #295238;
+}
+.ecu-crb__ing.is-miss {
+  border-color: #5c2a2a;
+}
+.ecu-crb__ing-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-crb__ing-qty {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-crb__ing.is-ok .ecu-crb__ing-qty {
+  color: #9ee0b4;
+}
+.ecu-crb__ing.is-miss .ecu-crb__ing-qty {
+  color: #f09e9e;
+}
+.ecu-crb__qtyRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ecu-crb__input {
+  width: 68px;
+  height: 34px;
+  padding: 0 6px;
+  background: #1b1d24;
+  border: 1px solid #484d5c;
+  border-radius: 4px;
+  color: #f5f6f8;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  box-sizing: border-box;
+  -moz-appearance: textfield;
+}
+.ecu-crb__input::-webkit-outer-spin-button,
+.ecu-crb__input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.ecu-crb__chip {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  background: #1d2028;
+  border: 1px solid #3e4352;
+  border-radius: 4px;
+  color: #d8dce6;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.ecu-crb__chip:hover {
+  background: #272b36;
+  border-color: #646c82;
+}
+.ecu-crb__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2b2e36;
+}
+.ecu-crb__cost {
+  font-size: 12px;
+  font-weight: 500;
+  color: #e8cf7a;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-crb__actions {
+  display: flex;
+  gap: 8px;
+}
+.ecu-crb__btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid #484d5c;
+  background: #1e212a;
+  color: #e6e8ee;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ecu-crb__btn.is-primary {
+  border-color: #a88934;
+  background: #2b2412;
+  color: #f5de8a;
+}
+.ecu-crb__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  .ecu-crb-backdrop {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+  .ecu-crb {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    border-radius: 12px 12px 0 0;
+    padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .ecu-crb__btn,
+  .ecu-crb__chip {
+    min-height: 44px;
+  }
+}
+`;
+    document.head.appendChild(style);
+  }
+  function fmtGold2(n) {
+    if (!(n > 0)) return "0";
+    if (n >= 1e6) {
+      const m = n / 1e6;
+      return (m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)) + "M";
+    }
+    if (n >= 1e3) {
+      const k = n / 1e3;
+      return (k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)) + "k";
+    }
+    return String(Math.round(n));
+  }
+  function mountCleanIcon(name, size, level) {
+    const span = document.createElement("span");
+    span.style.cssText = `display:inline-flex;flex-shrink:0;width:${size}px;height:${size}px;align-items:center;justify-content:center;`;
+    span.innerHTML = itemInstanceHtml(name, { size, bare: true });
+    const badges = span.querySelectorAll(".iqui, .iuui");
+    for (let i = 0; i < badges.length; i++) {
+      badges[i].style.display = "none";
+    }
+    const tipKey = nextItemCooltipKey(name);
+    const tipH = itemCooltipHandlers(
+      tipKey,
+      () => itemCooltipHtml({ name, level })
+    );
+    span.addEventListener("mouseenter", tipH.onMouseEnter);
+    span.addEventListener("mousemove", tipH.onMouseMove);
+    span.addEventListener("mouseleave", tipH.onMouseLeave);
+    return span;
+  }
+  function maxCraftableForOffer(offer, gold) {
+    if (!offer.bagReady) return 0;
+    let max = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < offer.ingredients.length; i++) {
+      const ing = offer.ingredients[i];
+      if (ing.need > 0) {
+        max = Math.min(max, Math.floor(ing.bagSlotHave / ing.need));
+      }
+    }
+    if (offer.cost > 0) {
+      max = Math.min(max, Math.floor(gold / offer.cost));
+    }
+    if (!Number.isFinite(max) || max < 0) return 0;
+    return max;
+  }
+  function showCraftBatchDialog(opts) {
+    if (!opts.offers.length) return;
+    ensureCss8();
+    const gold = observingGold();
+    let selectedIdx = opts.offers.findIndex(
+      (o) => o.bagReady && (o.access.ok || !!o.station)
+    );
+    if (selectedIdx < 0) selectedIdx = 0;
+    let qty = 1;
+    const backdrop = document.createElement("div");
+    backdrop.className = "ecu-crb-backdrop";
+    const panel = document.createElement("div");
+    panel.className = "ecu-crb";
+    backdrop.appendChild(panel);
+    const close = () => {
+      dismissItemCooltip();
+      document.removeEventListener("keydown", onKey, true);
+      backdrop.remove();
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+    const head = document.createElement("div");
+    head.className = "ecu-crb__head";
+    const titleEl = document.createElement("div");
+    titleEl.className = "ecu-crb__title";
+    titleEl.textContent = `Craft \xB7 ${itemDisplayName(opts.sourceItemName)}`;
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ecu-crb__btn";
+    closeBtn.textContent = "Close";
+    closeBtn.addEventListener("click", close);
+    head.appendChild(titleEl);
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+    const listEl = document.createElement("div");
+    listEl.className = "ecu-crb__list";
+    panel.appendChild(listEl);
+    const detailEl = document.createElement("div");
+    detailEl.className = "ecu-crb__detail";
+    panel.appendChild(detailEl);
+    const foot = document.createElement("div");
+    foot.className = "ecu-crb__foot";
+    const costEl = document.createElement("div");
+    costEl.className = "ecu-crb__cost";
+    const actions = document.createElement("div");
+    actions.className = "ecu-crb__actions";
+    const withdrawBtn = document.createElement("button");
+    withdrawBtn.type = "button";
+    withdrawBtn.className = "ecu-crb__btn";
+    withdrawBtn.textContent = "Withdraw from bank";
+    const craftBtn = document.createElement("button");
+    craftBtn.type = "button";
+    craftBtn.className = "ecu-crb__btn is-primary";
+    actions.appendChild(withdrawBtn);
+    actions.appendChild(craftBtn);
+    foot.appendChild(costEl);
+    foot.appendChild(actions);
+    panel.appendChild(foot);
+    const paint = () => {
+      const offer = opts.offers[selectedIdx];
+      const maxN = maxCraftableForOffer(offer, gold);
+      const canCraft = maxN >= 1 && (offer.access.ok || !!offer.station);
+      if (qty > Math.max(1, maxN)) qty = Math.max(1, maxN);
+      if (qty < 1) qty = 1;
+      listEl.innerHTML = "";
+      for (let i = 0; i < opts.offers.length; i++) {
+        const o = opts.offers[i];
+        const oMax = maxCraftableForOffer(o, gold);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ecu-crb__recipe" + (i === selectedIdx ? " is-selected" : "") + (oMax < 1 ? " is-dim" : "");
+        btn.appendChild(mountCleanIcon(o.output, 32));
+        const meta2 = document.createElement("div");
+        meta2.className = "ecu-crb__recipe-meta";
+        const nm = document.createElement("div");
+        nm.className = "ecu-crb__recipe-name";
+        nm.textContent = o.outputName;
+        const sub = document.createElement("div");
+        sub.className = "ecu-crb__recipe-sub";
+        sub.textContent = (o.cost > 0 ? `${fmtGold2(o.cost)} gold` : "Free") + (o.access.ok ? "" : " \xB7 travel");
+        meta2.appendChild(nm);
+        meta2.appendChild(sub);
+        btn.appendChild(meta2);
+        const pill = document.createElement("span");
+        pill.className = "ecu-crb__pill " + (oMax >= 1 ? "is-ok" : "is-miss");
+        pill.textContent = oMax >= 1 ? `\xD7${oMax}` : "Missing";
+        btn.appendChild(pill);
+        btn.addEventListener("click", () => {
+          selectedIdx = i;
+          qty = Math.max(1, Math.min(1, maxCraftableForOffer(o, gold) || 1));
+          paint();
+        });
+        listEl.appendChild(btn);
+      }
+      detailEl.innerHTML = "";
+      const ingLbl = document.createElement("div");
+      ingLbl.className = "ecu-crb__secLbl";
+      ingLbl.textContent = `Ingredients (for \xD7${qty})`;
+      detailEl.appendChild(ingLbl);
+      const ingsGrid = document.createElement("div");
+      ingsGrid.className = "ecu-crb__ings";
+      for (let i = 0; i < offer.ingredients.length; i++) {
+        const ing = offer.ingredients[i];
+        const needTotal = ing.need * qty;
+        const enough = ing.bagSlotHave >= needTotal;
+        const row3 = document.createElement("div");
+        row3.className = "ecu-crb__ing " + (enough ? "is-ok" : "is-miss");
+        row3.appendChild(mountCleanIcon(ing.name, 24, ing.level));
+        const nm = document.createElement("span");
+        nm.className = "ecu-crb__ing-name";
+        nm.textContent = itemDisplayName(ing.name) + (ing.level != null && ing.level > 0 ? ` +${ing.level}` : "");
+        const qSpan = document.createElement("span");
+        qSpan.className = "ecu-crb__ing-qty";
+        qSpan.textContent = `${ing.bagSlotHave}/${needTotal}`;
+        row3.appendChild(nm);
+        row3.appendChild(qSpan);
+        ingsGrid.appendChild(row3);
+      }
+      detailEl.appendChild(ingsGrid);
+      if (maxN > 1) {
+        const qRow = document.createElement("div");
+        qRow.className = "ecu-crb__qtyRow";
+        const makeChip = (label, onClick) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "ecu-crb__chip";
+          b.textContent = label;
+          b.addEventListener("click", onClick);
+          return b;
+        };
+        const input = document.createElement("input");
+        input.type = "number";
+        input.min = "1";
+        input.max = String(maxN);
+        input.value = String(qty);
+        input.className = "ecu-crb__input";
+        input.addEventListener("input", () => {
+          const n = Number(input.value) | 0;
+          if (n >= 1) {
+            qty = Math.min(maxN, n);
+            paint();
+          }
+        });
+        qRow.appendChild(makeChip("\u2212", () => {
+          qty = Math.max(1, qty - 1);
+          paint();
+        }));
+        qRow.appendChild(input);
+        qRow.appendChild(makeChip("+", () => {
+          qty = Math.min(maxN, qty + 1);
+          paint();
+        }));
+        if (maxN >= 6) {
+          qRow.appendChild(makeChip("Half", () => {
+            qty = Math.max(1, Math.floor(maxN / 2));
+            paint();
+          }));
+        }
+        qRow.appendChild(makeChip(`Max (${maxN})`, () => {
+          qty = maxN;
+          paint();
+        }));
+        detailEl.appendChild(qRow);
+      }
+      costEl.textContent = offer.cost > 0 ? `Cost: ${fmtGold2(offer.cost * qty)}` : "Free";
+      withdrawBtn.style.display = offer.withdrawCanReady ? "" : "none";
+      withdrawBtn.onclick = () => {
+        withdrawCraftIngredientsCommand(offer);
+        close();
+      };
+      craftBtn.disabled = !canCraft;
+      craftBtn.textContent = canCraft ? qty > 1 ? `Craft (${qty})` : "Craft" : "Missing reagents";
+      craftBtn.onclick = () => {
+        if (!canCraft) return;
+        batchAutoCraftCommand(offer.output, qty, offer.station);
+        close();
+      };
+    };
+    paint();
+    document.body.appendChild(backdrop);
+  }
+
   // src/host/stationBagMenuActions.ts
+  function openUpgradeDialogForOffer(upgrade) {
+    void showUpgradeDialog(upgrade, {
+      execute: (picked) => upgradeCommand(
+        picked.item,
+        picked.scroll,
+        picked.offering,
+        upgrade.station,
+        {
+          buyScroll: picked.buyScroll,
+          buyScrollQty: picked.buyScrollQty,
+          buyOffering: picked.buyOffering,
+          massproduction: !!(picked.skills && picked.skills.massproduction),
+          massproductionpp: !!(picked.skills && picked.skills.massproductionpp),
+          luckySlot: picked.lucky && picked.lucky.enabled ? picked.lucky.slot : null
+        }
+      )
+    });
+  }
+  function openCompoundDialogForOffer(compound) {
+    void showCompoundDialog(compound, {
+      execute: (picked) => compoundCommand(
+        picked.items,
+        picked.scroll,
+        picked.offering,
+        compound.station,
+        {
+          buyScroll: picked.buyScroll,
+          buyOffering: picked.buyOffering,
+          massproduction: !!(picked.skills && picked.skills.massproduction),
+          massproductionpp: !!(picked.skills && picked.skills.massproductionpp)
+        }
+      )
+    });
+  }
   function travelSuffix(access) {
     if (access.ok && access.hasComputer) return "";
     if (access.ok && access.inRange) return "";
     return " (travel)\u2026";
-  }
-  function craftTitle(offer) {
-    const parts = [];
-    if (offer.cost > 0) parts.push(`${offer.cost} gold`);
-    if (!offer.bagReady) {
-      const miss = [];
-      for (let i = 0; i < offer.ingredients.length; i++) {
-        const ing = offer.ingredients[i];
-        if (ing.missingFromBag > 0) {
-          miss.push(
-            `${ing.missingFromBag}\xD7 ${itemDisplayName(ing.name)}` + (ing.level != null && ing.level > 0 ? `+${ing.level}` : "")
-          );
-        }
-      }
-      if (miss.length) parts.push("need in bag: " + miss.join(", "));
-      else if (offer.cost > 0) parts.push("need gold");
-    }
-    if (!offer.access.ok && offer.access.reason) {
-      parts.push(offer.access.reason);
-    } else if (!offer.access.hasComputer && !offer.access.inRange) {
-      parts.push("will smart_move to station first");
-    } else if (offer.access.hasComputer) {
-      parts.push("computer \u2014 any map");
-    }
-    parts.push("auto_craft on observed character");
-    return parts.join(" \xB7 ");
   }
   function formatCraftGold(cost) {
     if (!(cost > 0)) return "";
@@ -89910,44 +92989,6 @@ ${ESTIMATE_HINT}`,
       return k % 1 === 0 ? k + "k" : k.toFixed(1) + "k";
     }
     return String(cost);
-  }
-  function craftRowText(offer, canCraft, prefix) {
-    let text = (prefix || "") + offer.outputName + (canCraft ? travelSuffix(offer.access) : craftOfferNotReadySuffix(offer));
-    if (offer.cost > 0) text += " \xB7 " + formatCraftGold(offer.cost);
-    return text;
-  }
-  function mountCraftRecipeLabel(host6, offer, text) {
-    const row3 = document.createElement("div");
-    row3.className = "comm-bag-ctx__craft";
-    const out = document.createElement("span");
-    out.className = "comm-bag-ctx__craft-out";
-    out.innerHTML = itemInstanceHtml(offer.output, { size: 22, bare: true });
-    const body = document.createElement("div");
-    body.className = "comm-bag-ctx__craft-body";
-    const name = document.createElement("div");
-    name.className = "comm-bag-ctx__craft-name";
-    name.textContent = text;
-    const ings = document.createElement("div");
-    ings.className = "comm-bag-ctx__craft-ings";
-    for (let i = 0; i < offer.ingredients.length; i++) {
-      const ing = offer.ingredients[i];
-      const chip = document.createElement("span");
-      const have = ing.bagSlotHave >= ing.need;
-      chip.className = "comm-bag-ctx__craft-ing " + (have ? "is-have" : "is-need");
-      chip.innerHTML = itemInstanceHtml(ing.name, {
-        size: 18,
-        bare: true,
-        level: ing.level
-      });
-      const needLabel = itemDisplayName(ing.name) + (ing.level != null && ing.level > 0 ? `+${ing.level}` : "");
-      chip.title = have ? `${needLabel} \xB7 have ${ing.bagSlotHave}/${ing.need}` : `${needLabel} \xB7 need ${ing.need} (bag ${ing.bagTotal}` + (ing.bankHave > 0 ? `, bank ${ing.bankHave}` : "") + ")";
-      ings.appendChild(chip);
-    }
-    body.appendChild(name);
-    if (offer.ingredients.length) body.appendChild(ings);
-    row3.appendChild(out);
-    row3.appendChild(body);
-    host6.appendChild(row3);
   }
   function buildStationBagMenuActions(ctx) {
     if (!canEditObservedBag()) return [];
@@ -89984,9 +93025,11 @@ ${ESTIMATE_HINT}`,
       G
     );
     if (upgrade) {
-      const canOpen = !upgrade.locked && !upgrade.maxLevel && (upgrade.scrolls.length > 0 || upgrade.offerings.length > 0) && (upgrade.access.ok || !!upgrade.station);
+      const inBank = !!upgrade.access.inBank;
+      const canOpen = !inBank && !upgrade.locked && !upgrade.maxLevel && (upgrade.scrolls.length > 0 || upgrade.offerings.length > 0) && (upgrade.access.ok || !!upgrade.station);
       let label = "Upgrade\u2026" + travelSuffix(upgrade.access);
-      if (upgrade.locked) label = "Upgrade (locked)";
+      if (inBank) label = "Upgrade (not in bank)";
+      else if (upgrade.locked) label = "Upgrade (locked)";
       else if (upgrade.maxLevel) label = "Upgrade (max level)";
       else if (!upgrade.scrolls.length && !upgrade.offerings.length) {
         label = "Upgrade (need scroll)";
@@ -89994,25 +93037,11 @@ ${ESTIMATE_HINT}`,
       actions.push({
         id: "station-upgrade",
         label,
-        title: upgrade.locked ? "Item is locked" : upgrade.maxLevel ? "Already at max upgrade grade" : !upgrade.scrolls.length && !upgrade.offerings.length ? "Need a compatible scroll in bag or from a vendor (NPC buy)" : "Pick scroll + optional offering (buy from vendor if needed), then upgrade()",
+        title: inBank ? "Cannot upgrade inside the bank \u2014 leave the bank first" : upgrade.locked ? "Item is locked" : upgrade.maxLevel ? "Already at max upgrade grade" : !upgrade.scrolls.length && !upgrade.offerings.length ? "Need a compatible scroll in bag or from a vendor (NPC buy)" : "Pick scroll + optional offering (buy from vendor if needed), then upgrade()",
         separatorBefore: first,
         disabled: !canOpen,
         run: () => {
-          void showUpgradeDialog(upgrade, {
-            execute: (picked) => upgradeCommand(
-              picked.item,
-              picked.scroll,
-              picked.offering,
-              upgrade.station,
-              {
-                buyScroll: picked.buyScroll,
-                buyOffering: picked.buyOffering,
-                massproduction: !!(picked.skills && picked.skills.massproduction),
-                massproductionpp: !!(picked.skills && picked.skills.massproductionpp),
-                luckySlot: picked.lucky && picked.lucky.enabled ? picked.lucky.slot : null
-              }
-            )
-          });
+          openUpgradeDialogForOffer(upgrade);
         }
       });
       first = false;
@@ -90024,10 +93053,12 @@ ${ESTIMATE_HINT}`,
       G
     );
     if (compound) {
+      const inBank = !!compound.access.inBank;
       const haveTriple = compound.partners.length >= 2;
-      const canOpen = !compound.locked && !compound.maxLevel && haveTriple && compound.scrolls.length > 0 && (compound.access.ok || !!compound.station);
+      const canOpen = !inBank && !compound.locked && !compound.maxLevel && haveTriple && compound.scrolls.length > 0 && (compound.access.ok || !!compound.station);
       let label = "Compound\u2026" + travelSuffix(compound.access);
-      if (compound.locked) label = "Compound (locked)";
+      if (inBank) label = "Compound (not in bank)";
+      else if (compound.locked) label = "Compound (locked)";
       else if (compound.maxLevel) label = "Compound (max level)";
       else if (!haveTriple) {
         label = `Compound (need 3 \xB7 have ${1 + compound.partners.length})`;
@@ -90037,24 +93068,11 @@ ${ESTIMATE_HINT}`,
       actions.push({
         id: "station-compound",
         label,
-        title: compound.locked ? "Item is locked" : compound.maxLevel ? "Already at max compound grade" : !haveTriple ? "Need three matching copies at this level in the bag" : !compound.scrolls.length ? "Need a compatible cscroll in bag or from a vendor (NPC buy)" : "Pick partners + scroll + optional offering (buy if needed), then compound()",
+        title: inBank ? "Cannot compound inside the bank \u2014 leave the bank first" : compound.locked ? "Item is locked" : compound.maxLevel ? "Already at max compound grade" : !haveTriple ? "Need three matching copies at this level in the bag" : !compound.scrolls.length ? "Need a compatible cscroll in bag or from a vendor (NPC buy)" : "Pick partners + scroll + optional offering (buy if needed), then compound()",
         separatorBefore: first,
         disabled: !canOpen,
         run: () => {
-          void showCompoundDialog(compound, {
-            execute: (picked) => compoundCommand(
-              picked.items,
-              picked.scroll,
-              picked.offering,
-              compound.station,
-              {
-                buyScroll: picked.buyScroll,
-                buyOffering: picked.buyOffering,
-                massproduction: !!(picked.skills && picked.skills.massproduction),
-                massproductionpp: !!(picked.skills && picked.skills.massproductionpp)
-              }
-            )
-          });
+          openCompoundDialogForOffer(compound);
         }
       });
       first = false;
@@ -90075,6 +93093,52 @@ ${ESTIMATE_HINT}`,
           dismantleCommand(ctx.fp, dismantle.station);
         }
       });
+      if (canRun && Array.isArray(bagItems)) {
+        const wantLevel = ctx.item.level != null ? Number(ctx.item.level) : 0;
+        const wantTitle = ctx.item.p != null && String(ctx.item.p).trim() !== "" ? String(ctx.item.p) : "";
+        let matchCount = 0;
+        for (let i = 0; i < bagItems.length; i++) {
+          const it = bagItems[i];
+          if (!it || it.name !== ctx.item.name || it.l) continue;
+          if ((it.level != null ? Number(it.level) : 0) !== wantLevel) continue;
+          const tp = it.p != null && String(it.p).trim() !== "" ? String(it.p) : "";
+          if (tp !== wantTitle) continue;
+          const qty = it.q != null && Number.isFinite(Number(it.q)) ? Math.max(1, Number(it.q) | 0) : 1;
+          matchCount += qty;
+        }
+        const gold = observingGold();
+        const maxByGold = dismantle.cost > 0 ? Math.floor(gold / dismantle.cost) : matchCount;
+        const maxCount = Math.min(matchCount, maxByGold);
+        if (matchCount > 1) {
+          const costNote = dismantle.cost > 0 ? ` \xB7 ${formatCraftGold(dismantle.cost)} gold each` : "";
+          actions.push({
+            id: "station-dismantle-batch",
+            label: `Dismantle batch\u2026 (${maxCount})` + travelSuffix(dismantle.access),
+            title: maxCount < 1 ? `Not enough gold (need ${formatCraftGold(dismantle.cost)} each)` : `Dismantle multiple copies of ${ctx.item.name} (choose quantity 1\u2013${maxCount}${costNote})`,
+            disabled: maxCount < 1,
+            run: () => {
+              showDismantleBatchDialog({
+                itemName: ctx.item.name,
+                level: wantLevel,
+                title: wantTitle || null,
+                maxCount,
+                unitCost: dismantle.cost,
+                onConfirm: (n) => {
+                  batchDismantleCommand(
+                    {
+                      itemName: ctx.item.name,
+                      level: wantLevel,
+                      title: wantTitle || null,
+                      count: n
+                    },
+                    dismantle.station
+                  );
+                }
+              });
+            }
+          });
+        }
+      }
       first = false;
     } else {
       const unavailable = dismantleUnavailableHint(ctx.item, G);
@@ -90094,66 +93158,21 @@ ${ESTIMATE_HINT}`,
       gold: observingGold(),
       bankAgg: cachedBankAgg()
     });
-    if (crafts.length === 1) {
-      const offer = crafts[0];
-      const canCraft = offer.bagReady && (offer.access.ok || !!offer.station);
-      const text = craftRowText(offer, canCraft, "Craft ");
+    if (crafts.length > 0) {
+      const readyCount = crafts.filter(
+        (o) => o.bagReady && (o.access.ok || !!o.station)
+      ).length;
       actions.push({
-        id: `station-craft-${offer.output}`,
-        label: text,
-        title: craftTitle(offer),
+        id: "station-craft-dialog",
+        label: crafts.length === 1 ? `Craft ${crafts[0].outputName}\u2026` : readyCount > 0 ? `Craft\u2026 (${readyCount} ready / ${crafts.length})` : `Craft\u2026 (${crafts.length})`,
+        title: "Open crafting & batch crafting dialog",
         separatorBefore: first,
-        disabled: !canCraft,
-        mountLabel: (host6) => mountCraftRecipeLabel(host6, offer, text),
         run: () => {
-          autoCraftCommand(offer.output, offer.station);
-        }
-      });
-      first = false;
-      if (offer.withdrawCanReady) {
-        actions.push({
-          id: `station-withdraw-${offer.output}`,
-          label: `Withdraw ingredients for ${offer.outputName}\u2026`,
-          title: "bank_retrieve missing reagents into bag \u2014 does not craft. Refresh Bank if stale.",
-          disabled: false,
-          run: () => {
-            withdrawCraftIngredientsCommand(offer);
-          }
-        });
-      }
-    } else if (crafts.length > 1) {
-      const children = [];
-      for (let i = 0; i < crafts.length; i++) {
-        const offer = crafts[i];
-        const canCraft = offer.bagReady && (offer.access.ok || !!offer.station);
-        const text = craftRowText(offer, canCraft);
-        children.push({
-          id: `station-craft-${offer.output}`,
-          label: text,
-          title: craftTitle(offer),
-          disabled: !canCraft,
-          mountLabel: (host6) => mountCraftRecipeLabel(host6, offer, text),
-          run: () => {
-            autoCraftCommand(offer.output, offer.station);
-          }
-        });
-        if (offer.withdrawCanReady) {
-          children.push({
-            id: `station-withdraw-${offer.output}`,
-            label: `Withdraw for ${offer.outputName}\u2026`,
-            title: "bank_retrieve missing reagents into bag \u2014 does not craft",
-            run: () => {
-              withdrawCraftIngredientsCommand(offer);
-            }
+          showCraftBatchDialog({
+            sourceItemName: ctx.fp.name,
+            offers: crafts
           });
         }
-      }
-      actions.push({
-        id: "station-craft-menu",
-        label: "Craft\u2026",
-        title: "Recipes that use this item (bag stock only)",
-        separatorBefore: first,
-        children
       });
       first = false;
     }
@@ -90474,8 +93493,19 @@ ${ESTIMATE_HINT}`,
 
   // src/host/bagSortCommands.ts
   var SORT_SWAP_SLEEP_MS = 100;
+  function observedPingMs() {
+    var _a;
+    if (typeof window === "undefined") return 120;
+    const raw = Number(
+      (_a = window.observing) == null ? void 0 : _a.ping
+    );
+    if (!Number.isFinite(raw) || raw <= 0) return 120;
+    return Math.max(60, Math.min(1500, Math.ceil(raw)));
+  }
   var MAX_SWAPS_PER_COMMAND = 40;
+  var sortStartedAt = 0;
   var sortRunningUntil = 0;
+  var sortTotalSwaps = 0;
   var sortChunkTimer = null;
   var pendingSortChunks = null;
   var pendingSortChunkIndex = 0;
@@ -90488,7 +93518,9 @@ ${ESTIMATE_HINT}`,
     }
   }
   function clearSortRunState() {
+    sortStartedAt = 0;
     sortRunningUntil = 0;
+    sortTotalSwaps = 0;
     clearSortPending();
   }
   function scheduleSortBagRefresh(lastChunkLen) {
@@ -90502,12 +93534,23 @@ ${ESTIMATE_HINT}`,
     }, sortBatchDelayMs(lastChunkLen));
   }
   function markSortRunning(swaps) {
-    const ms = Math.max(1200, swaps * (SORT_SWAP_SLEEP_MS + 90) + 800);
-    sortRunningUntil = Date.now() + ms;
+    const ms = Math.max(1200, sortBatchDelayMs(swaps) + 200);
+    sortStartedAt = Date.now();
+    sortRunningUntil = sortStartedAt + ms;
+    sortTotalSwaps = Math.max(1, swaps | 0);
   }
-  function sortBatchDelayMs(batchLen) {
+  function getBagSortProgress() {
+    if (!isBagSortRunning() || !(sortRunningUntil > sortStartedAt)) return null;
+    const elapsed = Math.max(0, Date.now() - sortStartedAt);
+    const total = Math.max(1, sortRunningUntil - sortStartedAt);
+    const pct = Math.min(99, Math.round(elapsed / total * 100));
+    return { pct, swaps: sortTotalSwaps };
+  }
+  function sortBatchDelayMs(batchLen, pingMs) {
     const n = Math.max(1, batchLen | 0);
-    return n * (SORT_SWAP_SLEEP_MS + 90) + 600;
+    const ping = pingMs != null && Number.isFinite(pingMs) ? Math.max(60, Math.min(1500, Math.ceil(pingMs))) : observedPingMs();
+    const perSwapSleep = Math.max(SORT_SWAP_SLEEP_MS, Math.min(400, Math.ceil(ping * 0.6)));
+    return n * (perSwapSleep + Math.max(90, ping)) + 600 + ping * 2;
   }
   function isBagSortRunning() {
     if (pendingSortChunks) return true;
@@ -90550,7 +93593,7 @@ ${ESTIMATE_HINT}`,
         `try{await swap(${a},${b});}catch(__e){`,
         `game_log("Sort stopped at "+${a}+"\u2194"+${b}+(__e&&__e.reason?(" \xB7 "+__e.reason):""));`,
         `return;}`,
-        `await sleep(${SORT_SWAP_SLEEP_MS});`
+        `await sleep(Math.max(${SORT_SWAP_SLEEP_MS},Math.min(400,Math.ceil((character.ping||0)*0.6))));`
       );
     }
     if (options == null ? void 0 : options.done) {
@@ -90646,6 +93689,905 @@ ${ESTIMATE_HINT}`,
       return true;
     }
     return startSortSwaps(swaps);
+  }
+
+  // src/ui/bag/craftWorkbenchDialog.ts
+  var cssInjected8 = false;
+  var activeWindow2 = null;
+  function ensureCss9() {
+    if (cssInjected8) return;
+    cssInjected8 = true;
+    const style = document.createElement("style");
+    style.id = "ecu-craft-workbench-css";
+    style.textContent = `
+.ecu-cwb {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9500;
+  width: min(860px, 96vw);
+  height: min(620px, 88vh);
+  background: #0e0e0e;
+  border: 2px solid #555;
+  border-radius: 2px;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.88);
+  color: #e8e8e8;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+.ecu-cwb * {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a #111;
+}
+.ecu-cwb__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #161616;
+  border-bottom: 1px solid #333;
+  cursor: move;
+  user-select: none;
+}
+.ecu-cwb__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #e8c96a;
+  letter-spacing: 0.02em;
+}
+.ecu-cwb__gold {
+  font-size: 12px;
+  color: #e8c96a;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.ecu-cwb__panes {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) 260px;
+}
+.ecu-cwb__left {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid #333;
+}
+.ecu-cwb__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: #121212;
+  border-bottom: 1px solid #2a2a2a;
+  flex-wrap: wrap;
+}
+.ecu-cwb__search {
+  flex: 1 1 160px;
+  min-width: 120px;
+  height: 28px;
+  padding: 0 8px;
+  background: #0a0a0a;
+  border: 1px solid #444;
+  border-radius: 2px;
+  color: #eee;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.ecu-cwb__pillBtn {
+  height: 28px;
+  padding: 0 10px;
+  background: #181818;
+  border: 1px solid #3a3a3a;
+  border-radius: 2px;
+  color: #aaa;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ecu-cwb__pillBtn.is-on {
+  background: #241f12;
+  border-color: #c9a227;
+  color: #e8c96a;
+}
+.ecu-cwb__tableHead {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 82px 72px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: #151515;
+  border-bottom: 1px solid #2e2e2e;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #888;
+}
+.ecu-cwb__tableHead span:nth-child(3),
+.ecu-cwb__tableHead span:nth-child(4) {
+  text-align: right;
+}
+.ecu-cwb__table {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.ecu-cwb__row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 82px 72px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #1b1b1b;
+  color: #e4e4e4;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+}
+.ecu-cwb__row:hover {
+  background: #1a1a1a;
+}
+.ecu-cwb__row.is-selected {
+  background: #241f12;
+}
+.ecu-cwb__rowName {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+}
+.ecu-cwb__rowNameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-cwb__key {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #777;
+  flex-shrink: 0;
+}
+.ecu-cwb__rowQty {
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-cwb__rowQty.is-bag { color: #7ee09e; font-weight: 600; }
+.ecu-cwb__rowQty.is-bank { color: #8cb4e8; font-weight: 600; }
+.ecu-cwb__rowQty.is-none { color: #687082; }
+.ecu-cwb__rowCost {
+  text-align: right;
+  font-size: 11px;
+  color: #c8b88a;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-cwb__detail {
+  padding: 10px 12px;
+  background: #141414;
+  border-top: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ecu-cwb__detailTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ecu-cwb__detailMeta {
+  min-width: 140px;
+  max-width: 190px;
+}
+.ecu-cwb__detailName {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f5f6f8;
+}
+.ecu-cwb__detailCost {
+  font-size: 11px;
+  color: #e8cf7a;
+  margin-top: 2px;
+}
+.ecu-cwb__ings {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ecu-cwb__ingsHead,
+.ecu-cwb__ingRow {
+  display: grid;
+  grid-template-columns: 14px 20px minmax(0, 1fr) 48px 54px 44px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.ecu-cwb__ingsHead {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #777;
+  padding-bottom: 2px;
+  border-bottom: 1px solid #262626;
+}
+.ecu-cwb__ingsHead span:nth-child(n+4),
+.ecu-cwb__ingNum {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-cwb__ingMark.is-ok { color: #7ee09e; }
+.ecu-cwb__ingMark.is-miss { color: #f08888; }
+.ecu-cwb__ingName {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.ecu-cwb__ingNameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-cwb__ingNum {
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.ecu-cwb__detailActs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ecu-cwb__qtyInput {
+  width: 52px;
+  height: 28px;
+  padding: 0 6px;
+  background: #121318;
+  border: 1px solid #484d5c;
+  border-radius: 2px;
+  color: #f5f6f8;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  box-sizing: border-box;
+  -moz-appearance: textfield;
+}
+.ecu-cwb__qtyInput::-webkit-outer-spin-button,
+.ecu-cwb__qtyInput::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.ecu-cwb__right {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #101116;
+}
+.ecu-cwb__qHead {
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f5de8a;
+  border-bottom: 1px solid #2b2e36;
+}
+.ecu-cwb__qList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ecu-cwb__qEmpty {
+  padding: 16px 8px;
+  text-align: center;
+  color: #6e7688;
+  font-size: 12px;
+}
+.ecu-cwb__qRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  background: #171920;
+  border: 1px solid #2b2e36;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.ecu-cwb__qName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-cwb__qQty {
+  font-size: 11px;
+  color: #f5de8a;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-cwb__qDel {
+  background: transparent;
+  border: none;
+  color: #8a92a4;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 4px;
+}
+.ecu-cwb__qDel:hover { color: #f08888; }
+.ecu-cwb__qFoot {
+  padding: 8px 10px;
+  border-top: 1px solid #2b2e36;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ecu-cwb__qCost {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #c8b88a;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-cwb__qActs {
+  display: flex;
+  gap: 6px;
+}
+.ecu-cwb__btn {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 2px;
+  border: 1px solid #484d5c;
+  background: #1e212a;
+  color: #e6e8ee;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ecu-cwb__btn:hover:not(:disabled) { background: #282c38; }
+.ecu-cwb__btn.is-primary {
+  border-color: #a88934;
+  background: #2b2412;
+  color: #f5de8a;
+}
+.ecu-cwb__btn.is-primary:hover:not(:disabled) {
+  background: #382f18;
+  border-color: #d4b04a;
+}
+.ecu-cwb__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 720px) {
+  .ecu-cwb {
+    width: 100vw;
+    height: 94dvh;
+    border-radius: 12px 12px 0 0;
+  }
+  .ecu-cwb-backdrop {
+    align-items: flex-end;
+  }
+  .ecu-cwb__panes {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) 170px;
+  }
+  .ecu-cwb__left {
+    border-right: none;
+    border-bottom: 1px solid #2b2e36;
+  }
+}
+`;
+    document.head.appendChild(style);
+  }
+  function fmtGold3(n) {
+    if (!(n > 0)) return "Free";
+    if (n >= 1e6) {
+      const m = n / 1e6;
+      return (m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)) + "M";
+    }
+    if (n >= 1e3) {
+      const k = n / 1e3;
+      return (k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)) + "k";
+    }
+    return String(Math.round(n));
+  }
+  function firstBagIngredientTitle(bagItems, name, level) {
+    if (!Array.isArray(bagItems)) return null;
+    for (let i = 0; i < bagItems.length; i++) {
+      const it = bagItems[i];
+      if (!it || it.name !== name || it.l) continue;
+      if (level != null && (it.level != null ? Number(it.level) : 0) !== level) continue;
+      if (it.p != null && String(it.p).trim() !== "") return String(it.p).trim();
+      return null;
+    }
+    return null;
+  }
+  function mountCleanIcon2(name, size, level, p) {
+    const span = document.createElement("span");
+    span.style.cssText = `display:inline-flex;flex-shrink:0;width:${size}px;height:${size}px;align-items:center;justify-content:center;`;
+    span.innerHTML = itemInstanceHtml(name, {
+      size,
+      p: p != null ? String(p) : void 0,
+      bare: true
+    });
+    const badges = span.querySelectorAll(".iqui, .iuui");
+    for (let i = 0; i < badges.length; i++) {
+      badges[i].style.display = "none";
+    }
+    const tipKey = nextItemCooltipKey(name);
+    const tipH = itemCooltipHandlers(
+      tipKey,
+      () => itemCooltipHtml({ name, level, p })
+    );
+    span.addEventListener("mouseenter", tipH.onMouseEnter);
+    span.addEventListener("mousemove", tipH.onMouseMove);
+    span.addEventListener("mouseleave", tipH.onMouseLeave);
+    return span;
+  }
+  function maxCraftableBag(offer, gold) {
+    if (!offer.bagReady) return 0;
+    let max = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < offer.ingredients.length; i++) {
+      const ing = offer.ingredients[i];
+      if (ing.need > 0) max = Math.min(max, Math.floor(ing.bagSlotHave / ing.need));
+    }
+    if (offer.cost > 0) max = Math.min(max, Math.floor(gold / offer.cost));
+    return Number.isFinite(max) && max > 0 ? max : 0;
+  }
+  function maxCraftableTotal(offer, gold) {
+    let max = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < offer.ingredients.length; i++) {
+      const ing = offer.ingredients[i];
+      if (ing.need > 0) {
+        max = Math.min(max, Math.floor((ing.bagSlotHave + ing.bankHave) / ing.need));
+      }
+    }
+    if (offer.cost > 0) max = Math.min(max, Math.floor(gold / offer.cost));
+    return Number.isFinite(max) && max > 0 ? max : 0;
+  }
+  function showCraftWorkbenchDialog() {
+    var _a;
+    if (activeWindow2 && activeWindow2.isConnected) {
+      activeWindow2.remove();
+      activeWindow2 = null;
+      dismissItemCooltip();
+      return;
+    }
+    ensureCss9();
+    const bagItems = observingBagItems();
+    const gold = observingGold();
+    let allOffers = listAllCraftOffers(bagItems, {
+      G: getG(),
+      gold,
+      bankAgg: cachedBankAgg()
+    });
+    let filterMode = "have";
+    let searchQuery = "";
+    let selectedOutput = ((_a = allOffers[0]) == null ? void 0 : _a.output) || "";
+    let qty = 1;
+    const queue = [];
+    const panel = document.createElement("div");
+    panel.className = "ecu-cwb";
+    activeWindow2 = panel;
+    const close = () => {
+      dismissItemCooltip();
+      document.removeEventListener("keydown", onKey, true);
+      panel.remove();
+      if (activeWindow2 === panel) activeWindow2 = null;
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    const head = document.createElement("div");
+    head.className = "ecu-cwb__head";
+    head.addEventListener("mousedown", (ev) => {
+      var _a2;
+      if ((_a2 = ev.target) == null ? void 0 : _a2.closest("button")) return;
+      ev.preventDefault();
+      const rect = panel.getBoundingClientRect();
+      panel.style.transform = "none";
+      panel.style.left = `${rect.left}px`;
+      panel.style.top = `${rect.top}px`;
+      const startX = ev.clientX - rect.left;
+      const startY = ev.clientY - rect.top;
+      const onMove = (me) => {
+        panel.style.left = `${Math.max(0, Math.min(window.innerWidth - 80, me.clientX - startX))}px`;
+        panel.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, me.clientY - startY))}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+    const titleEl = document.createElement("div");
+    titleEl.className = "ecu-cwb__title";
+    titleEl.textContent = "Crafting Workbench";
+    const goldEl = document.createElement("div");
+    goldEl.className = "ecu-cwb__gold";
+    goldEl.textContent = `Gold: ${fmtGold3(gold)}`;
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ecu-cwb__btn";
+    closeBtn.textContent = "Close";
+    closeBtn.addEventListener("click", close);
+    head.appendChild(titleEl);
+    head.appendChild(goldEl);
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+    const panes = document.createElement("div");
+    panes.className = "ecu-cwb__panes";
+    const left = document.createElement("div");
+    left.className = "ecu-cwb__left";
+    const right = document.createElement("div");
+    right.className = "ecu-cwb__right";
+    panes.appendChild(left);
+    panes.appendChild(right);
+    panel.appendChild(panes);
+    const toolbar = document.createElement("div");
+    toolbar.className = "ecu-cwb__toolbar";
+    const searchInput = document.createElement("input");
+    searchInput.type = "search";
+    searchInput.className = "ecu-cwb__search";
+    searchInput.placeholder = "Search recipes\u2026";
+    searchInput.addEventListener("input", () => {
+      searchQuery = searchInput.value.trim().toLowerCase();
+      paint();
+    });
+    const makeFilterBtn = (mode, label) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ecu-cwb__pillBtn";
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        filterMode = mode;
+        paint();
+      });
+      return { mode, btn: b };
+    };
+    const filterBtns = [
+      makeFilterBtn("have", "Bag + Bank"),
+      makeFilterBtn("bag", "In Bag"),
+      makeFilterBtn("all", "All")
+    ];
+    toolbar.appendChild(searchInput);
+    for (const fb of filterBtns) toolbar.appendChild(fb.btn);
+    left.appendChild(toolbar);
+    const tableHead = document.createElement("div");
+    tableHead.className = "ecu-cwb__tableHead";
+    tableHead.innerHTML = `<span></span><span>Recipe Name</span><span>Craft</span><span>Cost</span>`;
+    left.appendChild(tableHead);
+    const tableEl = document.createElement("div");
+    tableEl.className = "ecu-cwb__table";
+    left.appendChild(tableEl);
+    const detailEl = document.createElement("div");
+    detailEl.className = "ecu-cwb__detail";
+    left.appendChild(detailEl);
+    const qHead = document.createElement("div");
+    qHead.className = "ecu-cwb__qHead";
+    qHead.textContent = "Crafting Queue";
+    const qList = document.createElement("div");
+    qList.className = "ecu-cwb__qList";
+    const qFoot = document.createElement("div");
+    qFoot.className = "ecu-cwb__qFoot";
+    const qCostRow = document.createElement("div");
+    qCostRow.className = "ecu-cwb__qCost";
+    const qActs = document.createElement("div");
+    qActs.className = "ecu-cwb__qActs";
+    const craftQueueBtn = document.createElement("button");
+    craftQueueBtn.type = "button";
+    craftQueueBtn.className = "ecu-cwb__btn is-primary";
+    craftQueueBtn.style.flex = "1";
+    craftQueueBtn.textContent = "Craft Queue";
+    const clearQueueBtn = document.createElement("button");
+    clearQueueBtn.type = "button";
+    clearQueueBtn.className = "ecu-cwb__btn";
+    clearQueueBtn.textContent = "Clear";
+    clearQueueBtn.addEventListener("click", () => {
+      queue.length = 0;
+      paint();
+    });
+    craftQueueBtn.addEventListener("click", () => {
+      if (!queue.length) return;
+      batchCraftQueueCommand(
+        queue.map((q) => ({ output: q.offer.output, count: q.qty })),
+        queue[0].offer.station
+      );
+      close();
+    });
+    qActs.appendChild(craftQueueBtn);
+    qActs.appendChild(clearQueueBtn);
+    qFoot.appendChild(qCostRow);
+    qFoot.appendChild(qActs);
+    right.appendChild(qHead);
+    right.appendChild(qList);
+    right.appendChild(qFoot);
+    const paint = () => {
+      for (const fb of filterBtns) {
+        fb.btn.classList.toggle("is-on", fb.mode === filterMode);
+      }
+      const filtered = allOffers.filter((o) => {
+        if (filterMode === "bag" && !o.bagReady) return false;
+        if (filterMode === "have" && !o.bagReady && !o.withdrawCanReady) return false;
+        if (searchQuery && !o.outputName.toLowerCase().includes(searchQuery) && !o.output.toLowerCase().includes(searchQuery)) {
+          return false;
+        }
+        return true;
+      });
+      let selected = filtered.find((o) => o.output === selectedOutput) || filtered[0] || null;
+      if (selected) selectedOutput = selected.output;
+      tableEl.innerHTML = "";
+      if (!filtered.length) {
+        const empty2 = document.createElement("div");
+        empty2.className = "ecu-cwb__qEmpty";
+        empty2.textContent = filterMode === "all" ? "No recipes match your search." : "No craftable recipes found for this filter. Try 'All' or refresh Bank.";
+        tableEl.appendChild(empty2);
+      } else {
+        for (let i = 0; i < filtered.length; i++) {
+          const o = filtered[i];
+          const bagMax = maxCraftableBag(o, gold);
+          const totMax = maxCraftableTotal(o, gold);
+          const row3 = document.createElement("button");
+          row3.type = "button";
+          row3.className = "ecu-cwb__row" + (selected && o.output === selected.output ? " is-selected" : "");
+          row3.appendChild(mountCleanIcon2(o.output, 24));
+          const nm = document.createElement("span");
+          nm.className = "ecu-cwb__rowName";
+          const nmText = document.createElement("span");
+          nmText.className = "ecu-cwb__rowNameText";
+          nmText.textContent = o.outputName;
+          const nmKey = document.createElement("span");
+          nmKey.className = "ecu-cwb__key";
+          nmKey.textContent = o.output;
+          nm.appendChild(nmText);
+          nm.appendChild(nmKey);
+          const qCol = document.createElement("span");
+          if (bagMax > 0) {
+            qCol.className = "ecu-cwb__rowQty is-bag";
+            qCol.textContent = `\xD7${bagMax}`;
+          } else if (totMax > 0) {
+            qCol.className = "ecu-cwb__rowQty is-bank";
+            qCol.textContent = `\xD7${totMax} bank`;
+          } else {
+            qCol.className = "ecu-cwb__rowQty is-none";
+            qCol.textContent = "\u2014";
+          }
+          const cCol = document.createElement("span");
+          cCol.className = "ecu-cwb__rowCost";
+          cCol.textContent = fmtGold3(o.cost);
+          row3.appendChild(nm);
+          row3.appendChild(qCol);
+          row3.appendChild(cCol);
+          row3.addEventListener("click", () => {
+            selectedOutput = o.output;
+            qty = 1;
+            paint();
+          });
+          const rowTip = itemCooltipHandlers(
+            nextItemCooltipKey(o.output),
+            () => itemCooltipHtml({ name: o.output })
+          );
+          row3.addEventListener("mouseenter", rowTip.onMouseEnter);
+          row3.addEventListener("mousemove", rowTip.onMouseMove);
+          row3.addEventListener("mouseleave", rowTip.onMouseLeave);
+          tableEl.appendChild(row3);
+        }
+      }
+      detailEl.innerHTML = "";
+      if (selected) {
+        const offer = selected;
+        const bagMax = maxCraftableBag(offer, gold);
+        const canCraft = bagMax >= 1 && (offer.access.ok || !!offer.station);
+        if (qty < 1) qty = 1;
+        const liveBag = observingBagItems();
+        const ingTitles = offer.ingredients.map(
+          (ing) => firstBagIngredientTitle(liveBag, ing.name, ing.level)
+        );
+        const inheritedTitle = ingTitles.find((t) => t != null) || null;
+        const top = document.createElement("div");
+        top.className = "ecu-cwb__detailTop";
+        top.appendChild(mountCleanIcon2(offer.output, 40, void 0, inheritedTitle));
+        const meta2 = document.createElement("div");
+        meta2.className = "ecu-cwb__detailMeta";
+        const nm = document.createElement("div");
+        nm.className = "ecu-cwb__detailName";
+        nm.textContent = inheritedTitle ? itemInstanceLabel(offer.output, { p: inheritedTitle }) : offer.outputName;
+        const keyEl = document.createElement("div");
+        keyEl.className = "ecu-cwb__key";
+        keyEl.textContent = offer.output;
+        const cst = document.createElement("div");
+        cst.className = "ecu-cwb__detailCost";
+        cst.textContent = `Cost: ${fmtGold3(offer.cost * qty)}`;
+        meta2.appendChild(nm);
+        meta2.appendChild(keyEl);
+        meta2.appendChild(cst);
+        top.appendChild(meta2);
+        const ings = document.createElement("div");
+        ings.className = "ecu-cwb__ings";
+        const ingsHead = document.createElement("div");
+        ingsHead.className = "ecu-cwb__ingsHead";
+        ingsHead.innerHTML = `<span></span><span></span><span>Ingredient</span><span>Bag</span><span>Bank</span><span>Need</span>`;
+        ings.appendChild(ingsHead);
+        for (let i = 0; i < offer.ingredients.length; i++) {
+          const ing = offer.ingredients[i];
+          const ingTitle = ingTitles[i];
+          const needTot = ing.need * qty;
+          const okBag = ing.bagSlotHave >= needTot;
+          const okAll = ing.bagSlotHave + ing.bankHave >= needTot;
+          const r = document.createElement("div");
+          r.className = "ecu-cwb__ingRow";
+          const mk = document.createElement("span");
+          mk.className = "ecu-cwb__ingMark " + (okBag ? "is-ok" : "is-miss");
+          mk.textContent = okBag ? "\u2713" : "\u2717";
+          r.appendChild(mk);
+          r.appendChild(mountCleanIcon2(ing.name, 18, ing.level, ingTitle));
+          const iname = document.createElement("span");
+          iname.className = "ecu-cwb__ingName";
+          const inameText = document.createElement("span");
+          inameText.className = "ecu-cwb__ingNameText";
+          inameText.textContent = itemInstanceLabel(ing.name, {
+            level: ing.level != null && ing.level > 0 ? ing.level : void 0,
+            p: ingTitle != null ? ingTitle : void 0
+          });
+          const inameKey = document.createElement("span");
+          inameKey.className = "ecu-cwb__key";
+          inameKey.textContent = ing.name;
+          iname.appendChild(inameText);
+          iname.appendChild(inameKey);
+          const bagCol = document.createElement("span");
+          bagCol.className = "ecu-cwb__ingNum";
+          bagCol.style.color = okBag ? "#7ee09e" : "#f08888";
+          bagCol.textContent = String(ing.bagSlotHave);
+          const bankCol = document.createElement("span");
+          bankCol.className = "ecu-cwb__ingNum";
+          bankCol.style.color = ing.bankHave > 0 ? okAll ? "#8cb4e8" : "#aaa" : "#555";
+          bankCol.textContent = ing.bankHave > 0 ? String(ing.bankHave) : "\u2014";
+          const needCol = document.createElement("span");
+          needCol.className = "ecu-cwb__ingNum";
+          needCol.style.color = "#ccc";
+          needCol.textContent = String(needTot);
+          r.appendChild(iname);
+          r.appendChild(bagCol);
+          r.appendChild(bankCol);
+          r.appendChild(needCol);
+          ings.appendChild(r);
+        }
+        top.appendChild(ings);
+        detailEl.appendChild(top);
+        const acts = document.createElement("div");
+        acts.className = "ecu-cwb__detailActs";
+        const craftAllBtn = document.createElement("button");
+        craftAllBtn.type = "button";
+        craftAllBtn.className = "ecu-cwb__btn is-primary";
+        craftAllBtn.disabled = !canCraft;
+        craftAllBtn.textContent = canCraft ? `Craft All (${bagMax})` : "Craft All";
+        craftAllBtn.addEventListener("click", () => {
+          if (!canCraft) return;
+          batchAutoCraftCommand(offer.output, bagMax, offer.station);
+          close();
+        });
+        const qIn = document.createElement("input");
+        qIn.type = "number";
+        qIn.min = "1";
+        qIn.value = String(qty);
+        qIn.className = "ecu-cwb__qtyInput";
+        qIn.addEventListener("input", () => {
+          const n = Number(qIn.value) | 0;
+          if (n >= 1) {
+            qty = n;
+            paint();
+          }
+        });
+        const craftBtn = document.createElement("button");
+        craftBtn.type = "button";
+        craftBtn.className = "ecu-cwb__btn is-primary";
+        craftBtn.disabled = !canCraft;
+        craftBtn.textContent = canCraft ? `Craft (${Math.min(qty, bagMax)})` : "Craft";
+        craftBtn.addEventListener("click", () => {
+          if (!canCraft) return;
+          batchAutoCraftCommand(offer.output, Math.min(qty, bagMax), offer.station);
+          close();
+        });
+        const queueBtn = document.createElement("button");
+        queueBtn.type = "button";
+        queueBtn.className = "ecu-cwb__btn";
+        queueBtn.textContent = "+ Queue";
+        queueBtn.addEventListener("click", () => {
+          const existing = queue.find((q) => q.offer.output === offer.output);
+          if (existing) existing.qty += qty;
+          else queue.push({ offer, qty });
+          paint();
+        });
+        acts.appendChild(craftAllBtn);
+        acts.appendChild(qIn);
+        acts.appendChild(craftBtn);
+        acts.appendChild(queueBtn);
+        if (offer.withdrawCanReady) {
+          const wdBtn = document.createElement("button");
+          wdBtn.type = "button";
+          wdBtn.className = "ecu-cwb__btn";
+          wdBtn.textContent = "Withdraw mats";
+          wdBtn.addEventListener("click", () => {
+            withdrawCraftIngredientsCommand(offer);
+            close();
+          });
+          acts.appendChild(wdBtn);
+        }
+        detailEl.appendChild(acts);
+      }
+      qList.innerHTML = "";
+      let totalCost = 0;
+      if (!queue.length) {
+        const empty2 = document.createElement("div");
+        empty2.className = "ecu-cwb__qEmpty";
+        empty2.textContent = "Queue recipes to craft them in one batch.";
+        qList.appendChild(empty2);
+      } else {
+        for (let i = 0; i < queue.length; i++) {
+          const item = queue[i];
+          totalCost += item.offer.cost * item.qty;
+          const qr = document.createElement("div");
+          qr.className = "ecu-cwb__qRow";
+          qr.appendChild(mountCleanIcon2(item.offer.output, 20));
+          const qn = document.createElement("span");
+          qn.className = "ecu-cwb__qName";
+          qn.textContent = item.offer.outputName;
+          const qq = document.createElement("span");
+          qq.className = "ecu-cwb__qQty";
+          qq.textContent = `\xD7${item.qty}`;
+          const qd = document.createElement("button");
+          qd.type = "button";
+          qd.className = "ecu-cwb__qDel";
+          qd.textContent = "\xD7";
+          qd.addEventListener("click", () => {
+            queue.splice(i, 1);
+            paint();
+          });
+          qr.appendChild(qn);
+          qr.appendChild(qq);
+          qr.appendChild(qd);
+          qList.appendChild(qr);
+        }
+      }
+      qCostRow.innerHTML = `<span>Estimated Cost</span><span>${fmtGold3(totalCost)}</span>`;
+      craftQueueBtn.disabled = queue.length === 0;
+      clearQueueBtn.disabled = queue.length === 0;
+    };
+    paint();
+    document.body.appendChild(panel);
+    void ensureBankSnapshot().then(() => {
+      if (!panel.isConnected) return;
+      allOffers = listAllCraftOffers(observingBagItems(), {
+        G: getG(),
+        gold: observingGold(),
+        bankAgg: cachedBankAgg()
+      });
+      paint();
+    });
   }
 
   // src/ui/frames/bagPanelCss.ts
@@ -91024,9 +94966,35 @@ ${ESTIMATE_HINT}`,
       canSort,
       sortRunning,
       onSort,
+      shrineCandidates,
+      inBank,
       statusOnly
     } = props;
     const [now, setNow] = React.useState(() => Date.now());
+    const [shrineOpen, setShrineOpen] = React.useState(false);
+    const shrineWrapRef = React.useRef(null);
+    React.useEffect(() => {
+      if ((shrineCandidates.total === 0 || inBank) && shrineOpen) {
+        setShrineOpen(false);
+      }
+    }, [shrineCandidates.total, inBank, shrineOpen]);
+    React.useEffect(() => {
+      if (!shrineOpen) return;
+      const onDocDown = (ev) => {
+        const wrap = shrineWrapRef.current;
+        if (wrap && ev.target instanceof Node && wrap.contains(ev.target)) return;
+        setShrineOpen(false);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") setShrineOpen(false);
+      };
+      document.addEventListener("mousedown", onDocDown, true);
+      document.addEventListener("keydown", onKey, true);
+      return () => {
+        document.removeEventListener("mousedown", onDocDown, true);
+        document.removeEventListener("keydown", onKey, true);
+      };
+    }, [shrineOpen]);
     React.useEffect(() => {
       if (refreshing) return;
       const id = window.setInterval(() => setNow(Date.now()), 1e3);
@@ -91054,11 +95022,103 @@ ${ESTIMATE_HINT}`,
       title = "Last Refresh reconnected the observer and loaded a fresh welcome snapshot.";
     }
     const busy = refreshing || commandPending || sortRunning;
+    const shrineLabel = shrineCandidates.compounds.length > 0 && shrineCandidates.upgrades.length > 0 ? `Up/Cmp (${shrineCandidates.total})` : shrineCandidates.compounds.length > 0 ? `Compound (${shrineCandidates.compounds.length})` : `Upgrade (${shrineCandidates.upgrades.length})`;
+    const renderShrineRow = (key, item, count, showCount, onPick) => e(
+      "button",
+      {
+        key,
+        type: "button",
+        onClick: (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          setShrineOpen(false);
+          onPick();
+        },
+        style: {
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          width: "100%",
+          textAlign: "left",
+          padding: "5px 8px",
+          background: "#191b20",
+          border: "1px solid #2b2e36",
+          borderRadius: "3px",
+          color: "#f2f3f5",
+          cursor: "pointer",
+          fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+          fontSize: "12px",
+          fontWeight: 500,
+          lineHeight: "1.25"
+        },
+        onMouseEnter: (ev) => {
+          ev.currentTarget.style.background = "#242833";
+          ev.currentTarget.style.borderColor = "#586074";
+        },
+        onMouseLeave: (ev) => {
+          ev.currentTarget.style.background = "#191b20";
+          ev.currentTarget.style.borderColor = "#2b2e36";
+        }
+      },
+      e(
+        "span",
+        {
+          style: {
+            display: "inline-flex",
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center"
+          }
+        },
+        e(ItemInstance, {
+          name: item.name,
+          size: 32,
+          level: item.level,
+          p: item.p != null ? String(item.p) : void 0,
+          actual: {
+            name: item.name,
+            level: item.level,
+            p: item.p
+          }
+        })
+      ),
+      e(
+        "span",
+        {
+          style: {
+            flex: 1,
+            minWidth: 0,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap"
+          }
+        },
+        itemInstanceLabel(item.name, { level: item.level, p: item.p })
+      ),
+      showCount ? e(
+        "span",
+        {
+          style: {
+            flexShrink: 0,
+            background: "#262114",
+            border: "1px solid #5c4e26",
+            borderRadius: "3px",
+            padding: "1px 6px",
+            color: "#f0d680",
+            fontSize: "11px",
+            fontWeight: 600,
+            fontVariantNumeric: "tabular-nums"
+          }
+        },
+        `\xD7${count}`
+      ) : null
+    );
     return e(
       "div",
       {
         className: "comm-bag-sync-chrome",
         style: {
+          position: "relative",
           display: "flex",
           alignItems: "center",
           gap: "8px",
@@ -91092,6 +95152,141 @@ ${ESTIMATE_HINT}`,
         },
         label
       ),
+      !statusOnly && shrineCandidates.total > 0 ? e(
+        "div",
+        {
+          ref: shrineWrapRef,
+          style: { flexShrink: 0 }
+        },
+        e(
+          "button",
+          {
+            type: "button",
+            disabled: busy || inBank,
+            title: inBank ? "Cannot upgrade or compound inside the bank \u2014 leave the bank first." : "Available upgrades and compounds in your bag \u2014 click an item to open the shrine dialog.",
+            onClick: (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (inBank) return;
+              setShrineOpen((prev) => !prev);
+            },
+            style: {
+              flexShrink: 0,
+              cursor: inBank ? "not-allowed" : busy ? "wait" : "pointer",
+              fontSize: TYPE.secondary,
+              lineHeight: "1.2",
+              padding: "3px 8px",
+              minHeight: "26px",
+              margin: 0,
+              border: inBank ? "1px solid #444" : shrineOpen ? "1px solid #c9a227" : "1px solid #7a6830",
+              background: busy || inBank ? "#1a1a1a" : shrineOpen ? "#2a2414" : "#221e14",
+              color: busy || inBank ? "#777" : "#e8cf7a",
+              ...PIXEL_TEXT
+            }
+          },
+          inBank ? "Up/Cmp (bank)" : shrineLabel
+        ),
+        shrineOpen ? e(
+          "div",
+          {
+            className: "comm-bag-shrine-popover",
+            style: {
+              position: "absolute",
+              top: "calc(100% + 4px)",
+              left: 0,
+              right: 0,
+              zIndex: 9999,
+              maxHeight: "360px",
+              overflowY: "auto",
+              background: "#121318",
+              border: "1px solid #5a5d66",
+              borderRadius: "4px",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.88)",
+              padding: "6px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px"
+            }
+          },
+          shrineCandidates.compounds.length > 0 ? e(
+            "div",
+            {
+              style: {
+                fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+                fontSize: "11px",
+                fontWeight: 600,
+                color: "#8cb4e8",
+                padding: "2px 4px",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em"
+              }
+            },
+            `Compound \xB7 ${shrineCandidates.compounds.length}`
+          ) : null,
+          ...shrineCandidates.compounds.map(
+            (c) => renderShrineRow(
+              "cmp:" + c.key,
+              c.offer.item,
+              c.count,
+              true,
+              () => openCompoundDialogForOffer(c.offer)
+            )
+          ),
+          shrineCandidates.upgrades.length > 0 ? e(
+            "div",
+            {
+              style: {
+                fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+                fontSize: "11px",
+                fontWeight: 600,
+                color: "#e8cf7a",
+                padding: "6px 4px 2px",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+                borderTop: shrineCandidates.compounds.length > 0 ? "1px solid #2b2e36" : "none",
+                marginTop: shrineCandidates.compounds.length > 0 ? "2px" : 0
+              }
+            },
+            `Upgrade \xB7 ${shrineCandidates.upgrades.length}`
+          ) : null,
+          ...shrineCandidates.upgrades.map(
+            (u) => renderShrineRow(
+              "upg:" + u.key,
+              u.offer.item,
+              u.count,
+              u.count > 1,
+              () => openUpgradeDialogForOffer(u.offer)
+            )
+          )
+        ) : null
+      ) : null,
+      statusOnly ? null : canSort ? e(
+        "button",
+        {
+          type: "button",
+          title: "Open Crafting Workbench (filter by Bag / Bank mats + Queue)",
+          onClick: (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            showCraftWorkbenchDialog();
+          },
+          style: {
+            flexShrink: 0,
+            cursor: "pointer",
+            fontSize: TYPE.secondary,
+            lineHeight: "1.2",
+            padding: "3px 8px",
+            minHeight: "26px",
+            margin: 0,
+            border: "1px solid #48647a",
+            background: "#162028",
+            color: "#a8d4f0",
+            ...PIXEL_TEXT
+          }
+        },
+        "Craft"
+      ) : null,
       statusOnly ? null : canSort ? e(
         "button",
         {
@@ -91149,6 +95344,7 @@ ${ESTIMATE_HINT}`,
     );
   }
   function BagPanel(props) {
+    var _a;
     const React = getReact();
     ensureBagPanelCss();
     const mountRef = React.useRef(null);
@@ -91161,6 +95357,7 @@ ${ESTIMATE_HINT}`,
       else setExpanded(true);
     }, [phoneUi]);
     const [open, setOpen] = React.useState(() => isInventoryOpen());
+    const [phoneShrineOpen, setPhoneShrineOpen] = React.useState(false);
     const [syncedAt, setSyncedAt] = React.useState(() => getBagSyncedAt());
     const [syncedName, setSyncedName] = React.useState(() => getBagSyncedName());
     const [gridStale, setGridStale] = React.useState(() => isBagGridStale());
@@ -91180,6 +95377,19 @@ ${ESTIMATE_HINT}`,
     const [sortRunning, setSortRunning] = React.useState(
       () => isBagSortRunning()
     );
+    const [sortProg, setSortProg] = React.useState(
+      null
+    );
+    React.useEffect(() => {
+      if (!sortRunning) {
+        setSortProg(null);
+        return;
+      }
+      const tick3 = () => setSortProg(getBagSortProgress());
+      tick3();
+      const id = window.setInterval(tick3, 150);
+      return () => window.clearInterval(id);
+    }, [sortRunning]);
     usePhoneShellExpand({
       panelId: "bag",
       shellClass: "ecu-bag-shell-expanded",
@@ -91270,6 +95480,92 @@ ${ESTIMATE_HINT}`,
       };
     }, [phoneUi, expanded, open, refreshing, showDummy]);
     const showNeedObserve = phoneUi && !observing && !showDummy && !refreshing;
+    const inBank = isBankMap((_a = getObserving()) == null ? void 0 : _a.map);
+    const shrineCandidates = canSort ? listReadyBagShrineCandidates(observingBagItems(), getG()) : { compounds: [], upgrades: [], total: 0 };
+    const phoneShrineLabel = shrineCandidates.compounds.length > 0 && shrineCandidates.upgrades.length > 0 ? `Up/Cmp (${shrineCandidates.total})` : shrineCandidates.compounds.length > 0 ? `Compound (${shrineCandidates.compounds.length})` : `Upgrade (${shrineCandidates.upgrades.length})`;
+    const renderPhoneShrineRow = (key, item, count, showCount, onPick) => e(
+      "button",
+      {
+        key,
+        type: "button",
+        onClick: (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          setPhoneShrineOpen(false);
+          onPick();
+        },
+        style: {
+          display: "flex",
+          alignItems: "center",
+          gap: "12px",
+          width: "100%",
+          minHeight: "48px",
+          textAlign: "left",
+          padding: "8px 10px",
+          background: "#191b20",
+          border: "1px solid #2b2e36",
+          borderRadius: "6px",
+          color: "#f2f3f5",
+          cursor: "pointer",
+          fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+          fontSize: "14px",
+          fontWeight: 500,
+          lineHeight: "1.25"
+        }
+      },
+      e(
+        "span",
+        {
+          style: {
+            display: "inline-flex",
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center"
+          }
+        },
+        e(ItemInstance, {
+          name: item.name,
+          size: 36,
+          level: item.level,
+          p: item.p != null ? String(item.p) : void 0,
+          actual: {
+            name: item.name,
+            level: item.level,
+            p: item.p
+          }
+        })
+      ),
+      e(
+        "span",
+        {
+          style: {
+            flex: 1,
+            minWidth: 0,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap"
+          }
+        },
+        itemInstanceLabel(item.name, { level: item.level, p: item.p })
+      ),
+      showCount ? e(
+        "span",
+        {
+          style: {
+            flexShrink: 0,
+            background: "#262114",
+            border: "1px solid #5c4e26",
+            borderRadius: "4px",
+            padding: "2px 8px",
+            color: "#f0d680",
+            fontSize: "12px",
+            fontWeight: 600,
+            fontVariantNumeric: "tabular-nums"
+          }
+        },
+        `\xD7${count}`
+      ) : null
+    );
     return e(
       "div",
       {
@@ -91350,11 +95646,63 @@ ${ESTIMATE_HINT}`,
         commandPending,
         canSort,
         sortRunning,
+        shrineCandidates,
+        inBank,
         statusOnly: phoneUi,
         onSort: () => {
           if (bagSortCommand()) setSortRunning(true);
         }
       }) : null,
+      !showNeedObserve && sortProg ? e(
+        "div",
+        {
+          className: "comm-bag-sort-progress",
+          style: {
+            padding: "3px 6px 5px",
+            marginBottom: "2px",
+            background: "rgba(12,12,12,0.92)",
+            border: "1px solid #444",
+            display: "flex",
+            flexDirection: "column",
+            gap: "3px"
+          }
+        },
+        e(
+          "div",
+          {
+            style: {
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: "10px",
+              color: "#e8cf7a",
+              fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+              fontVariantNumeric: "tabular-nums"
+            }
+          },
+          e("span", null, `Sorting bag (${sortProg.swaps} swaps)\u2026`),
+          e("span", null, `${sortProg.pct}%`)
+        ),
+        e(
+          "div",
+          {
+            style: {
+              width: "100%",
+              height: "5px",
+              borderRadius: "3px",
+              background: "rgba(255,255,255,0.1)",
+              overflow: "hidden"
+            }
+          },
+          e("div", {
+            style: {
+              height: "100%",
+              width: `${sortProg.pct}%`,
+              background: "linear-gradient(90deg, #c9a227 0%, #f0d680 100%)",
+              transition: "width 150ms linear"
+            }
+          })
+        )
+      ) : null,
       showDummy ? e(BagDummy) : null,
       e("div", {
         ref: mountRef,
@@ -91372,6 +95720,42 @@ ${ESTIMATE_HINT}`,
         e(
           "div",
           { className: "comm-bag-panel__phoneActs" },
+          shrineCandidates.total > 0 ? e(
+            "button",
+            {
+              type: "button",
+              className: "comm-bag-panel__phoneAct",
+              disabled: refreshing || commandPending || sortRunning || inBank,
+              title: inBank ? "Cannot upgrade or compound inside the bank \u2014 leave the bank first." : void 0,
+              style: inBank ? {
+                borderColor: "#444",
+                background: "#1a1a1a",
+                color: "#777"
+              } : {
+                borderColor: "#7a6830",
+                background: "#221e14",
+                color: "#e8cf7a"
+              },
+              onClick: () => {
+                if (!inBank) setPhoneShrineOpen(true);
+              }
+            },
+            inBank ? "Up/Cmp (bank)" : phoneShrineLabel
+          ) : null,
+          canSort ? e(
+            "button",
+            {
+              type: "button",
+              className: "comm-bag-panel__phoneAct",
+              style: {
+                borderColor: "#48647a",
+                background: "#162028",
+                color: "#a8d4f0"
+              },
+              onClick: () => showCraftWorkbenchDialog()
+            },
+            "Craft"
+          ) : null,
           canSort ? e(
             "button",
             {
@@ -91404,6 +95788,137 @@ ${ESTIMATE_HINT}`,
           },
           "Done"
         ) : null
+      ) : null,
+      phoneUi && phoneShrineOpen && !inBank && shrineCandidates.total > 0 ? e(
+        "div",
+        {
+          className: "comm-bag-shrine-sheet-backdrop",
+          style: {
+            position: "fixed",
+            inset: 0,
+            zIndex: 2147483003,
+            background: "rgba(0,0,0,0.72)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-end",
+            pointerEvents: "auto"
+          },
+          onClick: (ev) => {
+            if (ev.target === ev.currentTarget) setPhoneShrineOpen(false);
+          }
+        },
+        e(
+          "div",
+          {
+            className: "comm-bag-shrine-sheet",
+            style: {
+              width: "100%",
+              maxHeight: "78dvh",
+              overflowY: "auto",
+              background: "#121318",
+              borderTop: "2px solid #5a5d66",
+              borderRadius: "12px 12px 0 0",
+              padding: "12px 12px calc(14px + env(safe-area-inset-bottom, 0px))",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px"
+            }
+          },
+          e(
+            "div",
+            {
+              style: {
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "0 2px 4px",
+                borderBottom: "1px solid #2b2e36"
+              }
+            },
+            e(
+              "span",
+              {
+                style: {
+                  fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+                  fontSize: "14px",
+                  fontWeight: 600,
+                  color: "#f2f3f5"
+                }
+              },
+              "Upgrade / Compound"
+            ),
+            e(
+              "button",
+              {
+                type: "button",
+                onClick: () => setPhoneShrineOpen(false),
+                style: {
+                  minHeight: "34px",
+                  padding: "4px 12px",
+                  background: "#22252e",
+                  border: "1px solid #4a4f5e",
+                  borderRadius: "5px",
+                  color: "#e6e8ee",
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  cursor: "pointer"
+                }
+              },
+              "Close"
+            )
+          ),
+          shrineCandidates.compounds.length > 0 ? e(
+            "div",
+            {
+              style: {
+                fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+                fontSize: "11px",
+                fontWeight: 600,
+                color: "#8cb4e8",
+                padding: "4px 2px 2px",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em"
+              }
+            },
+            `Compound \xB7 ${shrineCandidates.compounds.length}`
+          ) : null,
+          ...shrineCandidates.compounds.map(
+            (c) => renderPhoneShrineRow(
+              "pcmp:" + c.key,
+              c.offer.item,
+              c.count,
+              true,
+              () => openCompoundDialogForOffer(c.offer)
+            )
+          ),
+          shrineCandidates.upgrades.length > 0 ? e(
+            "div",
+            {
+              style: {
+                fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+                fontSize: "11px",
+                fontWeight: 600,
+                color: "#e8cf7a",
+                padding: "8px 2px 2px",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+                borderTop: shrineCandidates.compounds.length > 0 ? "1px solid #2b2e36" : "none",
+                marginTop: shrineCandidates.compounds.length > 0 ? "4px" : 0
+              }
+            },
+            `Upgrade \xB7 ${shrineCandidates.upgrades.length}`
+          ) : null,
+          ...shrineCandidates.upgrades.map(
+            (u) => renderPhoneShrineRow(
+              "pupg:" + u.key,
+              u.offer.item,
+              u.count,
+              u.count > 1,
+              () => openUpgradeDialogForOffer(u.offer)
+            )
+          )
+        )
       ) : null
     );
   }
@@ -91822,7 +96337,7 @@ ${ESTIMATE_HINT}`,
     }
     const id = String(row3.name || "").toLowerCase();
     const mer = String(row3.merchant || "").toLowerCase();
-    const titleKey3 = String(row3.p || "").toLowerCase();
+    const titleKey4 = String(row3.p || "").toLowerCase();
     let titleDisp = "";
     let base = id;
     if (typeof window !== "undefined") {
@@ -91839,11 +96354,11 @@ ${ESTIMATE_HINT}`,
       nm,
       id,
       mer,
-      titleKey: titleKey3,
+      titleKey: titleKey4,
       titleDisp,
       stat,
       base,
-      hay: [nm, id, mer, titleKey3, titleDisp, base, stat].filter(Boolean).join(" ")
+      hay: [nm, id, mer, titleKey4, titleDisp, base, stat].filter(Boolean).join(" ")
     };
   }
   function valueHits(values, test) {
@@ -94040,11 +98555,19 @@ ${ESTIMATE_HINT}`,
 .MarketPanel-itemCard__top {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 28px 0 10px;
+  padding: 6px 28px 0 10px;
   min-height: 48px;
+}
+.MarketPanel-itemCard__iconCol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .MarketPanel-itemCard__top .ecu-item-icon,
 .MarketPanel-itemCard__top .market-ico {
@@ -94089,7 +98612,7 @@ ${ESTIMATE_HINT}`,
   flex: 0 0 auto;
   /* Always reserve two lines so wrap grows the slot, not the price gap. */
   min-height: calc(1.35em * 2);
-  padding: 8px 10px 6px;
+  padding: 6px 10px 6px;
   font-size: 12px;
   font-weight: 600;
   color: #f0f0f0;
@@ -94097,6 +98620,16 @@ ${ESTIMATE_HINT}`,
   max-width: 100%;
   overflow-wrap: anywhere;
   word-break: normal;
+}
+.MarketPanel-itemKey {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #7d8696;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 .MarketPanel-itemCard__prices {
   flex: 0 0 auto;
@@ -94394,10 +98927,10 @@ ${ESTIMATE_HINT}`,
   gap: 2px;
   margin-top: 4px;
 }
-/* Fixed columns: give \xB7 name \xB7 ratio \xB7 get \xB7 slot count \xB7 action */
+/* Fixed columns: give \xB7 name \xB7 ratio \xB7 get \xB7 name \xB7 slot count \xB7 action */
 .MarketPanel-tradeStackRow {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 44px 28px 3.6em auto;
+  grid-template-columns: 28px minmax(0, 1fr) 38px 28px minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: 6px;
   width: 100%;
@@ -94426,8 +98959,13 @@ ${ESTIMATE_HINT}`,
 }
 .MarketPanel-tradeStackWant {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   font-size: 11px;
   color: #8ea4c4;
+}
+.MarketPanel-tradeStackWantName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -96131,9 +100669,11 @@ ${ESTIMATE_HINT}`,
                   "span",
                   {
                     className: "MarketPanel-tradeStackWant",
-                    "aria-label": own ? "Ask \xB7 " + wantName : "Give " + wantName
+                    "aria-label": own ? "Ask \xB7 " + wantName + " (" + want.name + ")" : "Give " + wantName + " (" + want.name + ")",
+                    title: wantName + " (" + want.name + ")"
                   },
-                  wantName
+                  e("span", { className: "MarketPanel-tradeStackWantName" }, wantName),
+                  e("span", { className: "MarketPanel-itemKey" }, want.name)
                 ),
                 e(
                   "div",
@@ -96151,6 +100691,20 @@ ${ESTIMATE_HINT}`,
                     q: offerQ,
                     forceShowQ: true
                   })
+                ),
+                e(
+                  "span",
+                  {
+                    className: "MarketPanel-tradeStackWant is-get",
+                    "aria-label": own ? "Offer \xB7 " + itemLabel(srow.name, srow.level, srow.p) + " (" + srow.name + ")" : "Get " + itemLabel(srow.name, srow.level, srow.p) + " (" + srow.name + ")",
+                    title: itemLabel(srow.name, srow.level, srow.p) + " (" + srow.name + ")"
+                  },
+                  e(
+                    "span",
+                    { className: "MarketPanel-tradeStackWantName" },
+                    itemLabel(srow.name, srow.level, srow.p)
+                  ),
+                  e("span", { className: "MarketPanel-itemKey" }, srow.name)
                 )
               ),
               e(
@@ -96227,14 +100781,23 @@ ${ESTIMATE_HINT}`,
             e(
               "div",
               { className: "MarketPanel-itemCard__top" },
-              marketItemIcon(g.name, {
-                level: g.level,
-                p: g.p,
-                data: g.data,
-                size: phoneUi ? 36 : 48,
-                bankQ,
-                title: itemLabel(g.name, g.level, g.p) + (g.data ? " \xB7 " + g.data : "") + (bankQ > 0 ? " \xB7 Bank \xD7" + bankQ : "")
-              }),
+              e(
+                "div",
+                { className: "MarketPanel-itemCard__iconCol" },
+                marketItemIcon(g.name, {
+                  level: g.level,
+                  p: g.p,
+                  data: g.data,
+                  size: phoneUi ? 36 : 48,
+                  bankQ,
+                  title: itemLabel(g.name, g.level, g.p) + (g.data ? " \xB7 " + g.data : "") + (bankQ > 0 ? " \xB7 Bank \xD7" + bankQ : "")
+                }),
+                e(
+                  "div",
+                  { className: "MarketPanel-itemKey", title: g.name },
+                  g.name
+                )
+              ),
               e(
                 "div",
                 { className: "MarketPanel-itemCard__counts" },
@@ -97179,6 +101742,500 @@ ${ESTIMATE_HINT}`,
     );
   }
 
+  // src/ui/frames/bankBatchWithdrawDialog.ts
+  var cssInjected9 = false;
+  function ensureCss10() {
+    if (cssInjected9) return;
+    cssInjected9 = true;
+    const style = document.createElement("style");
+    style.id = "ecu-bank-batch-css";
+    style.textContent = `
+.ecu-bbw-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483005;
+  background: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.ecu-bbw {
+  width: min(480px, 94vw);
+  max-height: min(90vh, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: #121318;
+  border: 2px solid #5a5d66;
+  border-radius: 6px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.88);
+  color: #f0f1f4;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+.ecu-bbw__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #2b2e36;
+}
+.ecu-bbw__head-meta {
+  flex: 1;
+  min-width: 0;
+}
+.ecu-bbw__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f5f6f8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-bbw__sub {
+  font-size: 11px;
+  color: #9aa2b2;
+  margin-top: 2px;
+}
+.ecu-bbw__qtyRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ecu-bbw__qtyRow label {
+  font-size: 12px;
+  color: #c8cdd8;
+  margin-right: 4px;
+}
+.ecu-bbw__qtyInput {
+  width: 64px;
+  min-height: 32px;
+  padding: 4px 8px;
+  background: #1b1d24;
+  border: 1px solid #484d5c;
+  border-radius: 4px;
+  color: #f5f6f8;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.ecu-bbw__chip {
+  min-height: 32px;
+  padding: 4px 10px;
+  background: #1d2028;
+  border: 1px solid #3e4352;
+  border-radius: 4px;
+  color: #d8dce6;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ecu-bbw__chip:hover {
+  background: #272b36;
+  border-color: #646c82;
+}
+.ecu-bbw__status {
+  padding: 7px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  background: #191b22;
+  border: 1px solid #2f3340;
+  color: #b8c0d0;
+}
+.ecu-bbw__status.is-need {
+  border-color: #7a6228;
+  background: #221d12;
+  color: #f0d680;
+}
+.ecu-bbw__status.is-ok {
+  border-color: #2f6b44;
+  background: #112117;
+  color: #9ee0b4;
+}
+.ecu-bbw__bagLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9aa2b2;
+}
+.ecu-bbw__bagGrid {
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 300px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 6px;
+  padding: 2px;
+}
+.ecu-bbw__bagItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #191b20;
+  border: 1px solid #2b2e36;
+  border-radius: 4px;
+  color: #e4e6ec;
+  cursor: pointer;
+  text-align: left;
+  font-size: 11px;
+  min-height: 40px;
+}
+.ecu-bbw__bagItem:hover {
+  background: #222630;
+  border-color: #50586d;
+}
+.ecu-bbw__bagItem.is-selected {
+  background: #262114;
+  border-color: #d4b04a;
+  color: #fff3c4;
+}
+.ecu-bbw__bagItem-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecu-bbw__bagItem-slot {
+  font-size: 10px;
+  color: #7e8799;
+  font-variant-numeric: tabular-nums;
+}
+.ecu-bbw__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2b2e36;
+}
+.ecu-bbw__btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid #484d5c;
+  background: #1e212a;
+  color: #e6e8ee;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ecu-bbw__btn:hover:not(:disabled) {
+  background: #282c38;
+}
+.ecu-bbw__btn.is-primary {
+  border-color: #a88934;
+  background: #2b2412;
+  color: #f5de8a;
+}
+.ecu-bbw__btn.is-primary:hover:not(:disabled) {
+  background: #382f18;
+  border-color: #d4b04a;
+}
+.ecu-bbw__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  .ecu-bbw-backdrop {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+  .ecu-bbw {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    border-radius: 12px 12px 0 0;
+    padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .ecu-bbw__btn,
+  .ecu-bbw__chip {
+    min-height: 44px;
+  }
+}
+`;
+    document.head.appendChild(style);
+  }
+  function titleKey3(p) {
+    return p != null && String(p).trim() !== "" ? String(p) : "";
+  }
+  function findMatchingBankSlots(primaryPack, primaryIndex, item) {
+    const out = [{ pack: primaryPack, index: primaryIndex }];
+    const snap = getCachedBankSnapshot();
+    if (!snap || !snap.packs) return out;
+    const wantName = String(item.name || "");
+    const wantLevel = item.level != null ? Number(item.level) : 0;
+    const wantTitle = titleKey3(item.p);
+    const packIds = Object.keys(snap.packs);
+    for (let i = 0; i < packIds.length; i++) {
+      const packId = packIds[i];
+      const slots = snap.packs[packId];
+      if (!Array.isArray(slots)) continue;
+      for (let idx = 0; idx < slots.length; idx++) {
+        if (packId === primaryPack && idx === primaryIndex) continue;
+        const s = slots[idx];
+        if (!s || s.name !== wantName) continue;
+        const lv = s.level != null ? Number(s.level) : 0;
+        if (lv !== wantLevel) continue;
+        if (titleKey3(s.p) !== wantTitle) continue;
+        out.push({ pack: packId, index: idx });
+      }
+    }
+    return out;
+  }
+  function showBankBatchWithdrawDialog(opts) {
+    ensureCss10();
+    const bankSlots = findMatchingBankSlots(opts.pack, opts.index, opts.item);
+    const maxQty = bankSlots.length;
+    const bag = observingBagItems() || [];
+    let emptyCount = 0;
+    const occupied = [];
+    const bagCap = Math.max(bag.length, 42);
+    for (let i = 0; i < bagCap; i++) {
+      const it = bag[i];
+      if (!it || !it.name) {
+        emptyCount++;
+      } else {
+        occupied.push({
+          slot: i,
+          name: String(it.name),
+          level: it.level != null ? Number(it.level) : void 0,
+          q: it.q != null ? Number(it.q) : void 0,
+          p: it.p != null ? String(it.p) : null
+        });
+      }
+    }
+    let qty = Math.min(maxQty, Math.max(1, emptyCount || 1));
+    const selectedSwapSlots = /* @__PURE__ */ new Set();
+    const backdrop = document.createElement("div");
+    backdrop.className = "ecu-bbw-backdrop";
+    const panel = document.createElement("div");
+    panel.className = "ecu-bbw";
+    backdrop.appendChild(panel);
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      backdrop.remove();
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+    const head = document.createElement("div");
+    head.className = "ecu-bbw__head";
+    const ico = document.createElement("span");
+    ico.innerHTML = itemInstanceHtml(opts.item.name, {
+      level: opts.item.level,
+      p: opts.item.p != null ? String(opts.item.p) : void 0,
+      size: 32,
+      bare: true
+    });
+    const headMeta = document.createElement("div");
+    headMeta.className = "ecu-bbw__head-meta";
+    const titleEl = document.createElement("div");
+    titleEl.className = "ecu-bbw__title";
+    titleEl.textContent = "Batch withdraw \xB7 " + itemInstanceLabel(opts.item.name, {
+      level: opts.item.level,
+      p: opts.item.p
+    });
+    const subEl = document.createElement("div");
+    subEl.className = "ecu-bbw__sub";
+    subEl.textContent = `${maxQty} matching ${maxQty === 1 ? "slot" : "slots"} in bank \xB7 ${emptyCount} empty bag ${emptyCount === 1 ? "slot" : "slots"}`;
+    headMeta.appendChild(titleEl);
+    headMeta.appendChild(subEl);
+    head.appendChild(ico);
+    head.appendChild(headMeta);
+    panel.appendChild(head);
+    const qtyRow = document.createElement("div");
+    qtyRow.className = "ecu-bbw__qtyRow";
+    const qtyLbl = document.createElement("label");
+    qtyLbl.textContent = "Slots to withdraw:";
+    const qtyInput = document.createElement("input");
+    qtyInput.type = "number";
+    qtyInput.min = "1";
+    qtyInput.max = String(maxQty);
+    qtyInput.value = String(qty);
+    qtyInput.className = "ecu-bbw__qtyInput";
+    const makeChip = (label, onClick) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ecu-bbw__chip";
+      b.textContent = label;
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    qtyRow.appendChild(qtyLbl);
+    qtyRow.appendChild(
+      makeChip("\u2212", () => {
+        qty = Math.max(1, qty - 1);
+        qtyInput.value = String(qty);
+        paint();
+      })
+    );
+    qtyRow.appendChild(qtyInput);
+    qtyRow.appendChild(
+      makeChip("+", () => {
+        qty = Math.min(maxQty, qty + 1);
+        qtyInput.value = String(qty);
+        paint();
+      })
+    );
+    if (emptyCount > 0 && emptyCount < maxQty) {
+      qtyRow.appendChild(
+        makeChip(`Fill empty (${emptyCount})`, () => {
+          qty = emptyCount;
+          qtyInput.value = String(qty);
+          paint();
+        })
+      );
+    }
+    qtyRow.appendChild(
+      makeChip(`Max (${maxQty})`, () => {
+        qty = maxQty;
+        qtyInput.value = String(qty);
+        paint();
+      })
+    );
+    qtyInput.addEventListener("input", () => {
+      const n = Number(qtyInput.value) | 0;
+      qty = Math.max(1, Math.min(maxQty, n || 1));
+      paint();
+    });
+    panel.appendChild(qtyRow);
+    const statusEl = document.createElement("div");
+    statusEl.className = "ecu-bbw__status";
+    panel.appendChild(statusEl);
+    const bagLabel = document.createElement("div");
+    bagLabel.className = "ecu-bbw__bagLabel";
+    const bagLabelText = document.createElement("span");
+    bagLabelText.textContent = "Pick bag items allowed to swap into bank";
+    const clearBtn = makeChip("Clear swaps", () => {
+      selectedSwapSlots.clear();
+      paint();
+    });
+    bagLabel.appendChild(bagLabelText);
+    bagLabel.appendChild(clearBtn);
+    panel.appendChild(bagLabel);
+    const bagGrid = document.createElement("div");
+    bagGrid.className = "ecu-bbw__bagGrid";
+    const tileButtons = [];
+    for (let i = 0; i < occupied.length; i++) {
+      const bItem = occupied[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ecu-bbw__bagItem";
+      const bIco = document.createElement("span");
+      bIco.innerHTML = itemInstanceHtml(bItem.name, {
+        level: bItem.level,
+        q: bItem.q,
+        p: bItem.p != null ? String(bItem.p) : void 0,
+        size: 24,
+        bare: true
+      });
+      const bName = document.createElement("span");
+      bName.className = "ecu-bbw__bagItem-name";
+      bName.textContent = itemInstanceLabel(bItem.name, {
+        level: bItem.level,
+        p: bItem.p
+      });
+      const bSlot = document.createElement("span");
+      bSlot.className = "ecu-bbw__bagItem-slot";
+      bSlot.textContent = `#${bItem.slot}`;
+      btn.appendChild(bIco);
+      btn.appendChild(bName);
+      btn.appendChild(bSlot);
+      btn.addEventListener("click", () => {
+        if (selectedSwapSlots.has(bItem.slot)) {
+          selectedSwapSlots.delete(bItem.slot);
+        } else {
+          selectedSwapSlots.add(bItem.slot);
+        }
+        paint();
+      });
+      bagGrid.appendChild(btn);
+      tileButtons.push({ slot: bItem.slot, btn });
+    }
+    panel.appendChild(bagGrid);
+    const actions = document.createElement("div");
+    actions.className = "ecu-bbw__actions";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "ecu-bbw__btn";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", close);
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "ecu-bbw__btn is-primary";
+    okBtn.addEventListener("click", () => {
+      const swapList = Array.from(selectedSwapSlots);
+      if (emptyCount + swapList.length < qty) return;
+      const ops = [];
+      for (let i = 0; i < qty; i++) {
+        const loc = bankSlots[i];
+        const inv = i < swapList.length ? swapList[i] : -1;
+        ops.push({
+          pack: loc.pack,
+          packSlot: loc.index,
+          inv,
+          expectName: opts.item.name
+        });
+      }
+      bankBatchRetrieveCommand(
+        ops,
+        `bank-batch ${opts.item.name} \xD7${qty}`
+      );
+      close();
+    });
+    actions.appendChild(cancelBtn);
+    actions.appendChild(okBtn);
+    panel.appendChild(actions);
+    const paint = () => {
+      const needSwaps = Math.max(0, qty - emptyCount);
+      const pickedSwaps = selectedSwapSlots.size;
+      const canRun = qty >= 1 && emptyCount + pickedSwaps >= qty;
+      for (let i = 0; i < tileButtons.length; i++) {
+        tileButtons[i].btn.classList.toggle(
+          "is-selected",
+          selectedSwapSlots.has(tileButtons[i].slot)
+        );
+      }
+      clearBtn.style.visibility = pickedSwaps > 0 ? "visible" : "hidden";
+      if (!canRun) {
+        statusEl.className = "ecu-bbw__status is-need";
+        statusEl.textContent = `Need ${needSwaps - pickedSwaps} more bag swap ${needSwaps - pickedSwaps === 1 ? "slot" : "slots"} selected (${pickedSwaps}/${needSwaps} picked \xB7 ${emptyCount} empty). Unselected items will not be touched.`;
+      } else if (pickedSwaps > 0) {
+        const usedSwaps = Math.min(qty, pickedSwaps);
+        const usedEmpty = qty - usedSwaps;
+        statusEl.className = "ecu-bbw__status is-ok";
+        statusEl.textContent = `Ready: withdraw ${qty} (${usedSwaps} ${usedSwaps === 1 ? "swap" : "swaps"} + ${usedEmpty} empty). Unselected bag items stay untouched.`;
+      } else {
+        statusEl.className = "ecu-bbw__status is-ok";
+        statusEl.textContent = `Ready: all ${qty} fit into empty bag slots (${emptyCount} free). Optionally select bag items below to swap instead.`;
+      }
+      okBtn.disabled = !canRun;
+      okBtn.textContent = pickedSwaps > 0 ? `Withdraw / Swap (${qty})` : `Withdraw (${qty})`;
+    };
+    paint();
+    document.body.appendChild(backdrop);
+  }
+
   // src/ui/frames/bankSlotContextMenu.ts
   function showBankSlotContextMenu(opts) {
     const editable = canEditObservedBag();
@@ -97191,6 +102248,23 @@ ${ESTIMATE_HINT}`,
         run: () => {
           bankRetrieveCommand(opts.pack, opts.index, {
             expectName: opts.item.name
+          });
+        }
+      });
+      const matchCount = findMatchingBankSlots(
+        opts.pack,
+        opts.index,
+        opts.item
+      ).length;
+      actions.push({
+        id: "bank-batch-withdraw",
+        label: matchCount > 1 ? `Batch withdraw / swap\u2026 (${matchCount})` : "Withdraw / swap with bag slot\u2026",
+        title: "Choose how many matching bank slots to withdraw and pick which bag items (if any) to swap into the bank",
+        run: () => {
+          showBankBatchWithdrawDialog({
+            pack: opts.pack,
+            index: opts.index,
+            item: opts.item
           });
         }
       });
