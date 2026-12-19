@@ -3,7 +3,7 @@ import { e } from '../../../../host/react';
 import { resolveClassColor } from '../../../../lib/colors';
 import { HpThresholdMarkChip } from '../../../../ui/chrome/HpThresholdMarkChip';
 import { hpGhostSpans, type VitalsColumnProps } from '../../../../ui/chrome/VitalsColumn';
-import { GainPluses } from '../GainPluses';
+import { HealPluses } from '../HealPluses';
 import { NameRow } from '../NameRow';
 import { PlateBar } from '../PlateBar';
 import { PlateFace } from '../PlateFace';
@@ -94,7 +94,7 @@ export const UnitVitals = (props: VitalsColumnProps) => {
             ))}
           </div>
           {hasMp && <PlateBar kind="mp" value={mp} max={maxMp} hasLabel={!isCompact} />}
-          {entity?.type === 'character' && <GainPluses hp={hp} max_hp={maxHp} mp={mp} max_mp={maxMp} />}
+          {entity?.type === 'character' && <HealPluses id={String(entity.id)} />}
         </div>
       </div>
       {isBoss && (

@@ -9701,7 +9701,7 @@ ${fightHoverTip(src)}`
         },
         {
           label: "Cow Retro",
-          detail: "Slanted HP / MP bars with portraits, boss bars with MP and the boss's target and effects on their own lines, round buff and debuff icons whose ring runs out smoothly, faces of humanoid monsters, portraits that turn to stone, freeze, see stars or doze off with their owner, HP and MP taking on the colour, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, combat text where no numbers overlap, and green and pink plus signs that fade up over a character's bars when HP or MP refills. The paperdoll shows the character itself beside its gear, holding its weapon, which glows from +10 on.",
+          detail: "Slanted HP / MP bars with portraits, boss bars with MP and the boss's target and effects on their own lines, round buff and debuff icons whose ring runs out smoothly, faces of humanoid monsters, portraits that turn to stone, freeze, see stars or doze off with their owner, HP and MP taking on the colour, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, combat text where no numbers overlap, and green and pink plus signs that fade up over a character's bars when a priest or Cupid's Bow heals it. The paperdoll shows the character itself beside its gear, holding its weapon, which glows from +10 on.",
           kind: "feature"
         },
         {
@@ -32514,6 +32514,54 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     );
   };
 
+  // src/themes/cow-retro/helpers/healPluses.ts
+  var MIN_COUNT = 2;
+  var MAX_COUNT = 3;
+  var MAX_DELAY_MS = 350;
+  var MIN_GAP_MS = 800;
+  var COLORS = ["#3dff7a", "#7dffa8", "#b8ffd0", "#ff6fc2", "#ff9ad5", "#ffc2e6"];
+  var between = (from, to) => from + Math.random() * (to - from);
+  var anyOf = (items) => items[Math.floor(Math.random() * items.length)];
+  var isHealHit = ({ heal, source, evade, miss, avoid }) => heal !== void 0 && source !== "selfheal" && !evade && !miss && !avoid;
+  var nextHealPluses = (last, now) => {
+    if (last && now - last.startedAt < MIN_GAP_MS) return last;
+    const count = Math.round(between(MIN_COUNT, MAX_COUNT));
+    const pluses = Array.from({ length: count }, (_, index) => ({
+      // one in each part of the bars, or they bunch up
+      left: (index + between(0.2, 0.8)) / count * 100,
+      delay: between(0, MAX_DELAY_MS),
+      size: between(10, 14),
+      color: anyOf(COLORS)
+    }));
+    return { startedAt: now, pluses };
+  };
+
+  // src/themes/cow-retro/hooks/useHealPluses.ts
+  var useHealPluses = (id) => {
+    const React = getReact();
+    const [last, setLast] = React.useState(null);
+    React.useEffect(
+      () => onDamage((hit) => {
+        if (hit.target !== id || !isHealHit(hit)) return;
+        setLast((shown) => nextHealPluses(shown, hit.at));
+      }),
+      [id]
+    );
+    return last;
+  };
+
+  // src/themes/cow-retro/components/HealPluses/index.tsx
+  var HealPluses = ({ id }) => {
+    const heal = useHealPluses(id);
+    return /* @__PURE__ */ e("div", { className: "cow-heal-pluses", "aria-hidden": "true" }, heal == null ? void 0 : heal.pluses.map(({ left, delay: delay2, size, color }, index) => /* @__PURE__ */ e(
+      "span",
+      {
+        key: `${heal.startedAt}-${index}`,
+        style: { left: `${left}%`, color, "--size": `${size}px`, animationDelay: `${delay2}ms` }
+      }
+    )));
+  };
+
   // src/themes/cow-retro/helpers/barSlide.ts
   var SLIDE_MS = 600;
   var MIN_SLIDE = 0.01;
@@ -32535,46 +32583,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const last = getReact().useRef(null);
     last.current = nextBarSlide(last.current, value, max, Date.now());
     return last.current;
-  };
-
-  // src/themes/cow-retro/helpers/gainPluses.ts
-  var MIN_COUNT = 2;
-  var MAX_COUNT = 3;
-  var MAX_DELAY_MS = 350;
-  var MIN_GAP_MS = 800;
-  var COLORS = ["#3dff7a", "#7dffa8", "#b8ffd0", "#ff6fc2", "#ff9ad5", "#ffc2e6"];
-  var between = (from, to) => from + Math.random() * (to - from);
-  var anyOf = (items) => items[Math.floor(Math.random() * items.length)];
-  var nextGainPluses = (last, { from, ratio, startedAt }) => {
-    if (from >= ratio || last && startedAt - last.startedAt < MIN_GAP_MS) return last;
-    const count = Math.round(between(MIN_COUNT, MAX_COUNT));
-    const pluses = Array.from({ length: count }, (_, index) => ({
-      // one in each part of the fill, or they bunch up
-      left: (index + between(0.2, 0.8)) / count * ratio * 100,
-      delay: between(0, MAX_DELAY_MS),
-      size: between(10, 14),
-      color: anyOf(COLORS)
-    }));
-    return { startedAt, pluses };
-  };
-
-  // src/themes/cow-retro/hooks/useGainPluses.ts
-  var useGainPluses = (...slides) => {
-    const last = getReact().useRef(null);
-    last.current = slides.reduce(nextGainPluses, last.current);
-    return last.current;
-  };
-
-  // src/themes/cow-retro/components/GainPluses/index.tsx
-  var GainPluses = ({ hp, max_hp: maxHp, mp, max_mp: maxMp }) => {
-    const gain = useGainPluses(useBarSlide(hp, maxHp), useBarSlide(mp, maxMp));
-    return /* @__PURE__ */ e("div", { className: "cow-gain-pluses", "aria-hidden": "true" }, gain == null ? void 0 : gain.pluses.map(({ left, delay: delay2, size, color }, index) => /* @__PURE__ */ e(
-      "span",
-      {
-        key: `${gain.startedAt}-${index}`,
-        style: { left: `${left}%`, color, "--size": `${size}px`, animationDelay: `${delay2}ms` }
-      }
-    )));
   };
 
   // src/themes/cow-retro/components/PlateBar/index.tsx
@@ -32925,7 +32933,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         size: PORTRAIT_SIZE[isFocused ? "focused" : "idle"],
         color: resolveClassColor(character.ctype)
       }
-    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp }), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp }), entity && /* @__PURE__ */ e(GainPluses, { ...entity }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_a = entity.hp) != null ? _a : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_c = (_b = entity == null ? void 0 : entity.level) != null ? _b : character.level) != null ? _c : "?"), /* @__PURE__ */ e(
+    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp }), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp }), entity && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_a = entity.hp) != null ? _a : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_c = (_b = entity == null ? void 0 : entity.level) != null ? _b : character.level) != null ? _c : "?"), /* @__PURE__ */ e(
       "span",
       {
         className: `cow-character-hud__server ${character.isOnOtherServer ? "is-other" : ""}`
@@ -32956,7 +32964,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         size: PORTRAIT_SIZE2[isMonster ? "monster" : "character"],
         color: resolveClassColor(entity.ctype, MONSTER_FACE_COLOR)
       }
-    ), /* @__PURE__ */ e("div", { className: "cow-paperdoll-bars__stack" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__bars" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(PlateBar, { kind: isMonster ? "monster" : "hp", value: hp, max: maxHp, hasLabel: true })), !!maxMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: true }), !isMonster && /* @__PURE__ */ e(GainPluses, { ...entity })), hasXp && /* @__PURE__ */ e(PlateBar, { kind: "xp", value: xp, max: maxXp }, /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, "XP ", formatCompactNumber(xp), " / ", formatCompactNumber(maxXp))))));
+    ), /* @__PURE__ */ e("div", { className: "cow-paperdoll-bars__stack" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__bars" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(PlateBar, { kind: isMonster ? "monster" : "hp", value: hp, max: maxHp, hasLabel: true })), !!maxMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: true }), !isMonster && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) })), hasXp && /* @__PURE__ */ e(PlateBar, { kind: "xp", value: xp, max: maxXp }, /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, "XP ", formatCompactNumber(xp), " / ", formatCompactNumber(maxXp))))));
   };
 
   // src/themes/cow-retro/const/classIcons.ts
@@ -33387,7 +33395,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       },
       /* @__PURE__ */ e(HpGhost, { kind: "damage", start: ghosts.damageStart, width: ghosts.damageWidth }),
       /* @__PURE__ */ e(HpGhost, { kind: "heal", start: ghosts.healStart, width: ghosts.healWidth })
-    ), hpThresholdMarks.map((mark) => /* @__PURE__ */ e(HpThresholdMarkChip, { key: mark.key, mark }))), hasMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: !isCompact }), (entity == null ? void 0 : entity.type) === "character" && /* @__PURE__ */ e(GainPluses, { hp, max_hp: maxHp, mp, max_mp: maxMp }))), isBoss && /* @__PURE__ */ e("div", { className: "cow-unit-vitals__below" }, props.effects, props.target && /* @__PURE__ */ e(TargetLine, { ...props.target })));
+    ), hpThresholdMarks.map((mark) => /* @__PURE__ */ e(HpThresholdMarkChip, { key: mark.key, mark }))), hasMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: !isCompact }), (entity == null ? void 0 : entity.type) === "character" && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) }))), isBoss && /* @__PURE__ */ e("div", { className: "cow-unit-vitals__below" }, props.effects, props.target && /* @__PURE__ */ e(TargetLine, { ...props.target })));
   };
 
   // src/themes/cow-retro/const/styles.ts
@@ -34179,11 +34187,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 }
 `;
 
-  // src/themes/cow-retro/components/GainPluses/styles.ts
-  var GAIN_PLUSES_STYLES = `
-.cow-gain-pluses { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  // src/themes/cow-retro/components/HealPluses/styles.ts
+  var HEAL_PLUSES_STYLES = `
+.cow-heal-pluses { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 /* as tall as the bars, so the plus at its foot rises by a share of them, out over the plate */
-.cow-gain-pluses > span {
+.cow-heal-pluses > span {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -34192,8 +34200,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   animation: cow-plus-up 1.1s ease-out both;
 }
 /* a soft glow, and the sign in it; upright on the slanted plate */
-.cow-gain-pluses > span::before,
-.cow-gain-pluses > span::after {
+.cow-heal-pluses > span::before,
+.cow-heal-pluses > span::after {
   content: "";
   position: absolute;
   bottom: 0;
@@ -34202,12 +34210,12 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   height: var(--size);
   transform: skewX(${SLANT});
 }
-.cow-gain-pluses > span::before {
+.cow-heal-pluses > span::before {
   background: radial-gradient(closest-side, currentColor, transparent);
   opacity: 0.55;
   scale: 2.2;
 }
-.cow-gain-pluses > span::after {
+.cow-heal-pluses > span::after {
   background: currentColor;
   clip-path: polygon(34% 0, 66% 0, 66% 34%, 100% 34%, 100% 66%, 66% 66%, 66% 100%, 34% 100%, 34% 66%, 0 66%, 0 34%, 34% 34%);
 }
@@ -34217,7 +34225,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   to { opacity: 0; transform: translateY(-115%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cow-gain-pluses { display: none; }
+  .cow-heal-pluses { display: none; }
 }
 `;
 
@@ -35510,7 +35518,7 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
     FONT_WEIGHT,
     PORTRAIT_STYLES,
     PLATE_BAR_STYLES,
-    GAIN_PLUSES_STYLES,
+    HEAL_PLUSES_STYLES,
     PLATE_FACE_STYLES,
     NAME_ROW_STYLES,
     UNIT_VITALS_STYLES,
@@ -40270,7 +40278,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-19T23:41:46.905Z" : "unknown";
+    const builtAt = true ? "2026-12-19T23:56:31.079Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,

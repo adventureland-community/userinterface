@@ -133,7 +133,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         label: "Cow Retro",
         detail:
-          "Slanted HP / MP bars with portraits, boss bars with MP and the boss's target and effects on their own lines, round buff and debuff icons whose ring runs out smoothly, faces of humanoid monsters, portraits that turn to stone, freeze, see stars or doze off with their owner, HP and MP taking on the colour, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, combat text where no numbers overlap, and green and pink plus signs that fade up over a character's bars when HP or MP refills. The paperdoll shows the character itself beside its gear, holding its weapon, which glows from +10 on.",
+          "Slanted HP / MP bars with portraits, boss bars with MP and the boss's target and effects on their own lines, round buff and debuff icons whose ring runs out smoothly, faces of humanoid monsters, portraits that turn to stone, freeze, see stars or doze off with their owner, HP and MP taking on the colour, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, combat text where no numbers overlap, and green and pink plus signs that fade up over a character's bars when a priest or Cupid's Bow heals it. The paperdoll shows the character itself beside its gear, holding its weapon, which glows from +10 on.",
         kind: "feature",
       },
       {

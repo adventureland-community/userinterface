@@ -26,7 +26,7 @@ import {
   type TLabel,
 } from "../src/lib/floatTextLayout";
 import { themePrefs } from "../src/themes/cow-retro/combatText";
-import { nextGainPluses } from "../src/themes/cow-retro/helpers/gainPluses";
+import { isHealHit, nextHealPluses } from "../src/themes/cow-retro/helpers/healPluses";
 
 const label = (w: number, important = true): TLabel => ({
   key: {},
@@ -254,25 +254,22 @@ describe("cow retro style", () => {
 });
 
 describe("cow retro plus signs", () => {
-  const full = nextBarSlide(null, 500, 1000, 0);
-  const gain = nextBarSlide(full, 800, 1000, 1000);
-
-  it("come with a gain, on the filled part, and not with a loss", () => {
-    assert.equal(nextGainPluses(null, full), null);
-    assert.equal(nextGainPluses(null, nextBarSlide(full, 300, 1000, 1000)), null);
-    const { pluses } = nextGainPluses(null, gain)!;
-    assert.ok([2, 3].includes(pluses.length), `${pluses.length} pluses`);
-    assert.ok(pluses.every(({ left }) => left >= 0 && left <= 80));
+  it("come with a priest's or Cupid's heal, even at full HP, and with nothing else", () => {
+    const at = 0;
+    assert.equal(isHealHit({ at, source: "heal", heal: 900 }), true);
+    assert.equal(isHealHit({ at, source: "partyheal", heal: 0 }), true);
+    assert.equal(isHealHit({ at, source: "attack", heal: 300 }), true);
+    assert.equal(isHealHit({ at, source: "attack", damage: 300, lifesteal: 40 }), false);
+    assert.equal(isHealHit({ at, source: "selfheal", heal: 500 }), false);
+    assert.equal(isHealHit({ at, source: "attack", heal: 0, miss: true }), false);
   });
 
-  it("finish when a hit or another heal follows at once", () => {
-    const first = nextGainPluses(null, gain);
-    const hit = nextBarSlide(gain, 600, 1000, 1100);
-    assert.equal(nextGainPluses(first, hit), first);
-    const heal = nextBarSlide(hit, 900, 1000, 1200);
-    assert.equal(nextGainPluses(first, heal), first);
-    const later = nextBarSlide(heal, 1000, 1000, 2000);
-    assert.notEqual(nextGainPluses(first, later), first);
+  it("are two or three, and finish when another heal follows at once", () => {
+    const first = nextHealPluses(null, 1000);
+    assert.ok([2, 3].includes(first.pluses.length), `${first.pluses.length} pluses`);
+    assert.ok(first.pluses.every(({ left }) => left > 0 && left < 100));
+    assert.equal(nextHealPluses(first, 1500), first);
+    assert.notEqual(nextHealPluses(first, 2000), first);
   });
 });
 
