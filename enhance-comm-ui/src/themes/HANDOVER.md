@@ -6,7 +6,7 @@ State on 2026-12-20, branch `feat/theme/retro-expansion`, version 0.22.0.
 
 | Branch | PR | State |
 |---|---|---|
-| `feature/ecu/combat-text-damage-status` (0.21.1) | #3 into `feature/enhance-comm-ui` | Pushed. It takes in the base, so #3 no longer conflicts |
+| `feature/ecu/combat-text-damage-status` (0.21.2) | #3 into `feature/enhance-comm-ui` | Pushed. It takes in the base up to the maintainer's 0.21.1, so #3 no longer conflicts |
 | `feat/theme/retro-expansion` (0.22.0) | #4, same base | Pushed: #3 plus the theme |
 
 #3 goes in first; then #4 shows only the theme. A change to #3 is made there and merged in here. Both push to the remote `fork` without force.
@@ -91,7 +91,7 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 - The hub has no `window.character`, so "own numbers" means those of the watched character (`isMe` in `combatText.ts`).
 - Motion, alpha, merge window and the `2X` backdrop use the theme's defaults until the user changes them (`themePrefs`). "AoE total motion" only exists for the Fountain motion.
 - A number's `tag` is its skill (`skillWord`, or the client's own shout like STAB!); with names off it is kept without its text, since it also picks the icon. Where an AoE shows a number per mob, only the first has the tag. Numbers merge only with the same tag.
-- **A hidden tab:** the HUD tick stops, and the client updates `entities` only every 15 s. Trackers that must go on take what they need from socket packets (`onMonsters` in `sockets/hub.ts`).
+- **A hidden tab:** the HUD tick stops; `main.ts` feeds the trackers once a second instead (0.21.1). But the client updates `entities` only every 15 s there, so mobs that come and go in between would be missed. Trackers take what they need from socket packets (`onMonsters` in `sockets/hub.ts`).
 - **Open menus:** a menu cannot leave the stacking layer of its panel or strip, so `chromeCss.ts` raises that layer while one is open. A new kind of menu goes into that `:has()` list.
 - The paperdoll's body is the client's own `sprite()` HTML; only the weapon is placed by us, for the pose facing the viewer.
 - JSX compiles to `e()` (`jsxFactory` in `tsconfig.json`), because React comes from the page. A `.tsx` file must import `e`. Fragments are not set up.
@@ -117,7 +117,7 @@ npx tsx --test $(find tests -name '*.test.ts')   # in Git Bash
 - `npm test` finds no files on Windows with Node 20, since nothing expands its glob. Use the last command above.
 - **The user checks the look in game.** They asked for build and tests only, no screenshots.
 - **Speed:** measured with a staged fight in the overlay (12 mobs, 40 hits a second, changing HP) while switching off one part of the theme at a time by CSS. The overlay forces the slow canvas renderer; define `engine_mode` as `webgl` before the page loads. Last result: Cow Retro 17 to 29 fps, ECU 23 to 40, in a headless Chrome.
-- 1148 of 1149 tests pass. `bankCommands › builds bank_store script` already failed before this work.
+- Three tests fail, and fail the same on the maintainer's own 0.21.1: `bankCommands › builds bank_store script`, `mail command scripts › batches takes with pause between`, `mail filter + suggest › round-trips search options form to operators`.
 - `disconnectOverlay` can fail when the computer is busy. It passes alone.
 
 ## Open

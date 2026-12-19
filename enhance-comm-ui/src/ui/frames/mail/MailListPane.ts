@@ -22,7 +22,7 @@ export type MailListPaneProps = {
   filtered: MailRow[];
   selected: MailRow | null;
   selectedIds: Record<string, boolean>;
-  toggleCheck: (id: string, on: boolean) => void;
+  toggleCheck: (id: string, on: boolean, shiftKey?: boolean) => void;
   /** When true, stack near-duplicates; expand state is local. */
   collapseRepeats: boolean;
   expandedKeys: Record<string, boolean>;
@@ -44,7 +44,7 @@ function renderMailRow(opts: {
   m: MailRow;
   selected: MailRow | null;
   selectedIds: Record<string, boolean>;
-  toggleCheck: (id: string, on: boolean) => void;
+  toggleCheck: (id: string, on: boolean, shiftKey?: boolean) => void;
   nested?: boolean;
   keyPrefix?: string;
 }): any {
@@ -91,8 +91,15 @@ function renderMailRow(opts: {
         className: "comm-mail__check",
         type: "checkbox",
         checked,
-        onClick: (ev: any) => ev.stopPropagation(),
-        onChange: (ev: any) => toggleCheck(m.id, !!ev.target.checked),
+        onClick: (ev: any) => {
+          ev.stopPropagation();
+          ev.currentTarget.__ecuShift = !!ev.shiftKey;
+        },
+        onChange: (ev: any) => {
+          const shift = !!ev.currentTarget.__ecuShift;
+          ev.currentTarget.__ecuShift = false;
+          toggleCheck(m.id, !!ev.target.checked, shift);
+        },
       }),
       e("div", { className: "comm-mail__dot" }),
     ),

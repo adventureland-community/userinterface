@@ -183,6 +183,7 @@ export type {
   OwnToCapFill,
 } from "./mailCaps";
 export {
+  cancelMailCacheRefresh,
   clearNewMailBanner,
   clearWarmThrash,
   loadOlderMail,
@@ -200,6 +201,7 @@ export {
   mailSearchWantsBurst,
 } from "./mailSearchCoverage";
 export {
+  cancelMailDelete,
   deleteMailRow,
   deleteMailRows,
   flushPendingMailDeletes,

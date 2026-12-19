@@ -1,6 +1,8 @@
 import { getReact, e } from "../../../host/react";
 import {
   buildMailboxCapsView,
+  cancelMailCacheRefresh,
+  cancelMailDelete,
   clearNewMailBanner,
   countAttachmentsByRecipient,
   cueMailItemsRecipient,
@@ -270,6 +272,24 @@ export function MailBannerBar(props: MailBannerBarProps): any {
                     },
                   },
                   undoSec > 0 ? "Undo " + undoSec + "s" : "Undo",
+                )
+              : null,
+            progressBar && (snap.deleteProgress || snap.refreshProgress)
+              ? e(
+                  "button",
+                  {
+                    type: "button",
+                    className: "comm-mail__btn comm-mail__btn--undo",
+                    title: snap.deleteProgress
+                      ? "Stop deleting remaining mails"
+                      : "Stop cache refresh",
+                    onClick: (ev: any) => {
+                      ev.stopPropagation();
+                      if (snap.deleteProgress) cancelMailDelete();
+                      else cancelMailCacheRefresh();
+                    },
+                  },
+                  "Stop",
                 )
               : null,
           ),
