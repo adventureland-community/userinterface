@@ -1,3 +1,4 @@
+import { getEntitiesList } from "./host/al";
 import { getReact, getReactDOM, e } from "./host/react";
 import { ensureReact } from "./host/ensureReact";
 import {
@@ -187,7 +188,18 @@ function Root(): any {
       lastKey = key;
       setSnap(s);
     });
-    return () => stopTick();
+    // tick.ts skips UI snapshots while document.hidden; keep farm/meter
+    // context fed in background tabs without triggering React renders.
+    const bgId = window.setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) return;
+      const ents = getEntitiesList();
+      updateMeterContext(ents);
+      updateFarmContext(ents);
+    }, 1000);
+    return () => {
+      stopTick();
+      window.clearInterval(bgId);
+    };
   }, []);
 
   if (!snap) return null;

@@ -422,8 +422,33 @@ export function MailSearchBar(props: MailSearchBarProps): any {
               e("option", { value: "7d" }, "1 week"),
               e("option", { value: "30d" }, "1 month"),
               e("option", { value: "1y" }, "1 year"),
+              e("option", { value: "custom" }, "Custom range…"),
             ),
           ),
+          form.newerThan === "custom"
+            ? fieldRow(
+                "After",
+                e("input", {
+                  type: "date",
+                  className: "comm-mail__opts-input",
+                  value: form.afterDate,
+                  onChange: (ev: any) =>
+                    patchForm({ afterDate: String(ev.target.value || "") }),
+                }),
+              )
+            : null,
+          form.newerThan === "custom"
+            ? fieldRow(
+                "Before",
+                e("input", {
+                  type: "date",
+                  className: "comm-mail__opts-input",
+                  value: form.beforeDate,
+                  onChange: (ev: any) =>
+                    patchForm({ beforeDate: String(ev.target.value || "") }),
+                }),
+              )
+            : null,
           fieldRow(
             "Search",
             e(

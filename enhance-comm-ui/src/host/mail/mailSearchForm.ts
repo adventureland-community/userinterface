@@ -16,7 +16,10 @@ export type MailSearchFormState = {
   untakenOnly: boolean;
   /** Attachment already taken — for cleanup / batch delete. */
   takenOnly: boolean;
-  newerThan: "" | "1d" | "7d" | "30d" | "1y";
+  newerThan: "" | "1d" | "7d" | "30d" | "1y" | "custom";
+  /** Custom date range bounds (YYYY-MM-DD) when newerThan === "custom". */
+  afterDate: string;
+  beforeDate: string;
   scope: MailPill;
 };
 
@@ -31,6 +34,8 @@ export const EMPTY_MAIL_SEARCH_FORM: MailSearchFormState = {
   untakenOnly: false,
   takenOnly: false,
   newerThan: "",
+  afterDate: "",
+  beforeDate: "",
   scope: "all",
 };
 
@@ -43,6 +48,7 @@ export const MAIL_SEARCH_SCOPES: {
   { id: "all", label: "All mail", short: "All" },
   { id: "unread", label: "Unread" },
   { id: "item", label: "Has item", short: "Item" },
+  { id: "partial", label: "Partial stacks", short: "Partial" },
   { id: "tome", label: "To me" },
   { id: "fromme", label: "From me" },
   {
@@ -73,7 +79,14 @@ export function mailSearchFormToQuery(form: MailSearchFormState): string {
   if (form.hasAttachment) parts.push("has:attachment");
   if (form.untakenOnly) parts.push("has:untaken");
   if (form.takenOnly) parts.push("is:taken");
-  if (form.newerThan) parts.push("newer_than:" + form.newerThan);
+  if (form.newerThan === "custom") {
+    const after = String(form.afterDate || "").trim().replace(/-/g, "/");
+    const before = String(form.beforeDate || "").trim().replace(/-/g, "/");
+    if (after) parts.push("after:" + after);
+    if (before) parts.push("before:" + before);
+  } else if (form.newerThan) {
+    parts.push("newer_than:" + form.newerThan);
+  }
 
   const hasWords = String(form.hasWords || "").trim();
   if (hasWords) {
@@ -120,12 +133,12 @@ function stripOuterQuotes(s: string): string {
   return s;
 }
 
-function formatDateToken(ms: number): string {
+function formatDateInput(ms: number): string {
   const d = new Date(ms);
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
-  return y + "/" + m + "/" + day;
+  return y + "-" + m + "-" + day;
 }
 
 /**
@@ -166,14 +179,11 @@ export function queryToMailSearchForm(
     } else if (c.kind === "is" && c.value === "unread" && !c.negate) {
       if (form.scope === "all") form.scope = "unread";
     } else if (c.kind === "after" && !c.negate) {
-      // Map after: to a coarse newer_than preset when close.
-      const age = now - c.ms;
-      const day = 86400000;
-      if (age <= 1.5 * day) form.newerThan = "1d";
-      else if (age <= 10 * day) form.newerThan = "7d";
-      else if (age <= 45 * day) form.newerThan = "30d";
-      else if (age <= 400 * day) form.newerThan = "1y";
-      else hasWords.push("after:" + formatDateToken(c.ms));
+      form.newerThan = "custom";
+      form.afterDate = formatDateInput(c.ms);
+    } else if (c.kind === "before" && !c.negate) {
+      form.newerThan = "custom";
+      form.beforeDate = formatDateInput(c.ms);
     } else if (c.kind === "text") {
       const q = quoteToken(c.value);
       if (!q) continue;
@@ -183,7 +193,15 @@ export function queryToMailSearchForm(
       // Preserve less-common operators in free text.
       if (c.kind === "before") {
         hasWords.push(
-          (c.negate ? "-" : "") + "before:" + formatDateToken(c.ms),
+          (c.negate ? "-" : "") +
+            "before:" +
+            formatDateInput(c.ms).replace(/-/g, "/"),
+        );
+      } else if (c.kind === "after") {
+        hasWords.push(
+          (c.negate ? "-" : "") +
+            "after:" +
+            formatDateInput(c.ms).replace(/-/g, "/"),
         );
       } else if (c.kind === "is") {
         if (c.value === "taken" || c.value === "untaken") {

@@ -118,6 +118,65 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.21.1",
+    title: "0.21.1",
+    date: "2026-12-19",
+    summary:
+      "Mail undo for any batch size, stop buttons on delete/refresh, faster full refresh and inbox responsiveness, custom date ranges, partial-stack filtering, and more reliable item takes.",
+    highlights: [
+      {
+        label: "Undo for any batch delete size",
+        detail:
+          "Deleting any number of mails now gives a 5-second Undo window that restores rows back into their original positions.",
+        kind: "improve",
+      },
+      {
+        label: "Stop button & smarter batch delete",
+        detail:
+          "Stop an in-flight batch delete (restoring remaining mails) or cache refresh at any time. Mixed selections now skip untaken attachments instead of blocking the whole delete.",
+        kind: "feature",
+      },
+      {
+        label: "Faster mail refresh & snappier inbox",
+        detail:
+          "Full cache refresh pulls pages through a parallel worker pool and stops early once the inbox ends. Large inboxes stay responsive when checking boxes or filtering.",
+        kind: "improve",
+      },
+    ],
+    items: [
+      {
+        label: "Partial stacks filter",
+        detail:
+          "New Partial scope pill and is:partial search operator to find untaken stackable items below their max stack size.",
+        kind: "feature",
+      },
+      {
+        label: "Custom date range & account search",
+        detail:
+          "Pick custom After / Before dates in the mail search form, and use from:me or to:me to match any character on your account.",
+        kind: "feature",
+      },
+      {
+        label: "Shift-click range select",
+        detail:
+          "Hold Shift while clicking mail checkboxes to select or clear a whole range at once.",
+        kind: "improve",
+      },
+      {
+        label: "More reliable mail item takes",
+        detail:
+          "Taking an attachment now verifies that inventory updated and automatically retries once if the first attempt didn't land.",
+        kind: "fix",
+      },
+      {
+        label: "Background tab tracking",
+        detail:
+          "Kills/min, gold/min, loot attribution, DPS meters, and timeline context now keep updating while the /hub tab is in the background.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
     id: "0.21.0",
     title: "0.21.0",
     date: "2026-12-15",

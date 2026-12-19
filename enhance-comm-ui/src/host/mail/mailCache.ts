@@ -13,7 +13,6 @@ import {
   retainMailsSeenDuringRefresh,
 } from "./mailPersistLogic";
 import {
-  chunkRefreshCursors,
   estimateRefreshEtaMs,
   formatRefreshProgressLabel,
   refreshPageCount,
@@ -374,21 +373,29 @@ async function fetchMailPage(
 
 /**
  * Apply one or more already-fetched pages onto the soft-merged cache by id.
- * Callers fetch in parallel; merges stay serial so commits don't race.
+ * Flattens all incoming rows into a single patch pass and optionally combines
+ * progress into the same commit so Refresh does not double-render or write IDB
+ * on every page.
  */
 function applyFetchedPages(
   pages: PullMailPage[],
   seenIds?: Set<string>,
+  progress?: MailRefreshProgress | null,
 ): void {
-  if (!pages.length) return;
+  if (!pages.length) {
+    if (progress !== undefined) commitRefreshProgress(progress);
+    return;
+  }
   if (seenIds) addMailPageIdsToSeen(pages, seenIds);
   const mails = getMails();
   const prevIds = new Set<string>();
   for (let i = 0; i < mails.length; i++) prevIds.add(mails[i].id);
-  let next = mails;
+  const incoming = [];
   for (let i = 0; i < pages.length; i++) {
-    next = patchMailsById(next, pages[i].mail);
+    const rows = pages[i].mail;
+    for (let j = 0; j < rows.length; j++) incoming.push(rows[j]);
   }
+  const next = patchMailsById(mails, incoming);
   const assigned = assignLocalReadFlags(
     next,
     prevIds,
@@ -396,15 +403,23 @@ function applyFetchedPages(
     0,
     getLocallyReadIds(),
   );
-  commit({ mails: assigned.rows });
-  schedulePersistMailCache();
+  if (progress !== undefined) {
+    commit({
+      mails: assigned.rows,
+      refreshProgress: progress,
+      status: progress ? formatRefreshProgressLabel(progress) : "",
+      statusKind: progress ? "warn" : "",
+    });
+  } else {
+    commit({ mails: assigned.rows });
+  }
 }
 
 /**
- * Toolbar Refresh: soft-merge the head, then re-pull every warmed page in
- * place (parallel batches, patch by id). When the server inbox is exhausted,
- * drop soft-merge orphans never seen on any pulled page so stuck Settling
- * ghosts cannot survive Refresh.
+ * Toolbar Refresh: soft-merge the head, then re-pull warmed pages in place
+ * using a sliding-window worker pool (stops early once the server inbox is
+ * exhausted). When exhausted, drop soft-merge orphans never seen live so stuck
+ * Settling ghosts cannot survive Refresh.
  */
 export async function requestMailCacheRefresh(): Promise<void> {
   if (getRefreshProgress()) return;
@@ -433,7 +448,7 @@ export async function requestMailCacheRefresh(): Promise<void> {
   if (mailPagesExhaustInbox([headPage])) inboxExhausted = true;
 
   let done = 1;
-  total = Math.max(done, refreshPageCount(getMails().length));
+  total = inboxExhausted ? 1 : Math.max(done, refreshPageCount(getMails().length));
   commitRefreshProgress({
     done,
     total,
@@ -442,79 +457,78 @@ export async function requestMailCacheRefresh(): Promise<void> {
   });
 
   const deep: string[] = [];
-  const planned = refreshPageCursors(getMails().length);
-  for (let i = 0; i < planned.length; i++) {
-    const c = planned[i];
-    if (c != null) deep.push(c);
-  }
-  const batches = chunkRefreshCursors(deep, MAIL_REFRESH_CONCURRENCY);
-  let concurrency = MAIL_REFRESH_CONCURRENCY;
-
-  for (let b = 0; b < batches.length; b++) {
-    if (seq !== refreshSeq) return;
-    if (b > 0) await sleepMs(MAIL_REFRESH_BATCH_GAP_MS);
-    if (seq !== refreshSeq) return;
-
-    const batch = batches[b];
-    const pages = await Promise.all(
-      batch.map((cursor) => fetchMailPage(cursor)),
-    );
-    if (seq !== refreshSeq) return;
-
-    // On failure, drop concurrency and retry the batch once (kinder to AL).
-    let failed = false;
-    for (let i = 0; i < pages.length; i++) {
-      if (!pages[i]) {
-        failed = true;
-        break;
-      }
+  if (!inboxExhausted) {
+    const planned = refreshPageCursors(getMails().length);
+    for (let i = 0; i < planned.length; i++) {
+      const c = planned[i];
+      if (c != null) deep.push(c);
     }
-    if (failed && concurrency > 1) {
-      concurrency = Math.max(1, Math.floor(concurrency / 2));
-      const retryBatches = chunkRefreshCursors(batch, concurrency);
-      const recovered: PullMailPage[] = [];
-      for (let r = 0; r < retryBatches.length; r++) {
-        if (seq !== refreshSeq) return;
-        const retryPages = await Promise.all(
-          retryBatches[r].map((cursor) => fetchMailPage(cursor)),
-        );
-        if (seq !== refreshSeq) return;
-        for (let i = 0; i < retryPages.length; i++) {
-          if (!retryPages[i]) {
-            commitRefreshProgress(null);
-            setStatus("Cache refresh stopped — pull failed", "err");
-            if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
+  }
+
+  let nextIdx = 0;
+  let aborted = false;
+  let pendingPages: PullMailPage[] = [];
+  let lastFlushAt = Date.now();
+
+  const flushPending = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastFlushAt < 150) return;
+    lastFlushAt = now;
+    const batch = pendingPages;
+    pendingPages = [];
+    const currentTotal = inboxExhausted ? done : Math.max(done, total);
+    applyFetchedPages(batch, seenIds, {
+      done,
+      total: currentTotal,
+      etaMs: estimateRefreshEtaMs({ done, total: currentTotal, startedAt, now }),
+      ratePerSec: refreshRatePerSec({ done, startedAt, now }),
+    });
+  };
+
+  const workerCount = Math.min(MAIL_REFRESH_CONCURRENCY, deep.length);
+  const workers: Promise<void>[] = [];
+  for (let w = 0; w < workerCount; w++) {
+    workers.push(
+      (async () => {
+        while (!aborted && seq === refreshSeq) {
+          if (inboxExhausted) return;
+          const idx = nextIdx++;
+          if (idx >= deep.length) return;
+          const cursor = deep[idx];
+          let page = await fetchMailPage(cursor);
+          if (seq !== refreshSeq || aborted) return;
+          if (!page) {
+            await sleepMs(MAIL_REFRESH_BATCH_GAP_MS);
+            if (seq !== refreshSeq || aborted) return;
+            page = await fetchMailPage(cursor);
+            if (seq !== refreshSeq || aborted) return;
+          }
+          if (!page) {
+            aborted = true;
             return;
           }
-          recovered.push(retryPages[i]!);
+          if (mailPagesExhaustInbox([page])) inboxExhausted = true;
+          pendingPages.push(page);
+          done += 1;
+          flushPending(false);
         }
-        if (r + 1 < retryBatches.length) {
-          await sleepMs(MAIL_REFRESH_BATCH_GAP_MS);
-        }
-      }
-      if (mailPagesExhaustInbox(recovered)) inboxExhausted = true;
-      applyFetchedPages(recovered, seenIds);
-      done += batch.length;
-    } else if (failed) {
-      commitRefreshProgress(null);
-      setStatus("Cache refresh stopped — pull failed", "err");
-      if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
-      return;
-    } else {
-      const okPages: PullMailPage[] = [];
-      for (let i = 0; i < pages.length; i++) okPages.push(pages[i]!);
-      if (mailPagesExhaustInbox(okPages)) inboxExhausted = true;
-      applyFetchedPages(okPages, seenIds);
-      done += batch.length;
-    }
+      })(),
+    );
+  }
 
-    total = Math.max(done, total);
-    commitRefreshProgress({
-      done,
-      total,
-      etaMs: estimateRefreshEtaMs({ done, total, startedAt }),
-      ratePerSec: refreshRatePerSec({ done, startedAt }),
-    });
+  await Promise.all(workers);
+  if (seq !== refreshSeq) return;
+
+  if (aborted) {
+    if (pendingPages.length) applyFetchedPages(pendingPages, seenIds);
+    commitRefreshProgress(null);
+    setStatus("Cache refresh stopped — pull failed", "err");
+    if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
+    return;
+  }
+
+  if (pendingPages.length) {
+    flushPending(true);
   }
 
   if (seq !== refreshSeq) return;
@@ -544,6 +558,19 @@ export async function requestMailCacheRefresh(): Promise<void> {
   });
   schedulePersistMailCache();
   clearWarmThrash();
+  if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
+}
+
+/** Cancel an in-flight full cache Refresh cleanly. */
+export function cancelMailCacheRefresh(): void {
+  if (!getRefreshProgress()) return;
+  refreshSeq += 1;
+  commit({
+    refreshProgress: null,
+    status: "Cache refresh stopped",
+    statusKind: "",
+  });
+  schedulePersistMailCache();
   if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
 }
 
