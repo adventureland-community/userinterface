@@ -1,7 +1,4 @@
-import { getSettings } from '../../../lib/settings';
+import { themeFont } from '../../helpers/themeFont';
 
-/** The user's theme font, or the game's own */
-export const pixiFont = () => {
-  const { themeFont } = getSettings();
-  return themeFont ? `${themeFont}, pixel` : 'pixel';
-};
+/** The theme's font, with the game's own behind it */
+export const pixiFont = () => `${themeFont()}, pixel`;

@@ -9684,12 +9684,12 @@ ${fightHoverTip(src)}`
       highlights: [
         {
           label: "Themes",
-          detail: "Settings \u2192 Comm UI \u2192 Theme switches between ECU and Cow Retro at once. Cow Retro can use any font installed on your device.",
+          detail: "Settings \u2192 Comm UI \u2192 Theme switches between ECU and Cow Retro at once. Cow Retro can use any font installed on your device, picked from a list in Chrome and Edge.",
           kind: "feature"
         },
         {
           label: "Cow Retro",
-          detail: "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, and combat text with game icons that never overlaps.",
+          detail: "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons that never overlaps. Opacity and fade-out are under Settings \u2192 Drawings \u2192 Combat text.",
           kind: "feature"
         },
         {
@@ -12409,6 +12409,7 @@ ${fightHoverTip(src)}`
   var COMBAT_TEXT_PREFS_CURRENT = {
     baseSize: 10,
     alpha: 0.85,
+    fadeShare: 0.28,
     offTargetEnabled: false,
     offTargetSize: 0.65,
     offTargetAlpha: 0.55,
@@ -12430,11 +12431,13 @@ ${fightHoverTip(src)}`
     classColors: true,
     showDamage: true,
     showHeal: true,
-    showMp: true
+    showMp: true,
+    edited: []
   };
   var COMBAT_TEXT_PREFS_QUIET_FARM = {
     baseSize: 9,
     alpha: 0.75,
+    fadeShare: 0.28,
     offTargetEnabled: false,
     offTargetSize: 0.55,
     offTargetAlpha: 0.45,
@@ -12456,7 +12459,8 @@ ${fightHoverTip(src)}`
     classColors: true,
     showDamage: true,
     showHeal: true,
-    showMp: true
+    showMp: true,
+    edited: []
   };
   var COMBAT_TEXT_CLUMP_MERGE_RADIUS = 16;
   function clamp2(n, lo, hi) {
@@ -12475,6 +12479,7 @@ ${fightHoverTip(src)}`
     return {
       baseSize: clamp2(Number(o.baseSize), 8, 28),
       alpha: clamp2(Number(o.alpha), 0.2, 1),
+      fadeShare: clamp2(o.fadeShare == null ? d.fadeShare : Number(o.fadeShare), 0, 0.9),
       offTargetEnabled: o.offTargetEnabled === true,
       offTargetSize: clamp2(Number(o.offTargetSize), 0.3, 1),
       offTargetAlpha: clamp2(Number(o.offTargetAlpha), 0.2, 1),
@@ -12502,7 +12507,8 @@ ${fightHoverTip(src)}`
       classColors: o.classColors !== false,
       showDamage: o.showDamage !== false,
       showHeal: o.showHeal !== false,
-      showMp: o.showMp !== false
+      showMp: o.showMp !== false,
+      edited: Array.isArray(o.edited) ? o.edited.filter((key) => key in d) : []
     };
   }
   var COMBAT_TEXT_SMALL_HIT_AVG_MULT = 0.5;
@@ -12538,6 +12544,8 @@ ${fightHoverTip(src)}`
 
   // src/themes/const/theme.ts
   var THEME_IDS = ["ecu", "cow-retro"];
+  var DEFAULT_THEME_FONT = "Arial Black";
+  var GAME_FONT = "pixel";
   var MAX_FONT_LENGTH = 64;
   var normalizeThemeId = (value) => THEME_IDS.includes(value) ? value : "ecu";
   var normalizeThemeFont = (value) => typeof value === "string" ? value.replace(/["'\\;,{}<>()\n\r]/g, "").trim().slice(0, MAX_FONT_LENGTH) : "";
@@ -27238,8 +27246,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   function appendSuggestionChips(panel, suggestions, input, hintEl, initial) {
     const chipButtons = [];
     if (!suggestions || !suggestions.length) return chipButtons;
-    const chips = document.createElement("div");
-    chips.className = "ecu-trade-prompt__chips";
+    const chips2 = document.createElement("div");
+    chips2.className = "ecu-trade-prompt__chips";
     const setActiveChip = (price) => {
       for (let i = 0; i < chipButtons.length; i++) {
         chipButtons[i].classList.toggle(
@@ -27262,11 +27270,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         input.focus();
       });
       chipButtons.push(btn);
-      chips.appendChild(btn);
+      chips2.appendChild(btn);
     }
     const actions = panel.querySelector(".ecu-trade-prompt__actions");
-    if (actions) panel.insertBefore(chips, actions);
-    else panel.appendChild(chips);
+    if (actions) panel.insertBefore(chips2, actions);
+    else panel.appendChild(chips2);
     setActiveChip(initial);
     return chipButtons;
   }
@@ -32105,11 +32113,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     };
   }
 
+  // src/themes/helpers/themeFont.ts
+  var themeFont = () => getSettings().themeFont || DEFAULT_THEME_FONT;
+
   // src/themes/cow-retro/helpers/pixiFont.ts
-  var pixiFont = () => {
-    const { themeFont } = getSettings();
-    return themeFont ? `${themeFont}, pixel` : "pixel";
-  };
+  var pixiFont = () => `${themeFont()}, pixel`;
 
   // src/themes/cow-retro/combatText/helpers/themeStyle.ts
   var brighten = (color) => {
@@ -32131,7 +32139,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   });
   var themePrefs = (prefs) => {
     const untouched = Object.entries(THEME_PREFS).filter(
-      ([key]) => prefs[key] === COMBAT_TEXT_PREFS_CURRENT[key]
+      ([key]) => prefs[key] === COMBAT_TEXT_PREFS_CURRENT[key] && !prefs.edited.includes(key)
     );
     return { ...prefs, ...Object.fromEntries(untouched) };
   };
@@ -32209,10 +32217,34 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return last.current;
   };
 
+  // src/themes/cow-retro/components/PlateBar/index.tsx
+  var PlateBar = ({
+    kind,
+    value,
+    max,
+    hasLabel,
+    hasTrail,
+    children
+  }) => {
+    const { ratio, isRising } = useBarRatio(value, max);
+    const style = { transform: `scaleX(${ratio.toFixed(3)})` };
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: `cow-plate-bar is-${kind} ${hasTrail ? "has-trail" : ""} ${isRising ? "is-rising" : ""}`
+      },
+      hasTrail && /* @__PURE__ */ e("div", { className: "cow-plate-bar__twin", style }),
+      /* @__PURE__ */ e("div", { className: "cow-plate-bar__fill", style }),
+      children,
+      hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, Math.max(0, Math.round(value != null ? value : 0)), "/", max)
+    );
+  };
+
   // src/themes/cow-retro/helpers/portraitHtml.ts
   var SHOWN_HEIGHT = 28;
   var FULL_HEIGHT = 42;
   var MONSTER_SCALE = 1.5;
+  var MONSTER_BASE_SIZE = 48;
   var FACING_DOWN = 0;
   var FACING_RIGHT = 2;
   var characterPortraitHtml = ({ skin, cx, rip }, size) => {
@@ -32231,7 +32263,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   };
   var monsterPortraitHtml = (mtype, size) => {
     if (typeof window.sprite !== "function") return "";
-    const options = { scale: MONSTER_SCALE, full: true, overflow: true, j: FACING_RIGHT };
+    const scale = MONSTER_SCALE * Math.max(1, size / MONSTER_BASE_SIZE);
+    const options = { scale, full: true, overflow: true, j: FACING_RIGHT };
     const html = window.sprite(mtype, options) || "";
     const box = /height: ?([\d.]+)px; width: ?([\d.]+)px/.exec(html);
     if (!box) return html;
@@ -32240,7 +32273,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   };
 
   // src/themes/cow-retro/components/Portrait/index.tsx
-  var Portrait = ({ look, size, isFocused }) => {
+  var Portrait = ({ look, size }) => {
     const React = getReact();
     const { mtype, skin, cx, rip } = look;
     const html = React.useMemo(
@@ -32250,27 +32283,18 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return /* @__PURE__ */ e(
       "div",
       {
-        className: `cow-portrait ${mtype ? "is-monster" : ""} ${isFocused ? "is-focused" : ""}`,
+        className: `cow-portrait ${mtype ? "is-monster" : ""}`,
         style: { width: size, height: size },
         dangerouslySetInnerHTML: { __html: html }
       }
     );
   };
 
+  // src/themes/cow-retro/components/PlateFace/index.tsx
+  var PlateFace = ({ color, ...portrait }) => /* @__PURE__ */ e("div", { className: "cow-plate-face", style: { "--class-color": color } }, /* @__PURE__ */ e(Portrait, { ...portrait }));
+
   // src/themes/cow-retro/components/CharacterHud/index.tsx
   var PORTRAIT_SIZE = { focused: 112, idle: 70 };
-  var PlateBar = ({ kind, value, max }) => {
-    const { ratio, isRising } = useBarRatio(value, max);
-    return /* @__PURE__ */ e(
-      "div",
-      {
-        className: `cow-plate-bar is-${kind} ${isRising ? "is-rising" : ""}`,
-        style: { "--ratio": ratio }
-      },
-      /* @__PURE__ */ e("div", { className: "cow-plate-bar__twin" }),
-      /* @__PURE__ */ e("div", { className: "cow-plate-bar__fill" })
-    );
-  };
   var CharacterHud = ({
     character,
     entity,
@@ -32283,9 +32307,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       "cow-character-hud",
       isFocused && "is-focused",
       isFirst && "is-first",
-      isLast && "is-last",
-      // empty bars, never a guess
-      !entity && "is-unseen"
+      isLast && "is-last"
     ].filter(Boolean).join(" ");
     return /* @__PURE__ */ e("div", { className }, /* @__PURE__ */ e("div", { className: "cow-character-hud__title" }, /* @__PURE__ */ e(
       "span",
@@ -32294,20 +32316,20 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         style: { color: resolveClassColor(character.ctype) }
       },
       character.name
-    ), /* @__PURE__ */ e("span", null, "Lv ", (_b = (_a = entity == null ? void 0 : entity.level) != null ? _a : character.level) != null ? _b : "?"), /* @__PURE__ */ e(
+    )), /* @__PURE__ */ e("div", { className: "cow-character-hud__plate" }, isFocused && /* @__PURE__ */ e("div", { className: "cow-character-hud__foot" }), /* @__PURE__ */ e(
+      PlateFace,
+      {
+        look: character,
+        size: PORTRAIT_SIZE[isFocused ? "focused" : "idle"],
+        color: resolveClassColor(character.ctype)
+      }
+    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp, hasTrail: true }), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp, hasTrail: true }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_a = entity.hp) != null ? _a : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_c = (_b = entity == null ? void 0 : entity.level) != null ? _b : character.level) != null ? _c : "?"), /* @__PURE__ */ e(
       "span",
       {
         className: `cow-character-hud__server ${character.isOnOtherServer ? "is-other" : ""}`
       },
       character.server
-    )), /* @__PURE__ */ e("div", { className: "cow-character-hud__plate" }, isFocused && /* @__PURE__ */ e("div", { className: "cow-character-hud__foot" }), /* @__PURE__ */ e(
-      "div",
-      {
-        className: "cow-character-hud__face",
-        style: { "--class-color": resolveClassColor(character.ctype) }
-      },
-      /* @__PURE__ */ e(Portrait, { look: character, size: PORTRAIT_SIZE[isFocused ? "focused" : "idle"] })
-    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity == null ? void 0 : entity.hp, max: entity == null ? void 0 : entity.max_hp }), /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity == null ? void 0 : entity.mp, max: entity == null ? void 0 : entity.max_mp }), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_c = entity.hp) != null ? _c : 0)), " / ", entity.max_hp))));
+    ))));
   };
 
   // src/ui/chrome/hpThresholdCooltip.ts
@@ -32651,81 +32673,19 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         style: { color },
         onClick
       },
-      !!level && /* @__PURE__ */ e("span", { className: "cow-name-row__level", style: { background: color } }, "Lv.", level),
-      ctype && CLASS_ICON_PATH[ctype] && /* @__PURE__ */ e(ClassIcon, { ctype }),
+      !!level && /* @__PURE__ */ e("span", { className: "cow-name-row__level", style: { background: color } }, isCompact ? level : `Lv.${level}`),
+      !isCompact && ctype && CLASS_ICON_PATH[ctype] && /* @__PURE__ */ e(ClassIcon, { ctype }),
       children
     );
   };
 
-  // src/themes/cow-retro/components/StaggerBar/index.tsx
-  var StaggerBar = ({
-    value,
-    max,
-    kind,
-    height,
-    width = "100%",
-    cutBottom = 6,
-    taperTop = 0,
-    taperBottom = 0,
-    segments = 0,
-    isFocused,
-    frameColor,
-    hasLabel,
-    children
-  }) => {
-    const { ratio, isRising } = useBarRatio(value, max);
-    const className = [
-      "cow-stagger-bar",
-      `is-${kind}`,
-      isRising && "is-rising",
-      isFocused && "is-focused"
-    ].filter(Boolean).join(" ");
-    const style = {
-      height,
-      width,
-      "--ratio": ratio,
-      "--cut-bottom": `${cutBottom}px`,
-      "--taper-top": `${taperTop}px`,
-      "--taper-bottom": `${taperBottom}px`,
-      ...frameColor && { "--frame-color": frameColor }
-    };
-    return /* @__PURE__ */ e("div", { className, style }, /* @__PURE__ */ e("div", { className: "cow-stagger-bar__frame" }), /* @__PURE__ */ e("div", { className: "cow-stagger-bar__track" }, /* @__PURE__ */ e("div", { className: "cow-stagger-bar__twin" }), /* @__PURE__ */ e("div", { className: "cow-stagger-bar__glow" }, /* @__PURE__ */ e("div", { className: "cow-stagger-bar__fill" })), children, isFocused && /* @__PURE__ */ e("div", { className: "cow-stagger-bar__shimmer" }), segments > 1 && /* @__PURE__ */ e(
-      "div",
-      {
-        className: "cow-stagger-bar__segments",
-        style: { backgroundSize: `${100 / segments}% 100%` }
-      }
-    )), hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-stagger-bar__label", style: { right: cutBottom + 4 } }, Math.max(0, Math.round(value != null ? value : 0)), "/", max));
-  };
-
   // src/themes/cow-retro/components/UnitVitals/index.tsx
-  var SIZE = {
-    full: {
-      portrait: 72,
-      hp: 20,
-      hpCut: 6,
-      hpTaper: 8,
-      mp: 16,
-      mpCut: 5,
-      mpTaper: 6,
-      mpWidth: "65%"
-    },
-    compact: {
-      portrait: 56,
-      hp: 15,
-      hpCut: 4.5,
-      hpTaper: 6,
-      mp: 12,
-      mpCut: 4.5,
-      mpTaper: 4,
-      mpWidth: "75%"
-    }
-  };
-  var BOSS_PORTRAIT = 44;
+  var PORTRAIT_SIZE2 = { full: 78, compact: 56, boss: 72 };
+  var MONSTER_FACE_COLOR = "#5b5e66";
   var HpGhost = ({ kind, start, width }) => width > 0 && /* @__PURE__ */ e(
     "div",
     {
-      className: `cow-stagger-bar__ghost is-${kind}`,
+      className: `cow-plate-bar__ghost is-${kind}`,
       style: { left: `${start * 100}%`, width: `${width * 100}%` }
     }
   );
@@ -32735,28 +32695,17 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const { isCompact, isFocused, frameColor } = props;
     const entity = props.entity;
     const isMonster = (entity == null ? void 0 : entity.type) === "monster";
-    const isBoss = isMonster && !isCompact && !showMp;
-    const size = SIZE[isCompact ? "compact" : "full"];
+    const hasMp = showMp && !!maxMp;
+    const variant = isCompact ? "compact" : isMonster && !showMp ? "boss" : "full";
     const ghosts = hpGhostSpans(props);
     const className = [
       "cow-unit-vitals",
-      isCompact && "is-compact",
-      // a bar that wide would lean out of its window
-      isBoss && "is-level"
+      `is-${variant}`,
+      entity && "has-face",
+      !hasMp && "has-no-mp",
+      isFocused && "is-watched"
     ].filter(Boolean).join(" ");
-    return /* @__PURE__ */ e("div", { className }, entity && /* @__PURE__ */ e(
-      Portrait,
-      {
-        look: {
-          mtype: isMonster ? entity.mtype : void 0,
-          skin: entity.skin,
-          cx: entity.cx,
-          rip: !!entity.rip
-        },
-        size: (_a = props.portraitSize) != null ? _a : isBoss ? BOSS_PORTRAIT : size.portrait,
-        isFocused
-      }
-    ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__column" }, /* @__PURE__ */ e(
+    return /* @__PURE__ */ e("div", { className, style: frameColor && { "--frame-color": frameColor } }, /* @__PURE__ */ e(
       NameRow,
       {
         ctype: entity == null ? void 0 : entity.ctype,
@@ -32765,37 +32714,29 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         onClick
       },
       children
-    ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(
-      StaggerBar,
+    ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__plate" }, entity && /* @__PURE__ */ e(
+      PlateFace,
+      {
+        look: {
+          mtype: isMonster ? entity.mtype : void 0,
+          skin: entity.skin,
+          cx: entity.cx,
+          rip: !!entity.rip
+        },
+        size: (_a = props.portraitSize) != null ? _a : PORTRAIT_SIZE2[variant],
+        color: resolveClassColor(entity.ctype, MONSTER_FACE_COLOR)
+      }
+    ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__bars" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(
+      PlateBar,
       {
         kind: isMonster ? "monster" : "hp",
         value: hp,
         max: maxHp,
-        height: size.hp,
-        cutBottom: size.hpCut,
-        taperTop: size.hpTaper,
-        segments: isCompact ? 0 : 10,
-        hasLabel: !isCompact,
-        isFocused,
-        frameColor
+        hasLabel: !isCompact
       },
       /* @__PURE__ */ e(HpGhost, { kind: "damage", start: ghosts.damageStart, width: ghosts.damageWidth }),
       /* @__PURE__ */ e(HpGhost, { kind: "heal", start: ghosts.healStart, width: ghosts.healWidth })
-    ), hpThresholdMarks.map((mark) => /* @__PURE__ */ e(HpThresholdMarkChip, { key: mark.key, mark }))), showMp && !!maxMp && /* @__PURE__ */ e("div", { className: "cow-unit-vitals__mp" }, /* @__PURE__ */ e(
-      StaggerBar,
-      {
-        kind: "mp",
-        value: mp,
-        max: maxMp,
-        height: size.mp,
-        width: size.mpWidth,
-        cutBottom: size.mpCut,
-        taperBottom: size.mpTaper,
-        hasLabel: !isCompact,
-        isFocused,
-        frameColor
-      }
-    ))));
+    ), hpThresholdMarks.map((mark) => /* @__PURE__ */ e(HpThresholdMarkChip, { key: mark.key, mark }))), hasMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: !isCompact }))));
   };
 
   // src/host/nameplateStyle.ts
@@ -33300,12 +33241,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return inked.length / (width * rows);
   };
   var themeFontWeight = () => {
-    const { themeFont } = getSettings();
-    if (!themeFont) return "bold";
-    if (!weights.has(themeFont)) {
-      weights.set(themeFont, inkOf(themeFont) < HEAVY_INK ? "bold" : "normal");
+    const font = themeFont();
+    if (!weights.has(font)) {
+      weights.set(font, inkOf(font) < HEAVY_INK ? "bold" : "normal");
     }
-    return weights.get(themeFont);
+    return weights.get(font);
   };
 
   // src/themes/cow-retro/nameplate/index.ts
@@ -33314,11 +33254,12 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var INK = 724240;
   var INK_CSS = "#0b0d10";
   var OUTLINE_WIDTH2 = 2;
-  var TAG_HEIGHT = 14;
+  var TAG_HEIGHT = 10;
   var ONLINE_LINE_OFFSET = 5;
-  var NAME_SCALE = 1.25;
-  var TAG_PADDING = 7;
+  var PIXEL_NAME_SCALE = 1.25;
+  var TAG_PADDING = 4;
   var TAG_SLANT = 2;
+  var ABOVE_COMBAT_TEXT = 1e9;
   var dressed = /* @__PURE__ */ new WeakSet();
   var isText = (node) => typeof node.text === "string" && !!node.style;
   var toTint = (color) => parseInt(color.slice(1), 16);
@@ -33354,19 +33295,17 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return middle;
   };
   var growName = (name, labels) => {
-    const growth = name.width * (NAME_SCALE - 1) / 2;
-    name.y -= textVisualHeight(name) * (NAME_SCALE - 1) / 2;
-    name.scale.x *= NAME_SCALE;
-    name.scale.y *= NAME_SCALE;
+    const growth = name.width * (PIXEL_NAME_SCALE - 1) / 2;
+    name.y -= textVisualHeight(name) * (PIXEL_NAME_SCALE - 1) / 2;
+    name.scale.x *= PIXEL_NAME_SCALE;
+    name.scale.y *= PIXEL_NAME_SCALE;
     labels.forEach((label) => label.x += Math.sign(label.x - name.x) * growth);
   };
   var drawTag = (tag, name, middle, color) => {
     const half = name.width / 2 + TAG_PADDING;
     const top = middle - TAG_HEIGHT / 2;
     const bottom = middle + TAG_HEIGHT / 2;
-    tag.lineStyle(1, INK);
-    tag.beginFill(toTint(color));
-    tag.drawPolygon([
+    const shape = [
       name.x - half + TAG_SLANT,
       top,
       name.x + half,
@@ -33375,8 +33314,22 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       bottom,
       name.x - half,
       bottom
-    ]);
-    tag.endFill();
+    ];
+    for (const outlineWidth of [2, 0]) {
+      tag.lineStyle(outlineWidth, INK);
+      tag.beginFill(toTint(color));
+      tag.drawPolygon([...shape]);
+      tag.endFill();
+    }
+  };
+  var raiseAboveCombatText = (root, isOwn) => {
+    const { use_layers: usesLayers, text_layer: layer } = window;
+    if (!layer) return;
+    const node = root;
+    if (usesLayers) node.parentGroup = layer;
+    node.displayGroup = layer;
+    node.zIndex = ABOVE_COMBAT_TEXT + Number(isOwn);
+    node.zOrder = -node.zIndex;
   };
   var drawOnlineLine = (line, name, middle) => {
     const width = name.width;
@@ -33400,42 +33353,54 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       dressed.add(plate);
       const isOnline = removeNameBand(plate);
       const color = resolveClassColor(ctype);
-      growName(name, labels);
+      if (themeFont() === GAME_FONT) growName(name, labels);
       labels.forEach((label) => styleText(label, "#ffffff", OUTLINE_WIDTH2));
       const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH2);
       const backdrop = new Graphics();
       if (isOwn) drawTag(backdrop, name, middle, color);
       else if (isOnline) drawOnlineLine(backdrop, name, middle);
       plate.addChildAt(backdrop, 0);
+      raiseAboveCombatText(root, isOwn);
     }
   };
 
   // src/themes/cow-retro/const/styles.ts
+  var SLANT = "20deg";
   var TEXT_OUTLINE = "-webkit-text-stroke: 3px var(--cow-ink); paint-order: stroke fill;";
 
   // src/themes/cow-retro/components/CharacterHud/styles.ts
-  var SLANT = "20deg";
   var CHARACTER_HUD_STYLES = `
-.cow-character-hud { --plate-height: 38px; --foot-height: 20px; text-align: left; }
+.cow-character-hud { --plate-height: 38px; --foot-height: 20px; --foot-width: 196px; --face-width: 36px; --face-height: 30px; text-align: left; }
+.cow-character-hud.is-focused { --face-width: 62px; --face-height: calc(30px + var(--foot-height)); }
 
-/* name, level and server beside the head; what does not fit the line goes under it */
+/* the name beside the head */
 .cow-character-hud__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
-  width: 146px;
-  padding: 0 0 4px 52px;
+  width: 160px;
+  padding: 0 0 4px 42px;
   box-sizing: border-box;
-  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   line-height: 1.2;
   white-space: nowrap;
   ${TEXT_OUTLINE}
 }
-.cow-character-hud.is-focused .cow-character-hud__title { width: 100%; padding-left: 92px; }
-.cow-character-hud__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
-.cow-character-hud.is-focused .cow-character-hud__name { font-size: 18px; }
+.cow-character-hud.is-focused .cow-character-hud__title { width: 100%; padding-left: 92px; font-size: 18px; }
+
+/* level and server under the plate: below the face, or beside the watched one's foot */
+.cow-character-hud__where {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 8px;
+  display: flex;
+  gap: 5px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-character-hud.is-focused .cow-character-hud__where { left: calc(var(--foot-width) + 8px); }
 .cow-character-hud__server { color: var(--cow-accent); }
 .cow-character-hud__server.is-other { color: #f3a05d; }
 
@@ -33452,6 +33417,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   background: #000;
   transform: skewX(-${SLANT});
   transform-origin: 0 0;
+  /* or the portrait's slanted box would count as content to scroll to */
+  contain: layout;
 }
 .cow-character-hud.is-first .cow-character-hud__plate { border-radius: 8px 0 0 8px; padding-left: 8px; }
 .cow-character-hud.is-last .cow-character-hud__plate { border-radius: 0 8px 8px 0; padding-right: 8px; }
@@ -33459,100 +33426,60 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 .cow-character-hud__foot {
   position: absolute;
   inset: 0 auto auto 0;
-  width: 190px;
+  width: var(--foot-width);
   height: calc(var(--plate-height) + var(--foot-height));
   background: #000;
   border-radius: 0 0 8px 8px;
 }
 
-.cow-character-hud__face {
-  --face-height: 30px;
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: var(--face-height);
-  background: linear-gradient(160deg, var(--class-color), #23262c 75%);
-  border-radius: 3px;
-  /* cuts the sprite off at the slot's bottom only, the head may stick out above */
-  clip-path: inset(-60px -16px 0 -16px);
-}
-.cow-character-hud.is-focused .cow-character-hud__face {
-  --face-height: calc(30px + var(--foot-height));
-  width: 62px;
-}
-.cow-character-hud__face .cow-portrait {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%) skewX(${SLANT});
-  /* straightened about the slot's middle, so it stays centered in it */
-  transform-origin: 50% calc(100% - var(--face-height) / 2);
-}
-.cow-character-hud.is-unseen .cow-character-hud__face { filter: grayscale(1) brightness(0.6); }
+.cow-character-hud__bars { position: relative; flex: none; width: 110px; height: 30px; }
+.cow-character-hud.is-focused .cow-character-hud__bars { width: 232px; }
 
-.cow-character-hud__bars { position: relative; flex: none; width: 96px; height: 30px; }
-.cow-character-hud.is-focused .cow-character-hud__bars { width: 208px; }
-
-.cow-plate-bar {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 14px;
-  overflow: hidden;
-  background: #47484c;
+.cow-character-hud__missing {
+  height: 100%;
+  background: repeating-linear-gradient(90deg, #34363b 0 7px, #26282c 7px 14px);
   border-radius: 3px;
+  color: #c9ccd2;
+  font-size: 13px;
+  line-height: 30px;
+  text-align: center;
 }
-.cow-plate-bar.is-hp { --fill: linear-gradient(90deg, #00ff47, #b4f51a 60%, #f4ff00); }
-.cow-plate-bar.is-mp {
-  --fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
-  inset: auto 0 0 0;
-  height: 12px;
-}
+
+.cow-character-hud .cow-plate-bar { position: absolute; inset: 0 0 auto 0; height: 14px; }
+.cow-character-hud .cow-plate-bar.is-mp { inset: auto 0 0 0; height: 12px; }
 /* the watched one's HP fills the plate, then steps up to let MP in under it */
-.is-focused .cow-plate-bar.is-hp {
+.cow-character-hud.is-focused .cow-plate-bar.is-hp {
   height: 30px;
   clip-path: polygon(0 0, 100% 0, 100% 14px, 52% 14px, 50% 18px, 50% 100%, 0 100%);
 }
-.is-focused .cow-plate-bar.is-mp { left: 52%; }
-.cow-plate-bar__twin, .cow-plate-bar__fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--ratio) * 100%);
-}
-/* a drop snaps the bar and drains a white twin, a gain snaps a faded twin and fills the bar */
-.cow-plate-bar__twin { background: #fff; transition: width 600ms ease-out; }
-.cow-plate-bar__fill { background: var(--fill); transition: width 50ms ease-out; }
-.is-rising > .cow-plate-bar__twin { background: var(--fill); opacity: 0.5; transition-duration: 50ms; }
-.is-rising > .cow-plate-bar__fill { transition-duration: 600ms; }
+.cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; }
 
 .cow-character-hud__numbers {
   position: absolute;
   top: 33px;
   left: 0;
   color: #fff;
-  font-size: 15px;
+  font-size: 13px;
   line-height: 1;
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cow-plate-bar__twin, .cow-plate-bar__fill { transition: none; }
 }
 `;
 
   // src/themes/cow-retro/components/NameRow/styles.ts
   var NAME_ROW_STYLES = `
 .cow-name-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 6px 1px 12px;
+  padding: 0 6px 4px 12px;
   font-size: 16px;
   line-height: 1.25;
   white-space: nowrap;
   ${TEXT_OUTLINE}
 }
-.cow-name-row.is-compact { gap: 4px; padding-left: 8px; font-size: 14px; }
+.cow-name-row.is-compact { gap: 4px; padding: 0 0 3px 8px; font-size: 13px; }
 .cow-name-row.is-clickable { cursor: pointer; pointer-events: auto; }
 .cow-name-row__level {
   flex: none;
@@ -33566,6 +33493,72 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 .cow-name-row.is-compact .cow-name-row__level { padding: 0 5px; font-size: 12px; line-height: 14px; }
 .cow-name-row__class { flex: none; width: 15px; height: 15px; overflow: visible; }
 .cow-name-row__class path { stroke: var(--cow-ink); stroke-width: 36px; paint-order: stroke fill; }
+`;
+
+  // src/themes/cow-retro/components/PlateBar/styles.ts
+  var PLATE_BAR_STYLES = `
+.cow-plate-bar {
+  position: relative;
+  overflow: hidden;
+  background: #47484c;
+  border-radius: 3px;
+}
+.cow-plate-bar.is-hp { --fill: var(--cow-hp-fill); }
+.cow-plate-bar.is-mp { --fill: var(--cow-mp-fill); }
+.cow-plate-bar.is-monster { --fill: var(--cow-monster); }
+.cow-plate-bar__twin, .cow-plate-bar__fill {
+  position: absolute;
+  inset: 0;
+  /* not width: that would lay out and repaint the page in every frame of every bar */
+  transform-origin: 0 0;
+}
+.cow-plate-bar__twin { background: #fff; transition: transform 600ms ease-out; }
+/* a drop snaps; only a gain fills slowly */
+.cow-plate-bar__fill { background: var(--fill); }
+.is-rising > .cow-plate-bar__twin { background: var(--fill); opacity: 0.5; transition: none; }
+.has-trail.is-rising > .cow-plate-bar__fill { transition: transform 600ms ease-out; }
+
+/* damage and heals still in the air */
+.cow-plate-bar__ghost { position: absolute; top: 0; bottom: 0; }
+.cow-plate-bar__ghost.is-damage { background: rgb(255 255 255 / 0.75); }
+.cow-plate-bar__ghost.is-heal { background: rgb(70 220 120 / 0.85); }
+
+.cow-plate-bar__label {
+  position: absolute;
+  inset: 0 6px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: #fff;
+  line-height: 1;
+  pointer-events: none;
+  ${TEXT_OUTLINE}
+}
+@media (prefers-reduced-motion: reduce) {
+  .cow-plate-bar > .cow-plate-bar__twin, .cow-plate-bar > .cow-plate-bar__fill { transition: none; }
+}
+`;
+
+  // src/themes/cow-retro/components/PlateFace/styles.ts
+  var PLATE_FACE_STYLES = `
+.cow-plate-face {
+  position: relative;
+  flex: none;
+  width: var(--face-width);
+  height: var(--face-height);
+  background: linear-gradient(160deg, var(--class-color), #23262c 75%);
+  border-radius: 3px;
+  /* cuts the sprite off at the slot's bottom only, the head may stick out above */
+  clip-path: inset(-60px -16px 0 -16px);
+}
+.cow-plate-face .cow-portrait {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%) skewX(${SLANT});
+  /* straightened about the slot's middle, so it stays centered in it */
+  transform-origin: 50% calc(100% - var(--face-height) / 2);
+}
 `;
 
   // src/themes/cow-retro/components/Portrait/styles.ts
@@ -33582,174 +33575,766 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   justify-content: center;
   overflow: visible;
 }
-/* stacked 2px shadows draw a hard edge that follows the sprite's shape */
-.cow-portrait.is-focused {
-  filter:
-    drop-shadow(2px 0 0 var(--cow-neon))
-    drop-shadow(-2px 0 0 var(--cow-neon))
-    drop-shadow(0 2px 0 var(--cow-neon))
-    drop-shadow(0 -2px 0 var(--cow-neon));
-}
-`;
-
-  // src/themes/cow-retro/components/StaggerBar/styles.ts
-  var FRAME_SHAPE = `polygon(
-  0 var(--taper-top),
-  100% 0,
-  calc(100% - var(--cut-bottom)) 100%,
-  0 calc(100% - var(--taper-bottom))
-)`;
-  var STAGGER_BAR_STYLES = `
-.cow-stagger-bar {
-  --frame-width: 2px;
-  --fill: var(--cow-mp);
-  --glow: transparent;
-  position: relative;
-}
-.cow-stagger-bar.is-hp { --fill: var(--cow-hp-fill); --glow: var(--cow-hp-glow); }
-.cow-stagger-bar.is-monster { --fill: var(--cow-monster); }
-.cow-stagger-bar.is-focused {
-  --frame-width: 3px;
-  --frame-color: var(--cow-neon);
-  filter: drop-shadow(0 0 3px var(--cow-neon));
-}
-
-.cow-stagger-bar__frame,
-.cow-stagger-bar__track,
-.cow-stagger-bar__glow,
-.cow-stagger-bar__shimmer,
-.cow-stagger-bar__segments {
-  position: absolute;
-  inset: 0;
-}
-.cow-stagger-bar__frame {
-  background: var(--frame-color, #000);
-  clip-path: ${FRAME_SHAPE};
-}
-.cow-stagger-bar__track {
-  inset: var(--frame-width);
-  background: rgb(11 13 16 / 0.85);
-  clip-path: ${FRAME_SHAPE};
-}
-.cow-stagger-bar__glow { filter: drop-shadow(0 0 3px var(--glow)); }
-
-.cow-stagger-bar__twin,
-.cow-stagger-bar__fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--ratio) * 100%);
-  /* the leading edge keeps the frame's slope */
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut-bottom)) 100%, 0 100%);
-}
-.cow-stagger-bar__twin { background: rgb(255 255 255 / 0.85); transition: width 600ms ease-out; }
-.cow-stagger-bar__fill { background: var(--fill); transition: width 50ms ease-out; }
-.is-rising > .cow-stagger-bar__track .cow-stagger-bar__twin {
-  background: var(--fill);
-  opacity: 0.5;
-  transition-duration: 50ms;
-}
-.is-rising > .cow-stagger-bar__track .cow-stagger-bar__fill { transition-duration: 600ms; }
-
-/* damage and heals still in the air */
-.cow-stagger-bar__ghost { position: absolute; top: 0; bottom: 0; }
-.cow-stagger-bar__ghost.is-damage { background: rgb(255 255 255 / 0.75); }
-.cow-stagger-bar__ghost.is-heal { background: rgb(70 220 120 / 0.75); }
-
-.cow-stagger-bar__shimmer {
-  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.45) 50%, transparent 65%);
-  background-size: 200% 100%;
-  animation: cow-shimmer 2.4s linear infinite;
-}
-.cow-stagger-bar__segments {
-  background-image: linear-gradient(90deg, transparent calc(100% - 2px), var(--cow-ink) 0);
-  transform: skewX(-25deg);
-}
-.cow-stagger-bar__label {
-  position: absolute;
-  inset: 0 auto 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  color: #fff;
-  font-size: 13px;
-  line-height: 1;
-  pointer-events: none;
-  ${TEXT_OUTLINE}
-}
-
-@keyframes cow-shimmer {
-  from { background-position: 150% 0; }
-  to { background-position: -50% 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cow-stagger-bar__shimmer { animation: none; }
-  .cow-stagger-bar__twin, .cow-stagger-bar__fill { transition: none; }
-}
 `;
 
   // src/themes/cow-retro/components/UnitVitals/styles.ts
   var UNIT_VITALS_STYLES = `
+/* a size is these numbers, the rest follows */
 .cow-unit-vitals {
-  display: flex;
-  align-items: flex-end;
+  --hp-height: 20px;
+  --mp-height: 15px;
+  --bar-gap: 3px;
+  --plate-padding: 4px;
+  --face-width: 48px;
+  --frame-color: transparent;
+  --face-height: calc(var(--hp-height) + var(--bar-gap) + var(--mp-height));
+  --plate-height: calc(var(--face-height) + 2 * var(--plate-padding));
+  /* tan(20deg): how far the plate's foot reaches to the left */
+  --lean: calc(var(--plate-height) * 0.364);
   width: 100%;
   min-width: 0;
   pointer-events: none;
 }
-.cow-unit-vitals__column {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding-bottom: 5px;
-  transform: rotate(-2deg);
-  transform-origin: 0 100%;
+.cow-unit-vitals.is-compact {
+  --hp-height: 14px;
+  --mp-height: 7px;
+  --bar-gap: 2px;
+  --plate-padding: 3px;
+  --face-width: 34px;
 }
-.cow-unit-vitals.is-level .cow-unit-vitals__column { transform: none; }
-.cow-portrait + .cow-unit-vitals__column { margin-left: -10px; }
+.cow-unit-vitals.is-boss {
+  --hp-height: 24px;
+  --face-width: 58px;
+  /* bosses stack, and stick out over their plate */
+  padding-top: 14px;
+}
+.cow-unit-vitals.has-no-mp { --mp-height: 0px; --bar-gap: 0px; }
+.cow-unit-vitals.is-watched { --frame-color: var(--cow-neon); }
+
+.cow-unit-vitals.has-face .cow-name-row { padding-left: calc(var(--lean) + var(--face-width) + 6px); }
+.cow-unit-vitals__plate {
+  display: flex;
+  gap: 5px;
+  height: var(--plate-height);
+  margin-left: var(--lean);
+  padding: var(--plate-padding);
+  box-sizing: border-box;
+  background: #000;
+  border-radius: 6px;
+  /* aggro, fear, selected or watched */
+  box-shadow: 0 0 0 2px var(--frame-color);
+  transform: skewX(-${SLANT});
+  transform-origin: 0 0;
+  /* or the portrait's slanted box would count as content to scroll to */
+  contain: layout;
+}
+.cow-unit-vitals__bars {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--bar-gap);
+  min-width: 0;
+}
 .cow-unit-vitals__hp { position: relative; }
-.cow-unit-vitals__mp { margin-top: -2px; }
+.cow-unit-vitals .cow-plate-bar { height: var(--hp-height); font-size: 13px; }
+.cow-unit-vitals .cow-plate-bar.is-mp { height: var(--mp-height); font-size: 12px; }
+
+/* player and target frames: HP%, TTK and range get their own line, so they never cut the name */
+.comm-unit:not(.has-fx-inbar) .cow-name-row .comm-boss-pct {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  font-size: 13px !important;
+}
+/* room for that line inside the frame, or the window's title strip opens over it */
+.comm-unit:not(.has-fx-inbar):has(.comm-boss-pct) .cow-unit-vitals { padding-top: 17px; }
+/* too narrow for a word; the icon has a tooltip */
+.cow-name-row.is-compact .comm-ctrl-badge > span { display: none; }
 `;
 
-  // src/themes/cow-retro/styles.ts
+  // src/themes/cow-retro/hudStyles.ts
   var THEME = 'html[data-ecu-theme="cow-retro"]';
+  var UNIT_FRAMES = `
+${THEME} #comm-ui:not([data-viewport="phone"]) .comm-pos-playerFrame,
+${THEME} #comm-ui:not([data-viewport="phone"]) .comm-pos-targetFrame {
+  min-width: min(400px, 45vw) !important;
+}
+/* three party columns with portraits are wider than ECU's plain ones */
+${THEME} .comm-pos-players { max-width: min(648px, 100vw) !important; }
+`;
+  var EFFECTS = `
+${THEME} .comm-fx-icon:not(.is-dense) > div:first-child > div {
+  background-color: #000 !important;
+  border-color: #000 !important;
+  border-radius: 3px;
+}
+${THEME} .comm-fx-icon.is-debuff:not(.is-dense) > div:first-child > div {
+  border-color: var(--cow-monster) !important;
+}
+${THEME} .comm-fx-icon [class*="skidloader"] { background-color: var(--cow-accent) !important; }
+${THEME} .comm-fx-ms,
+${THEME} .comm-fx-overflow {
+  background: #000 !important;
+  border-color: transparent !important;
+  border-radius: 3px;
+}
+${THEME} .comm-fx-overflow { color: var(--cow-accent) !important; }
+/* the stripe keeps the colour that tells how bad it is */
+${THEME} .comm-ctrl-badge {
+  background: #000 !important;
+  border-width: 0 0 0 4px !important;
+  border-radius: 3px;
+  transform: skewX(-20deg);
+}
+${THEME} .comm-ctrl-badge > * { transform: skewX(20deg); }
+${THEME} .comm-threat-spark,
+${THEME} .ecu-chip-aggro {
+  background: var(--cow-monster) !important;
+  border: 0 !important;
+  border-radius: 3px;
+  color: #fff !important;
+  transform: skewX(-20deg);
+}
+/* on the left end of the HP bar: in the corner it covered the name and its status badge */
+${THEME} .comm-unit > .comm-threat-spark,
+${THEME} .ecu-chip-vitals > .ecu-chip-aggro {
+  top: auto !important;
+  right: auto !important;
+  min-width: 20px !important;
+  padding: 0 4px !important;
+  font-size: 12px !important;
+}
+${THEME} .comm-unit > .comm-threat-spark { bottom: 23px; left: 76px; height: 18px !important; }
+${THEME} .comm-unit:has(> .comm-unit-vitals > .has-no-mp) > .comm-threat-spark { bottom: 5px; }
+${THEME} .ecu-chip-vitals > .ecu-chip-aggro { bottom: 11px; left: 50px; height: 16px !important; }
+`;
+  var METERS = `
+${THEME} .ecu-meter-shell,
+${THEME} .ecu-meter-cooltip,
+${THEME} .ecu-meter-switch-overlay,
+${THEME} .ecu-meter-bookmark-overlay,
+${THEME} .ecu-meter-options-panel,
+${THEME} .ecu-meter-tt {
+  --meter-panel: var(--cow-panel);
+  --meter-panel-solid: #15181d;
+  --meter-border: transparent;
+  --meter-title: #000;
+  --meter-accent: var(--cow-accent);
+  --meter-you: var(--cow-accent);
+  --meter-cooltip-bg: var(--cow-panel);
+  border-color: transparent;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+}
+${THEME} .ecu-meter-cooltip,
+${THEME} .ecu-meter-tt { background: var(--cow-panel); outline: 0; border-radius: 0; }
+/* bars lean like every other bar */
+${THEME} .ecu-meter-row .ecu-meter-fill {
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+${THEME} .ecu-meter-statusbar { background: #000; border-top: 0; }
+${THEME} .ecu-meter-report-layout,
+${THEME} .ecu-meter-shell.is-inspector .ecu-meter-inspector-body,
+${THEME} .ecu-meter-shell.is-inspector .ecu-meter-player-tabs { background: #15181d; }
+${THEME} .ecu-meter-player-tab.active,
+${THEME} .ecu-meter-report-tab.active,
+${THEME} .ecu-meter-plugin-rail-item.is-active {
+  background: var(--cow-accent) !important;
+  border-color: var(--cow-accent) !important;
+  color: var(--cow-ink) !important;
+}
+${THEME} .ecu-meter-plugin-rail-item.is-active .ecu-meter-plugin-rail-ico { color: inherit; }
+${THEME} .ecu-meter-opt-sec,
+${THEME} .ecu-meter-plugin-rail-sec,
+${THEME} .ecu-meter-plugin-rail-ico { color: var(--cow-accent); }
+${THEME} .ecu-meter-opt-row input[type="checkbox"],
+${THEME} .ecu-meter-shell .leg-item input[type="checkbox"] { border-color: var(--cow-accent); }
+${THEME} .ecu-meter-opt-row input[type="checkbox"]:checked,
+${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked { background: var(--cow-accent); }
+${THEME} .ecu-meter-opt-row input[type="checkbox"]:checked::after,
+${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked::after { border-color: var(--cow-ink); }
+${THEME} .ecu-meter-opt-row input[type="range"] { accent-color: var(--cow-accent); }
+`;
+  var ABILITY_TIMELINE = `
+${THEME} .ecu-abil-panel {
+  --ecu-abil-gold: var(--cow-accent);
+  --ecu-abil-accent: var(--cow-accent);
+}
+${THEME} .ecu-abil-panel .ecu-abil-section-name { color: var(--cow-accent); }
+${THEME} .ecu-abil-icon { background: #000; border-color: #000; }
+${THEME} .ecu-abil-icon--imminent {
+  border-color: var(--cow-accent);
+  box-shadow: 0 0 10px rgb(230 255 60 / 0.55);
+}
+`;
+  var SMALL_PANELS = `
+${THEME} .ecu-farm.is-details { background: var(--cow-panel); border-color: transparent; }
+${THEME} .ecu-farm__portrait,
+${THEME} .ecu-farm__chip-drop.ecu-item-instance-host,
+${THEME} .ecu-farm__kpi-row,
+${THEME} .ecu-farm__signal,
+${THEME} .ecu-farm__chart,
+${THEME} .ecu-farm__btn,
+${THEME} .ecu-farm__tab { background: #000; border-color: transparent; }
+${THEME} .ecu-farm__empty { background: var(--cow-panel); border-color: transparent; }
+${THEME} .ecu-farm__btn.is-on,
+${THEME} .ecu-farm__tab.is-on { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME} .ecu-farm__open:hover,
+${THEME} .ecu-farm__more:hover,
+${THEME} .ecu-farm__signal b { color: var(--cow-accent); }
+
+${THEME} .ecu-inst-run__fill { background: var(--cow-accent); }
+${THEME} .comm-threat-row.is-you { background: rgb(230 255 60 / 0.1) !important; }
+${THEME} .comm-threat-table select { background: #000 !important; border-color: transparent !important; }
+`;
+  var MINIMAP = `
+${THEME} .comm-minimap {
+  align-items: center;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  container-type: size;
+}
+/* the largest circle that fits under the tag, with room for its rim */
+${THEME} .comm-minimap-stage {
+  flex: none;
+  width: min(100cqw - 12px, 100cqh - 38px);
+  height: min(100cqw - 12px, 100cqh - 38px);
+  margin-top: 7px;
+  overflow: hidden;
+  background: var(--cow-panel);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #000, 0 0 0 5px var(--cow-accent);
+}
+${THEME} .comm-minimap[data-bg="faint"] .comm-minimap-stage { background: rgb(21 24 29 / 0.35); }
+${THEME} .comm-minimap[data-bg="transparent"] .comm-minimap-stage { background: none; }
+
+${THEME} .comm-minimap-titlebar {
+  position: relative;
+  /* over the map, where its tools open */
+  z-index: 1;
+  max-width: 100%;
+  padding: 2px 14px;
+  border: 0;
+}
+${THEME} .comm-minimap-titlebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #000;
+  border-radius: 6px;
+  transform: skewX(-20deg);
+}
+${THEME} .comm-minimap-title { color: #fff; }
+/* out of the tag, or the hidden buttons would squeeze the name */
+${THEME} .comm-minimap-tools {
+  position: absolute;
+  top: calc(100% + 26px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+${THEME} .comm-minimap-tools button { background: #23262c; border-color: transparent; border-radius: 3px; }
+${THEME} .comm-minimap-tools button:hover { background: #33363d; }
+${THEME} .comm-minimap .comm-minimap-legend {
+  right: auto;
+  bottom: 16%;
+  left: 50%;
+  justify-content: center;
+  width: max-content;
+  max-width: 70%;
+  background: var(--cow-panel);
+  border-color: transparent;
+  border-radius: 6px;
+  transform: translateX(-50%);
+}
+`;
+  var CHIPS = [
+    ".ecu-server-info > *",
+    ".ecu-map-info",
+    ".ecu-farm__gold-band",
+    ".ecu-farm__chip",
+    ".ecu-farm__empty"
+  ];
+  var chips = (state3) => CHIPS.map((chip) => `${THEME} ${chip}${state3}`).join(",\n");
+  var SLANTED_CHIPS = `
+${chips("")} {
+  position: relative;
+  isolation: isolate;
+  padding: 4px 14px !important;
+  background: none !important;
+  border-width: 0 !important;
+}
+${THEME} .ecu-farm__gold-band { padding: 0 10px !important; }
+${chips("::before")} {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--cow-panel);
+  border-radius: 8px;
+  transform: skewX(-20deg);
+}
+/* a live event keeps its colour as a stripe */
+${THEME} .ecu-server-info > *::before { border-left: 4px solid; border-left-color: inherit; }
+${THEME} button.ecu-farm__chip:hover::before,
+${THEME} .ecu-server-info > button:hover::before { background: #33363d; }
+`;
+  var ITEM_BADGES = `
+${THEME} #comm-ui :is(.iqui, .iuui, .truui, .trruui):not(.is-compact) {
+  height: 14px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 2px;
+  background: rgb(0 0 0 / 0.8);
+  font-size: 12px;
+}
+${THEME} #comm-ui :is(.iqui, .iuui, .truui, .trruui):not(.is-compact, .ivu) { line-height: 14px; }
+${THEME} #comm-ui .iqui:not(.is-compact) { right: 0; bottom: 0; }
+${THEME} #comm-ui .iuui { left: 0; bottom: 0; }
+${THEME} #comm-ui .truui { left: 0; top: 0; }
+${THEME} #comm-ui .trruui { right: 0; top: 0; }
+/* most of a bag can be locked: a corner says it without hiding the item */
+${THEME} #comm-ui .truui.ixu {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-radius: 0;
+  background: currentColor;
+  font-size: 0;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+`;
+  var BAG = `
+${THEME} .comm-bag-panel__head { padding: 4px 8px; background: #000; border-bottom: 2px solid var(--cow-accent); }
+${THEME} .comm-bag-panel__title { color: #fff; }
+/* the panel has its own title */
+${THEME} .comm-pos-bag .comm-pos-arrange-label { visibility: hidden; }
+${THEME} .comm-bag-sync-chrome {
+  margin-bottom: 0 !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+${THEME} .comm-bag-sync-chrome > button,
+${THEME} .comm-bag-sync-chrome > div > button {
+  background: #23262c !important;
+  border-color: transparent !important;
+  border-radius: 3px;
+  color: #fff !important;
+}
+${THEME} .comm-bag-sync-chrome > button:hover:enabled,
+${THEME} .comm-bag-sync-chrome > div > button:hover:enabled {
+  background: var(--cow-accent) !important;
+  color: var(--cow-ink) !important;
+}
+${THEME} .comm-bag-sync-chrome button:disabled { opacity: 0.5; }
+${THEME} .comm-bag-mount .theinventory {
+  background: transparent !important;
+  border: 0 !important;
+  font-size: 15px !important;
+}
+${THEME} .comm-bag-mount .theinventory > div[style*="border-bottom: 5px"] {
+  margin: 0 2px 4px !important;
+  border-bottom: 1px solid #33363d !important;
+}
+/* plain slots step back; a coloured frame still means something */
+${THEME} .comm-bag-mount .theinventory div[style*="solid gray"] { border-color: #33363d !important; }
+`;
+  var HUD_STYLES = [
+    UNIT_FRAMES,
+    EFFECTS,
+    METERS,
+    ABILITY_TIMELINE,
+    SMALL_PANELS,
+    MINIMAP,
+    SLANTED_CHIPS,
+    ITEM_BADGES,
+    BAG
+  ].join("\n");
+
+  // src/themes/cow-retro/panelStyles.ts
+  var THEME2 = 'html[data-ecu-theme="cow-retro"]';
+  var scoped = (selectors, state3 = "") => selectors.map((selector) => `${THEME2} ${selector}${state3}`).join(",\n");
+  var DIALOGS = [
+    ".ecu-cwb",
+    ".ecu-crb",
+    ".ecu-dmb",
+    ".ecu-upg",
+    ".ecu-pg",
+    ".ecu-trv",
+    ".ecu-bbw",
+    ".ecu-bag-split",
+    ".ecu-trade-prompt",
+    ".ecu-comm-wiz",
+    ".ecu-comm-notice-card",
+    ".comm-wishlist-picker",
+    ".comm-mail__caps-modal",
+    ".CommandPanel"
+  ];
+  var POPUPS = [
+    ".comm-bag-ctx",
+    ".comm-bag-shrine-popover",
+    ".comm-pos-wc-menu",
+    ".ecu-comm-hover",
+    ".ecu-qsearch-menu",
+    ".ecu-mail-toast",
+    ".ecu-batch-toast",
+    ".comm-mail__search-opts",
+    ".comm-mail__suggest",
+    ".MarketPanel-giveawayPop"
+  ];
+  var HEADS = [
+    ".ecu-cwb__head",
+    ".ecu-trv__head",
+    ".ecu-comm-wiz-chrome",
+    ".ecu-comm-wiz-cl-head",
+    ".MarketPanel-head",
+    ".BankPanel-head"
+  ];
+  var TITLES = [
+    ".ecu-cwb__title",
+    ".ecu-crb__title",
+    ".ecu-crb__secLbl",
+    ".ecu-dmb__title",
+    ".ecu-dmb__outputs-lbl",
+    ".ecu-upg__title",
+    ".ecu-upg__section-label",
+    ".ecu-pg__title",
+    ".ecu-trv__title",
+    ".ecu-trv__secLabel",
+    ".ecu-bbw__title",
+    ".ecu-bag-split__title",
+    ".ecu-trade-prompt__title",
+    ".ecu-comm-notice-title",
+    ".ecu-comm-wiz-cl-section-label",
+    ".comm-wishlist-picker__title",
+    ".comm-mail__title",
+    ".comm-mail__caps-modal-title",
+    ".MarketPanel-title",
+    ".BankPanel-sectionTitle",
+    ".CommandPanel-title",
+    ".CommandPanel-side__title",
+    ".ecu-chat-title-label"
+  ];
+  var PLAIN_BUTTONS = [
+    ".ecu-cwb__btn",
+    ".ecu-cwb__pillBtn",
+    ".ecu-crb__btn",
+    ".ecu-crb__chip",
+    ".ecu-dmb__btn",
+    ".ecu-dmb__chip",
+    ".ecu-upg__btn",
+    ".ecu-pg__btn",
+    ".ecu-pg__copy",
+    ".ecu-trv__tab",
+    ".ecu-bbw__btn",
+    ".ecu-bbw__chip",
+    ".ecu-bag-split__presets button",
+    ".ecu-bag-split__actions button",
+    ".ecu-trade-prompt__chips button",
+    ".ecu-trade-prompt__actions button",
+    ".ecu-comm-wiz-btn",
+    ".ecu-comm-wiz-cl-close",
+    ".comm-wishlist-picker__foot button",
+    ".comm-mail__btn",
+    ".comm-mail__back",
+    ".comm-mail__pill",
+    ".comm-mail__items-seg-btn",
+    ".comm-mail__caps-filter",
+    ".MarketPanel-seg button",
+    ".MarketPanel-filtersBtn",
+    ".MarketPanel-rowMore",
+    ".BankPanel-btn",
+    ".BankPanel-expand",
+    ".BankPanel-seg button",
+    ".BankPanel-readySub button",
+    ".CommandPanel-tab",
+    ".ecu-chat-sidebar-btn",
+    ".ecu-chat-filter-btn",
+    ".ecu-chat-expand",
+    ".ecu-chat-title-toggle",
+    ".ecu-chat-load-older",
+    ".ecu-panel-expand"
+  ];
+  var TINTED_BUTTONS = [
+    ".ecu-trv__btn",
+    ".MarketPanel-btn",
+    ".MarketPanel-rowAct",
+    ".CommandPanel-toolbar button"
+  ];
+  var CHOSEN_BUTTONS = [
+    ".ecu-cwb__btn.is-primary",
+    ".ecu-cwb__pillBtn.is-on",
+    ".ecu-crb__btn.is-primary",
+    ".ecu-dmb__btn.is-primary",
+    ".ecu-upg__btn.is-primary",
+    ".ecu-pg__btn.is-primary",
+    ".ecu-trv__tab.is-on",
+    ".ecu-bbw__btn.is-primary",
+    ".ecu-bag-split__presets button.is-active",
+    ".ecu-bag-split__actions button.primary",
+    ".ecu-trade-prompt__chips .ecu-trade-prompt__chip.is-active",
+    ".ecu-trade-prompt__actions button.primary",
+    ".ecu-comm-wiz-btn.primary",
+    ".comm-mail__btn--gold",
+    ".comm-mail__pill.is-on",
+    ".comm-mail__items-seg-btn.is-on",
+    ".comm-mail__caps-filter.is-on",
+    ".MarketPanel-seg button.is-on",
+    ".MarketPanel-filtersBtn.is-active",
+    ".BankPanel-seg button.is-on",
+    ".BankPanel-readySub button.is-on",
+    ".CommandPanel-tab.is-active",
+    ".ecu-chat-filter-btn.is-active",
+    ".ecu-chat-send"
+  ];
+  var INPUTS = [
+    ".ecu-cwb__search",
+    ".ecu-cwb__qtyInput",
+    ".ecu-crb__input",
+    ".ecu-dmb__input",
+    ".ecu-trv__search",
+    ".ecu-bbw__qtyInput",
+    '.ecu-trade-prompt__field input[type="text"]',
+    ".ecu-trade-prompt__select",
+    ".ecu-qsearch-field",
+    ".ecu-chat-input",
+    ".ecu-settings-search",
+    ".ecu-settings-row select",
+    '.ecu-settings-row input[type="text"]',
+    '.ecu-settings-row input[type="number"]',
+    ".comm-wishlist-picker__search",
+    ".comm-mail__search-shell",
+    ".comm-mail__opts-input",
+    ".comm-mail__compose textarea",
+    ".MarketPanel-sort select"
+  ];
+  var WELLS = [
+    ".ecu-cwb__toolbar",
+    ".ecu-cwb__tableHead",
+    ".ecu-cwb__detail",
+    ".ecu-cwb__right",
+    ".ecu-cwb__qRow",
+    ".ecu-crb__detail",
+    ".ecu-crb__ing",
+    ".ecu-dmb__outputs",
+    ".ecu-upg__trial",
+    ".ecu-upg__trial-result",
+    ".ecu-upg__stat",
+    ".ecu-upg__mini",
+    ".ecu-upg__tiles",
+    ".ecu-upg__skills-row",
+    ".ecu-pg__codeRow",
+    ".ecu-trv__topBar",
+    ".ecu-trv__tabs",
+    ".ecu-bag-split__stack",
+    ".ecu-trade-prompt__nearby",
+    ".ecu-comm-wiz-cap",
+    ".ecu-comm-wiz-cl-nav",
+    ".ecu-comm-wiz-cl-body",
+    ".ecu-comm-wiz-cl-foot",
+    ".comm-mail__card",
+    ".comm-mail__attach",
+    ".comm-mail__items-seg",
+    ".comm-mail__items-cell",
+    ".MarketPanel-tools",
+    ".MarketPanel-you",
+    ".MarketPanel-youStand",
+    ".MarketPanel-youActs",
+    ".MarketPanel-ph",
+    ".MarketPanel-focusTop",
+    ".MarketPanel-focusGives",
+    ".MarketPanel-focusTrades",
+    ".MarketPanel-focusColH",
+    ".BankPanel-changes",
+    ".BankPanel-changeTile",
+    ".BankPanel-packGrid",
+    ".BankPanel-slot",
+    ".BankPanel-cell",
+    ".BankPanel-recipeCard",
+    ".CommandPanel-tabs"
+  ];
+  var CARDS = [
+    ".ecu-crb__recipe",
+    ".ecu-upg__tile",
+    ".ecu-bbw__bagItem",
+    ".comm-wishlist-picker__item",
+    ".MarketPanel-itemCard",
+    ".MarketPanel-tradeStackRow"
+  ];
+  var CHOSEN_CARDS = [
+    ".ecu-cwb__row.is-selected",
+    ".ecu-crb__recipe.is-selected",
+    ".ecu-upg__tile.is-on",
+    ".ecu-bbw__bagItem.is-selected",
+    ".ecu-comm-wiz-cl-nav-btn.is-active",
+    ".comm-mail__items-cell.is-sel",
+    ".MarketPanel-itemCard.is-on",
+    ".CommandPanel-snip.is-on",
+    ".ecu-chat-conv.is-active",
+    ".ecu-server-dd-option.is-active"
+  ];
+  var PROGRESS_FILLS = [
+    ".ecu-upg__progress-fill",
+    ".ecu-batch-toast > div:last-child > div",
+    ".comm-bag-sort-progress > div:last-child > div"
+  ];
+  var ROLES = `
+${scoped([...DIALOGS, ...POPUPS])} {
+  background: #15181d !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  outline-color: transparent;
+}
+${scoped(HEADS)} {
+  background: #000 !important;
+  border-bottom: 2px solid var(--cow-accent) !important;
+}
+
+/* a heavy font is for headings and buttons; what is read in lines keeps the panel's own */
+${scoped([...TITLES, ...PLAIN_BUTTONS, ...TINTED_BUTTONS, ...POPUPS])},
+${scoped([".comm-bag-ctx button", ".ecu-item-badge", ".ecu-disconnect-overlay-card"])} {
+  font-family: var(--ecu-theme-font), pixel, sans-serif !important;
+  font-weight: var(--ecu-theme-font-weight) !important;
+}
+${scoped(TITLES)} { color: var(--cow-accent) !important; text-shadow: none; }
+
+${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS])} {
+  background: #23262c !important;
+  border-color: transparent !important;
+  border-radius: 3px;
+}
+${scoped(PLAIN_BUTTONS)} { color: #fff !important; }
+${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS], ":where(:hover:not(:disabled))")} { background: #33363d !important; }
+${scoped(CHOSEN_BUTTONS)} {
+  background: var(--cow-accent) !important;
+  border-color: var(--cow-accent) !important;
+  color: var(--cow-ink) !important;
+}
+
+${scoped(INPUTS)} { background: #000 !important; border-color: #33363d !important; border-radius: 0; }
+${scoped(INPUTS, ":where(:focus, :focus-within)")} { border-color: var(--cow-accent) !important; }
+
+${scoped([...WELLS, ...CARDS])} { background: rgb(0 0 0 / 0.35) !important; }
+${scoped(CARDS, ":where(:hover)")} { background: #23262c !important; }
+${scoped(CHOSEN_CARDS)} {
+  background: rgb(230 255 60 / 0.14) !important;
+  border-color: var(--cow-accent) !important;
+}
+${scoped(PROGRESS_FILLS)} { background: var(--cow-accent) !important; }
+
+${scoped([".comm-bag-ctx button", ".comm-bag-ctx__item", ".comm-pos-wc-item"])} { color: #fff; }
+${scoped(
+    [".comm-bag-ctx button", ".comm-bag-ctx__item", "#comm-ui .comm-pos-wc-item"],
+    ":hover:not(:disabled, .is-disabled)"
+  )} { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME2} .ecu-upg__trial { border-left-color: var(--cow-accent); }
+${THEME2} .ecu-upg__tile-badge:not(.is-buy) { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME2} .ecu-item-badge { border-width: 0; border-radius: 2px; background: rgb(0 0 0 / 0.8); }
+`;
+  var WINDOW_BARS = `
+${THEME2} #comm-ui .comm-pos-edit-grip,
+${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-arrange-title,
+${THEME2} #comm-ui .comm-pos-panel:not(.comm-pos-hidden) .comm-pos-edit-header {
+  background: #000 !important;
+  border-color: #000 !important;
+  color: #fff !important;
+}
+${THEME2} #comm-ui .comm-pos-window-chrome button:not(.comm-pos-wc-item),
+${THEME2} #comm-ui .comm-pos-panel-close {
+  background: #000 !important;
+  border-color: #000 !important;
+  color: #fff !important;
+}
+${THEME2} #comm-ui .comm-pos-window-chrome button:not(.comm-pos-wc-item):hover,
+${THEME2} #comm-ui .comm-pos-panel-close:hover { color: var(--cow-accent) !important; }
+/* one height for all of them, whatever the font's own line is; fingers get the larger defaults */
+@media (hover: hover) and (pointer: fine) {
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay,
+  ${THEME2} #comm-ui .comm-pos-edit-grip-row { align-items: flex-start !important; }
+  /* a button inside a plain box sits on its text line, a little lower than its neighbours */
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-window-chrome > * { display: flex; }
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay > .comm-pos-edit-grip,
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay > .comm-pos-arrange-title {
+    height: 24px;
+    padding: 0 8px !important;
+    box-sizing: border-box;
+    font-size: 14px !important;
+    line-height: 1 !important;
+  }
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-window-chrome button:not(.comm-pos-wc-item),
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-panel-close-in-chrome {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px !important;
+    height: 24px !important;
+    padding: 0 !important;
+    box-sizing: border-box;
+    font-size: 13px !important;
+    line-height: 1 !important;
+  }
+}
+`;
+  var PAPERDOLL = `
+${THEME2} .comm-paperdoll { background: #15181d !important; }
+${THEME2} .comm-vitals-bar {
+  margin: 0 3px;
+  background: #47484c !important;
+  border-color: #000 !important;
+  border-radius: 3px;
+  transform: skewX(-20deg);
+}
+${THEME2} .comm-vitals-bar.is-hp > div:first-child { background: var(--cow-hp-fill) !important; }
+${THEME2} .comm-vitals-bar.is-mp > div:first-child { background: var(--cow-mp-fill) !important; }
+${THEME2} .comm-vitals-bar > div:last-child {
+  -webkit-text-stroke: 3px var(--cow-ink);
+  paint-order: stroke fill;
+}
+`;
+  var PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL].join("\n");
+
+  // src/themes/cow-retro/styles.ts
+  var THEME3 = 'html[data-ecu-theme="cow-retro"]';
   var PALETTE = `
-${THEME} {
+${THEME3} {
   --cow-ink: #0b0d10;
   --cow-panel: rgb(21 24 29 / 0.94);
   --cow-accent: #e6ff3c;
   --cow-neon: #f6ff00;
-  --cow-hp-fill: linear-gradient(90deg, #ff6a14, #ffd630);
-  --cow-hp-glow: #ff961e;
   --cow-monster: #ff4f6d;
-  --cow-mp: #3fa9ff;
+  --cow-hp-fill: linear-gradient(90deg, #00ff47, #b4f51a 60%, #f4ff00);
+  --cow-mp-fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
+  --ecu-chart-bg: #0b0d10;
 }
 `;
   var FONT_WEIGHT = `
-${THEME} #comm-ui .cow-unit-vitals,
-${THEME} #comm-ui .cow-unit-vitals *,
-${THEME} .cow-character-hud,
-${THEME} .cow-character-hud *,
-${THEME} .ecu-server-dd-trigger *,
-${THEME} #comm-ui .ecu-roster-party-name {
+${THEME3} #comm-ui .cow-unit-vitals,
+${THEME3} #comm-ui .cow-unit-vitals *,
+${THEME3} .cow-character-hud,
+${THEME3} .cow-character-hud *,
+${THEME3} .ecu-server-dd-trigger *,
+${THEME3} #comm-ui .ecu-roster-party-name {
   font-weight: var(--ecu-theme-font-weight) !important;
 }
 `;
   var CHARACTER_STRIP = `
-${THEME} .ecu-chrome {
+${THEME3} .ecu-chrome {
   align-items: flex-end;
   height: auto;
   min-height: 0;
   background: none;
   border: 0;
 }
-${THEME} .ecu-strip-sep { display: none; }
-${THEME} #bottom .charactersuic {
+${THEME3} .ecu-strip-sep { display: none; }
+${THEME3} #bottom .charactersuic {
   align-items: flex-end;
   gap: 0;
   max-width: min(84vw, 1180px);
   /* the slanted plate reaches out of its slots on the left, and the foot below */
   padding: 0 4px 22px 26px;
 }
-${THEME} .ecu-char {
+${THEME3} .ecu-char {
   display: block;
   height: auto;
   max-width: none;
@@ -33758,102 +34343,102 @@ ${THEME} .ecu-char {
   background: none;
   box-shadow: none;
 }
-${THEME} .ecu-char:hover,
-${THEME} .ecu-char.is-active { background: none; box-shadow: none; }
-${THEME} .ecu-char:hover { filter: brightness(1.2); }
-${THEME} .ecu-server-dd { height: 38px; margin-bottom: 22px; }
-${THEME} .ecu-server-dd-trigger { min-width: 150px; padding: 0 14px; background: #000; border-radius: 8px; transform: skewX(-20deg); }
-${THEME} .ecu-server-dd-trigger > * { transform: skewX(20deg); }
-${THEME} .ecu-server-dd-trigger:hover { background: #23262c; }
-${THEME} .ecu-server-dd.is-open .ecu-server-dd-trigger { background: #23262c; box-shadow: none; }
-${THEME} .ecu-server-dd-meta { flex-direction: row; align-items: baseline; gap: 8px; }
-${THEME} .ecu-server-dd-name { font-size: 17px; }
-${THEME} .ecu-server-dd-sub { color: var(--cow-accent); font-size: 14px; }
+${THEME3} .ecu-char:hover,
+${THEME3} .ecu-char.is-active { background: none; box-shadow: none; }
+${THEME3} .ecu-char:hover { filter: brightness(1.2); }
+${THEME3} .ecu-server-dd { height: 38px; margin-bottom: 22px; }
+${THEME3} .ecu-server-dd-trigger { min-width: 150px; padding: 0 14px; background: #000; border-radius: 8px; transform: skewX(-20deg); }
+${THEME3} .ecu-server-dd-trigger > * { transform: skewX(20deg); }
+${THEME3} .ecu-server-dd-trigger:hover { background: #23262c; }
+${THEME3} .ecu-server-dd.is-open .ecu-server-dd-trigger { background: #23262c; box-shadow: none; }
+${THEME3} .ecu-server-dd-meta { flex-direction: row; align-items: baseline; gap: 8px; }
+${THEME3} .ecu-server-dd-name { font-size: 17px; }
+${THEME3} .ecu-server-dd-sub { color: var(--cow-accent); font-size: 14px; }
 `;
   var ACTION_BAR = `
-${THEME} .ecu-actions { padding: 0; background: none; border: 0; }
-${THEME} .ecu-btn {
+${THEME3} .ecu-actions { padding: 0; background: none; border: 0; }
+${THEME3} .ecu-btn {
   background: #000;
   border: 0;
   border-radius: 5px;
   transform: skewX(-20deg);
 }
-${THEME} .ecu-btn > * { transform: skewX(20deg); }
-${THEME} .ecu-btn:hover { background: #33363d; }
-${THEME} .ecu-btn.is-on { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME3} .ecu-btn > * { transform: skewX(20deg); }
+${THEME3} .ecu-btn:hover { background: #33363d; }
+${THEME3} .ecu-btn.is-on { background: var(--cow-accent); color: var(--cow-ink); }
 `;
   var PANELS = `
-${THEME} .ecu-map-info,
-${THEME} .ecu-roster-party-name,
-${THEME} .comm-pos-serverInfo button,
-${THEME} .comm-pos-toggles button,
-${THEME} .comm-pos-threat,
-${THEME} .comm-minimap,
-${THEME} .comm-bag-panel,
-${THEME} .comm-mail,
-${THEME} .comm-mail__chrome,
-${THEME} .ecu-chat,
-${THEME} .ecu-chat-sidebar,
-${THEME} .MarketPanel,
-${THEME} .BankPanel,
-${THEME} .ecu-settings-modal,
-${THEME} .ecu-settings-hd,
-${THEME} .ecu-meter-body,
-${THEME} .ecu-farm__chip,
-${THEME} .ecu-farm__gold-band,
-${THEME} .ecu-server-dd-menu,
-${THEME} .ecu-cooltip {
+${THEME3} .ecu-map-info,
+${THEME3} .ecu-roster-party-name,
+${THEME3} .comm-pos-serverInfo button,
+${THEME3} .comm-pos-toggles button,
+${THEME3} .comm-pos-threat,
+${THEME3} .comm-bag-panel,
+${THEME3} .comm-mail,
+${THEME3} .comm-mail__chrome,
+${THEME3} .ecu-chat,
+${THEME3} .ecu-chat-sidebar,
+${THEME3} .MarketPanel,
+${THEME3} .BankPanel,
+${THEME3} .ecu-settings-modal,
+${THEME3} .ecu-settings-hd,
+${THEME3} .ecu-meter-body,
+${THEME3} .ecu-farm__chip,
+${THEME3} .ecu-farm__gold-band,
+${THEME3} .ecu-server-dd-menu,
+${THEME3} .ecu-cooltip {
   background: var(--cow-panel) !important;
   border-color: transparent !important;
   border-radius: 0;
 }
-${THEME} .comm-threat-table { border-color: transparent !important; }
-${THEME} .comm-pos-toggles button { border-left: 3px solid var(--cow-accent) !important; }
-${THEME} .comm-pos-toggles button:hover { background: #33363d !important; }
+${THEME3} .comm-threat-table { border-color: transparent !important; }
+${THEME3} .comm-pos-toggles button { border-left: 3px solid var(--cow-accent) !important; }
+${THEME3} .comm-pos-toggles button:hover { background: #33363d !important; }
 
 /* headings in the accent, the chosen one of several filled with it */
-${THEME} .ecu-roster-party-name,
-${THEME} .ecu-settings-pane-title,
-${THEME} .ecu-settings-sec,
-${THEME} .BankPanel-title,
-${THEME} .ecu-cooltip h4 { color: var(--cow-accent) !important; }
-${THEME} .ecu-settings-sec { border-color: rgb(230 255 60 / 0.3); }
-${THEME} .ecu-settings-nav-btn[aria-pressed="true"],
-${THEME} .ecu-settings-nav-sub.is-active,
-${THEME} .ecu-settings-seg button.is-on,
-${THEME} .BankPanel-seg button.is-on,
-${THEME} .MarketPanel-seg button.is-on {
+${THEME3} .ecu-roster-party-name,
+${THEME3} .ecu-settings-pane-title,
+${THEME3} .ecu-settings-sec,
+${THEME3} .BankPanel-title,
+${THEME3} .ecu-cooltip h4 { color: var(--cow-accent) !important; }
+${THEME3} .ecu-settings-sec { border-color: rgb(230 255 60 / 0.3); }
+${THEME3} .ecu-settings-nav-btn[aria-pressed="true"],
+${THEME3} .ecu-settings-nav-sub.is-active,
+${THEME3} .ecu-settings-seg button.is-on {
   background: var(--cow-accent);
   border-color: var(--cow-accent);
   border-radius: 0;
   color: var(--cow-ink);
 }
-${THEME} .ecu-settings-nav-btn[aria-pressed="true"] .ecu-settings-nav-count { color: inherit; }
-${THEME} .ecu-settings-nav-sub:hover { background: #33363d; color: var(--cow-accent); }
-${THEME} .ecu-settings-row input[type="checkbox"] { accent-color: var(--cow-accent); }
-${THEME} .ecu-meter-titlebar { background: #000; border-bottom: 2px solid var(--cow-accent); }
-${THEME} .ecu-roster-buffs { background: #000; border-color: transparent; color: var(--cow-accent); }
-${THEME} .ecu-roster-buffs .ecu-roster-buffs-v { color: var(--cow-accent); }
+${THEME3} .ecu-settings-nav-btn[aria-pressed="true"] .ecu-settings-nav-count { color: inherit; }
+${THEME3} .ecu-settings-nav-sub:hover { background: #33363d; color: var(--cow-accent); }
+${THEME3} .ecu-settings-row input[type="checkbox"] { accent-color: var(--cow-accent); }
+${THEME3} .ecu-meter-titlebar { background: #000; border-bottom: 2px solid var(--cow-accent); }
+${THEME3} .ecu-roster-buffs { background: #000; border-color: transparent; color: var(--cow-accent); }
+${THEME3} .ecu-roster-buffs .ecu-roster-buffs-v { color: var(--cow-accent); }
 
-${THEME} #comm-ui,
-${THEME} #comm-ui *,
-${THEME} .ecu-server-dd-menu {
+${THEME3} #comm-ui,
+${THEME3} #comm-ui *,
+${THEME3} .ecu-server-dd-menu {
   scrollbar-color: rgb(230 255 60 / 0.6) rgb(11 13 16 / 0.6);
 }
-${THEME} #comm-ui *::-webkit-scrollbar-track { background: rgb(11 13 16 / 0.6); }
-${THEME} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6); border: 0; }
+${THEME3} #comm-ui *::-webkit-scrollbar-track { background: rgb(11 13 16 / 0.6); }
+${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6); border: 0; }
 `;
   var STYLES = [
     PALETTE,
     FONT_WEIGHT,
-    STAGGER_BAR_STYLES,
     PORTRAIT_STYLES,
+    PLATE_BAR_STYLES,
+    PLATE_FACE_STYLES,
     NAME_ROW_STYLES,
     UNIT_VITALS_STYLES,
     CHARACTER_HUD_STYLES,
     CHARACTER_STRIP,
     ACTION_BAR,
-    PANELS
+    PANELS,
+    PANEL_STYLES,
+    HUD_STYLES
   ].join("\n");
 
   // src/themes/cow-retro/index.ts
@@ -33886,6 +34471,12 @@ ${THEME} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6)
     rcListCache = "-1";
     invalidateCharacterCache();
     renderCharactersHud();
+  }
+  function characterListKey(serverKey3, chars) {
+    return JSON.stringify([
+      serverKey3,
+      chars.filter((c) => c.online).map((c) => [c.name, c.level, c.type, c.server, c.rip, c.skin, c.cx])
+    ]);
   }
   var themedChips = [];
   var themedCount = 0;
@@ -33938,15 +34529,9 @@ ${THEME} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6)
     syncObserveFollow(Date.now(), { currentServerKey: currentServerKey3, observeCharacter });
     const chars = window.X && window.X.characters || [];
     const curKey = currentServerKey3();
-    let key = "cur:" + curKey + "|";
-    let listKey = "cur:" + curKey + "|";
-    for (let i = 0; i < chars.length; i++) {
-      const c = chars[i];
-      key += c.name + " " + c.level + " " + c.server + " " + c.rip + " " + c.skin + " " + c.online + "|";
-      listKey += c.name + " " + c.online + " " + c.server + "|";
-    }
+    const listKey = characterListKey(curKey, chars);
     const obsName = window.observing && window.observing.name;
-    if (obsName) key += "obs:" + obsName;
+    const key = listKey + "obs:" + (obsName || "");
     if (key === rcCache) {
       syncActionsEnabled();
       return;
@@ -36062,13 +36647,12 @@ ${THEME} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6)
   // src/host/theme.ts
   function applyTheme() {
     const root = document.documentElement;
-    const font = getSettings().themeFont;
     const theme = activeTheme();
     root.setAttribute("data-ecu-theme", theme.id);
     root.style.setProperty("--ecu-theme-font-weight", themeFontWeight());
-    const themed = !!font && theme.id !== "ecu";
+    const themed = theme.id !== "ecu";
     root.classList.toggle("ecu-theme-font", themed);
-    if (themed) root.style.setProperty("--ecu-theme-font", `"${font}"`);
+    if (themed) root.style.setProperty("--ecu-theme-font", `"${themeFont()}"`);
     else root.style.removeProperty("--ecu-theme-font");
   }
   var FONT_CSS = `
@@ -38561,7 +39145,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-19T14:38:13.459Z" : "unknown";
+    const builtAt = true ? "2026-12-19T15:50:02.885Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -54940,6 +55524,16 @@ ${parts.map(cssSlice).join("\n")}
     );
   }
 
+  // src/ui/meter/chartSkin.ts
+  function chartSkin(canvas) {
+    const css = getComputedStyle(canvas);
+    const font = css.getPropertyValue("--ecu-theme-font").trim();
+    return {
+      background: css.getPropertyValue("--ecu-chart-bg").trim() || "#111",
+      fontFamily: (font ? font + ", " : "") + "sans-serif"
+    };
+  }
+
   // src/ui/chrome/MetricChart.ts
   function transformValues(series, opts) {
     let out = series.map((s) => ({
@@ -55008,7 +55602,8 @@ ${parts.map(cssSlice).join("\n")}
       canvas.style.height = height + "px";
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = "#111";
+      const skin = chartSkin(canvas);
+      ctx.fillStyle = skin.background;
       ctx.fillRect(0, 0, width, height);
       let maxPoints = 0;
       let maxVal = 0;
@@ -55021,7 +55616,7 @@ ${parts.map(cssSlice).join("\n")}
       }
       if (maxPoints < 2 || maxVal <= 0) {
         ctx.fillStyle = "#888";
-        ctx.font = "15px sans-serif";
+        ctx.font = `15px ${skin.fontFamily}`;
         ctx.textAlign = "center";
         ctx.fillText(emptyText, width / 2, height / 2);
         return;
@@ -55073,7 +55668,7 @@ ${parts.map(cssSlice).join("\n")}
         ctx.stroke();
       }
       ctx.fillStyle = "#ccc";
-      ctx.font = "14px sans-serif";
+      ctx.font = `14px ${skin.fontFamily}`;
       ctx.textAlign = "left";
       const topLabel = props.normalize ? "100%" : Math.round(maxVal).toLocaleString();
       ctx.fillText(topLabel, padL, 12);
@@ -58404,7 +58999,8 @@ ${parts.map(cssSlice).join("\n")}
     canvas.style.height = height + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#111";
+    const skin = chartSkin(canvas);
+    ctx.fillStyle = skin.background;
     ctx.fillRect(0, 0, width, height);
     let maxPoints = 0;
     let maxVal = 0;
@@ -58417,7 +59013,7 @@ ${parts.map(cssSlice).join("\n")}
     }
     if (maxPoints < 2 || maxVal <= 0) {
       ctx.fillStyle = "#888";
-      ctx.font = "12px sans-serif";
+      ctx.font = `12px ${skin.fontFamily}`;
       ctx.textAlign = "center";
       ctx.fillText(emptyText, width / 2, height / 2);
       return;
@@ -58469,7 +59065,7 @@ ${parts.map(cssSlice).join("\n")}
       ctx.stroke();
     }
     ctx.fillStyle = "#ccc";
-    ctx.font = "11px sans-serif";
+    ctx.font = `11px ${skin.fontFamily}`;
     ctx.textAlign = "left";
     const topLabel = opts.normalize ? "100%" : Math.round(maxVal).toLocaleString();
     ctx.fillText(topLabel, padL, 12);
@@ -64235,10 +64831,10 @@ html.ecu-phone-dock-on body {
   }
   function eventChips(events, keyPrefix) {
     const shown = events.slice(0, 6);
-    const chips = [];
+    const chips2 = [];
     for (let i = 0; i < shown.length; i++) {
       const ev = shown[i];
-      chips.push(
+      chips2.push(
         e(
           "span",
           {
@@ -64251,7 +64847,7 @@ html.ecu-phone-dock-on body {
       );
     }
     if (events.length > shown.length) {
-      chips.push(
+      chips2.push(
         e(
           "span",
           {
@@ -64263,7 +64859,7 @@ html.ecu-phone-dock-on body {
         )
       );
     }
-    return chips;
+    return chips2;
   }
   function PhoneServerSheet(props) {
     const React = getReact();
@@ -70077,6 +70673,99 @@ html.ecu-phone-dock-on body {
     return e("div", { key: "script-qr-block" }, ...kids);
   }
 
+  // src/themes/helpers/installedFonts.ts
+  var canListFonts = () => typeof window.queryLocalFonts === "function";
+  var isFontAccessGranted = async () => {
+    if (!canListFonts()) return false;
+    const status = await navigator.permissions.query({ name: "local-fonts" });
+    return status.state === "granted";
+  };
+  var listInstalledFonts = async () => {
+    const fonts = await window.queryLocalFonts();
+    return [...new Set(fonts.map((font) => font.family))].filter((family) => normalizeThemeFont(family) === family).sort((a, b) => a.localeCompare(b));
+  };
+
+  // src/ui/frames/settings/ThemeFontRow.ts
+  var HELP = `Empty uses ${DEFAULT_THEME_FONT}; "${GAME_FONT}" is the game's own font.`;
+  function saveFont(ev) {
+    patchSettings({ themeFont: ev.target.value });
+  }
+  function ThemeFontRow() {
+    const React = getReact();
+    const [fonts, setFonts] = React.useState([]);
+    const [failed, setFailed] = React.useState(false);
+    const load = () => listInstalledFonts().then(
+      (list) => {
+        setFonts(list);
+        setFailed(!list.length);
+      },
+      () => setFailed(true)
+    );
+    React.useEffect(() => {
+      isFontAccessGranted().then(
+        (granted) => granted ? load() : void 0,
+        () => void 0
+      );
+    }, []);
+    const saved = getSettings().themeFont;
+    const isUnlisted = !!saved && saved !== GAME_FONT && !fonts.includes(saved);
+    const families = isUnlisted ? [saved, ...fonts] : fonts;
+    const help = failed ? "The browser did not share its fonts. Allow font access for this site, or type a name." : fonts.length ? `${fonts.length} fonts on this device, each drawn in itself.` : `Name of a font installed on this device. ${HELP}`;
+    return e(
+      "div",
+      { className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Theme font"),
+        e("span", { className: "ecu-settings-help" }, help)
+      ),
+      fonts.length ? e(
+        "select",
+        {
+          "aria-label": "Theme font",
+          defaultValue: saved,
+          onChange: saveFont,
+          style: { width: 260 }
+        },
+        e("option", { value: "" }, `Default (${DEFAULT_THEME_FONT})`),
+        e("option", { value: GAME_FONT }, "Game pixel font"),
+        ...families.map(
+          (family) => e(
+            "option",
+            {
+              key: family,
+              value: family,
+              style: { fontFamily: `"${family}", sans-serif` }
+            },
+            family
+          )
+        )
+      ) : e(
+        "div",
+        { className: "ecu-settings-row-actions" },
+        e("input", {
+          type: "text",
+          "aria-label": "Theme font",
+          maxLength: 64,
+          placeholder: DEFAULT_THEME_FONT,
+          // Uncontrolled: the saved name is trimmed, which would eat a typed space.
+          defaultValue: saved,
+          onChange: saveFont
+        }),
+        canListFonts() ? e(
+          "button",
+          {
+            type: "button",
+            className: "ecu-settings-reset",
+            onClick: load
+          },
+          "List fonts"
+        ) : null
+      )
+    );
+  }
+
   // src/ui/frames/settings/commUiSettingsPane.ts
   var COMM_UI_ACTIONS = [
     {
@@ -70204,30 +70893,7 @@ html.ecu-phone-dock-on body {
       )
     );
     if (theme.id === "ecu") return;
-    kids.push(
-      e(
-        "label",
-        { key: "theme-font", className: "ecu-settings-row" },
-        e(
-          "span",
-          { className: "ecu-settings-row-copy" },
-          e("span", { className: "ecu-settings-row-label" }, "Theme font"),
-          e(
-            "span",
-            { className: "ecu-settings-help" },
-            "Name of a font installed on this device. Empty uses the game's pixel font."
-          )
-        ),
-        e("input", {
-          type: "text",
-          maxLength: 64,
-          placeholder: "Game font",
-          // Uncontrolled: the saved name is trimmed, which would eat a typed space.
-          defaultValue: getSettings().themeFont,
-          onChange: (ev) => patchSettings({ themeFont: ev.target.value })
-        })
-      )
-    );
+    kids.push(e(ThemeFontRow, { key: "theme-font" }));
   }
   function readLiveFpsStats() {
     const w = window;
@@ -71656,16 +72322,18 @@ html.ecu-phone-dock-on body {
   function combatTextMatches(query) {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return "combat text damage floater floating sct hit numbers base size alpha off-target crits small hits merge heal mp nameplatesct aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop".includes(q);
+    return "combat text damage floater floating sct hit numbers base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop".includes(q);
   }
   function combatTextPrefs() {
     return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
   }
   function patchCombatText(partial, bump) {
+    const prefs = combatTextPrefs();
     patchSettings({
       combatText: {
-        ...combatTextPrefs(),
-        ...partial
+        ...prefs,
+        ...partial,
+        edited: [.../* @__PURE__ */ new Set([...prefs.edited, ...Object.keys(partial)])]
       }
     });
     bump();
@@ -71695,14 +72363,14 @@ html.ecu-phone-dock-on body {
     );
   }
   function renderCombatTextKnobRows(bump) {
-    var _a, _b, _c;
-    const ct = combatTextPrefs();
+    var _a, _b, _c, _d, _e;
+    const ct = (_b = (_a = activeTheme().combatText) == null ? void 0 : _a.themePrefs(combatTextPrefs())) != null ? _b : combatTextPrefs();
     const rows = [
       settingsSection("Combat text"),
       activeTheme().combatText ? e(
         "p",
         { key: "ct-theme", className: "ecu-settings-help" },
-        `${activeTheme().label} finds each number its own spot, so AoE total motion is not used. Alpha, merge window, and the 2X backdrop follow the theme until you change them.`
+        `${activeTheme().label} finds each number its own spot, so AoE total motion is not used. Opacity, merge window, and the 2X backdrop follow the theme until you change them.`
       ) : null,
       combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
         min: 8,
@@ -71711,12 +72379,19 @@ html.ecu-phone-dock-on body {
         help: "NameplateSCT formatting.size \u2014 PIXI font size before quality.",
         onChange: (n) => patchCombatText({ baseSize: n }, bump)
       }),
-      combatTextNumberRow("ct-alpha", "Alpha", ct.alpha, {
+      combatTextNumberRow("ct-alpha", "Opacity", ct.alpha, {
         min: 0.2,
         max: 1,
         step: 0.05,
-        help: "Global floater opacity.",
+        help: "How solid the text is. 1 = fully solid.",
         onChange: (n) => patchCombatText({ alpha: n }, bump)
+      }),
+      combatTextNumberRow("ct-fade", "Fade-out", ct.fadeShare, {
+        min: 0,
+        max: 0.9,
+        step: 0.04,
+        help: "Share of its time on screen a text spends fading away. 0 = solid until it is gone.",
+        onChange: (n) => patchCombatText({ fadeShare: n }, bump)
       }),
       settingsCheckboxRow(
         "ct-off-target",
@@ -71841,7 +72516,7 @@ html.ecu-phone-dock-on body {
           })
         )
       ),
-      ...((_a = ct.blastMode) != null ? _a : "compact") === "compact" ? [
+      ...((_c = ct.blastMode) != null ? _c : "compact") === "compact" ? [
         settingsCheckboxRow(
           "ct-pack-cleave",
           "Combine cleave / shadowstrike",
@@ -71888,7 +72563,7 @@ html.ecu-phone-dock-on body {
             })
           )
         ),
-        combatTextNumberRow("ct-pack-min", "Combine from", (_b = ct.packMinTargets) != null ? _b : 2, {
+        combatTextNumberRow("ct-pack-min", "Combine from", (_d = ct.packMinTargets) != null ? _d : 2, {
           min: 2,
           max: 5,
           step: 1,
@@ -71903,7 +72578,7 @@ html.ecu-phone-dock-on body {
         (next) => patchCombatText({ classColors: next }, bump),
         { help: "Party hits use the attacker's class color. Off = stock white." }
       ),
-      combatTextNumberRow("ct-crit-backdrop", "Crit 2X backdrop opacity", (_c = ct.critBackdropAlpha) != null ? _c : 0.36, {
+      combatTextNumberRow("ct-crit-backdrop", "Crit 2X backdrop opacity", (_e = ct.critBackdropAlpha) != null ? _e : 0.36, {
         min: 0,
         max: 0.8,
         step: 0.02,
@@ -74617,7 +75292,7 @@ html.ecu-phone-dock-on body {
       "div",
       {
         ref: wrapRef,
-        className: `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : ""),
+        className: `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : "") + (effect.debuff ? " is-debuff" : ""),
         "data-condition": effect.id,
         "data-entity": entityId,
         [INFO_SOURCE_ATTR]: clickable ? "" : void 0,
@@ -75022,8 +75697,8 @@ html.ecu-phone-dock-on body {
   }
 
   // src/ui/frames/Players.ts
-  var THEMED_CHIP_WIDTH = 248;
-  var THEMED_MAX_COLS = 2;
+  var THEMED_CHIP_WIDTH = 210;
+  var THEMED_MAX_COLS = 3;
   var PHONE_CHIP_WIDTH = 152;
   var PHONE_MAX_COLS = 2;
   function chipRowMaxWidth(chipW, cols) {
@@ -77099,13 +77774,14 @@ html.ecu-phone-dock-on body {
   function hpBucket(entity) {
     return Math.round(hpPctRaw(entity) / 5) * 5;
   }
-  function groupIdenticalEnemies(enemies) {
+  function groupIdenticalEnemies(enemies, byTarget = false) {
+    var _a;
     const buckets = {};
     const order = [];
     for (let i = 0; i < enemies.length; i++) {
       const enemy = enemies[i];
       const mtype = enemy.mtype || "?";
-      const key = `${mtype}@${hpBucket(enemy)}`;
+      const key = `${mtype}@${hpBucket(enemy)}` + (byTarget ? `>${(_a = enemy.target) != null ? _a : ""}` : "");
       if (!buckets[key]) {
         buckets[key] = [];
         order.push(key);
@@ -77156,7 +77832,7 @@ html.ecu-phone-dock-on body {
       const mtype = enemiesToSquash[i].mtype || "?";
       squashEnemiesCounts[mtype] = (squashEnemiesCounts[mtype] || 0) + 1;
     }
-    const groups = groupIdenticalEnemies(importantEnemies);
+    const groups = groupIdenticalEnemies(importantEnemies, themed);
     const maxGroupsToShow = 10;
     const shown = groups.slice(0, maxGroupsToShow);
     let moreEnemiesCount = 0;
@@ -77180,6 +77856,8 @@ html.ecu-phone-dock-on body {
       e(
         "div",
         {
+          // Themed like the party headings.
+          className: "ecu-roster-party-name",
           style: {
             fontSize: TYPE.secondary,
             color: "#ccc",
@@ -77204,10 +77882,13 @@ html.ecu-phone-dock-on body {
           }
         },
         ...shown.map((group) => {
+          var _a;
           const focus = group.focus;
           const count = group.members.length;
           const selected = groupContainsId(group, props.selectedEntity);
-          const label = focus.name || focus.mtype || focus.id;
+          const mobName = focus.name || focus.mtype || focus.id;
+          const target = themed && focus.target != null ? String(focus.target) : "";
+          const label = target ? `\u2192 ${target}` : mobName;
           const nameRow = [
             e(InspectButton, { key: "inspect", entity: focus, compact: true }),
             e(
@@ -77217,6 +77898,7 @@ html.ecu-phone-dock-on body {
                 style: {
                   overflow: "hidden",
                   textOverflow: "ellipsis",
+                  color: target ? resolveClassColor((_a = findEntityById(target)) == null ? void 0 : _a.ctype, "#f4f4f4") : void 0,
                   ...PIXEL_TEXT
                 }
               },
@@ -77240,6 +77922,7 @@ html.ecu-phone-dock-on body {
             "div",
             {
               key: group.key,
+              title: target ? `${mobName} \u2192 ${target}` : void 0,
               style: {
                 position: "relative",
                 flex: "0 0 auto",
@@ -79749,6 +80432,7 @@ ${ESTIMATE_HINT}`,
     return e(
       "div",
       {
+        className: "comm-vitals-bar is-" + props.label.toLowerCase(),
         title: `${props.label} ${value}`,
         style: {
           position: "relative",
@@ -81435,7 +82119,7 @@ ${ESTIMATE_HINT}`,
       nameBlock,
       e("span", { style: trailingStyle }, trailing)
     ) : nameBlock;
-    const chips = e(
+    const chips2 = e(
       "div",
       {
         style: {
@@ -81516,7 +82200,7 @@ ${ESTIMATE_HINT}`,
         }
       },
       vitals,
-      chips
+      chips2
     );
   }
   function ThreatTable(props) {
@@ -82243,7 +82927,7 @@ ${ESTIMATE_HINT}`,
       ),
       sparkSvg(stats.goldSeries)
     );
-    const chips = e(
+    const chips2 = e(
       "div",
       {
         className: "ecu-farm__chips",
@@ -82321,7 +83005,7 @@ ${ESTIMATE_HINT}`,
             )
           )
         ),
-        shown.length ? chips : e(
+        shown.length ? chips2 : e(
           "div",
           {
             className: "ecu-farm__empty",
@@ -109359,9 +110043,9 @@ ${ESTIMATE_HINT}`,
     const { m, selected, selectedIds, toggleCheck, nested, keyPrefix } = opts;
     const unread2 = m.read === false;
     const checked = !!selectedIds[m.id];
-    const chips = [];
+    const chips2 = [];
     if (m.item && m.taken) {
-      chips.push(
+      chips2.push(
         e(
           "span",
           {
@@ -109409,7 +110093,7 @@ ${ESTIMATE_HINT}`,
             },
             mailRowTitle(m)
           ),
-          chips.length ? e("span", { className: "comm-mail__chips" }, ...chips) : null
+          chips2.length ? e("span", { className: "comm-mail__chips" }, ...chips2) : null
         ),
         e("div", { className: "comm-mail__meta", title: meta2 }, meta2)
       ),
@@ -112737,10 +113421,10 @@ ${ESTIMATE_HINT}`,
     const u = Math.min(1, Math.max(0, t));
     return 1 - (1 - u) * (1 - u);
   }
-  function floatAlpha(t) {
+  function floatAlpha(t, fadeStart = FLOAT_FADE_START) {
     const u = Math.min(1, Math.max(0, t));
-    if (u < FLOAT_FADE_START) return 1;
-    return Math.max(0, 1 - (u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
+    if (u < fadeStart || fadeStart >= 1) return 1;
+    return Math.max(0, 1 - (u - fadeStart) / (1 - fadeStart));
   }
   var FLOAT_CRIT_POP_MS = 200;
   var FLOAT_CRIT_POP_PEAK = 1.5;
@@ -113103,9 +113787,19 @@ ${ESTIMATE_HINT}`,
     floaterSeq += 1;
     return "ecu-ft-" + floaterSeq;
   }
+  var MAX_THEMED_QUALITY = 5;
+  var LARGEST_LABEL_SCALE = 1.5;
   function textQuality() {
-    const q = host5().text_quality;
-    return typeof q === "number" && q > 0 ? q : 1;
+    var _a;
+    const w = host5();
+    const stock = typeof w.text_quality === "number" && w.text_quality > 0 ? w.text_quality : 1;
+    if (!combatTheme()) return stock;
+    const { map, renderer } = window;
+    const zoom = (Number((_a = map == null ? void 0 : map.scale) == null ? void 0 : _a.x) || 1) * (Number(renderer == null ? void 0 : renderer.resolution) || 1);
+    return Math.max(
+      stock,
+      Math.min(MAX_THEMED_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE))
+    );
   }
   function destroyFloater(text) {
     var _a, _b, _c, _d, _e, _f, _g, _h;
@@ -113149,6 +113843,7 @@ ${ESTIMATE_HINT}`,
   var MERGE_GROW = 1.5;
   var MERGE_GROW_MS = 160;
   var MERGE_COUNT_MS = 220;
+  var MERGE_COUNT_STEP_MS = 33;
   function easeOut(p) {
     return 1 - (1 - p) ** 3;
   }
@@ -113169,6 +113864,8 @@ ${ESTIMATE_HINT}`,
     const c = meta2.count;
     if (!c) return;
     const p = Math.min(1, (nowMs4 - c.startMs) / MERGE_COUNT_MS);
+    if (p < 1 && c.drawnMs != null && nowMs4 - c.drawnMs < MERGE_COUNT_STEP_MS) return;
+    c.drawnMs = nowMs4;
     const e2 = easeOut(p);
     const total = Math.round(c.from + (c.to - c.from) * e2);
     const label = ((_a = meta2.icon) != null ? _a : "") + (meta2.blastCount != null ? formatBlastFloater(total, meta2.blastCount) : formatMergedFloater(total, Math.round(c.last * e2) || Math.sign(c.last)));
@@ -113210,7 +113907,7 @@ ${ESTIMATE_HINT}`,
     const grow = meta2.mergedAt != null && !combatTheme() ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs4 - meta2.mergedAt) / MERGE_GROW_MS)) : 1;
     const s = meta2.baseScale * meta2.qualityScale * grow * floatPopScale(age, meta2.crit) * (meta2.thrown ? floatExitScale(t) : 1);
     setScale(text, s);
-    text.alpha = floatAlpha(t) * ((_a = meta2.alphaMul) != null ? _a : 1);
+    text.alpha = floatAlpha(t, 1 - combatTextPrefs2().fadeShare) * ((_a = meta2.alphaMul) != null ? _a : 1);
     placeCritBg(text, meta2, s);
     return false;
   }
@@ -113947,7 +114644,7 @@ ${ESTIMATE_HINT}`,
       const { x, y } = entityWorldXY(entity);
       const top = y - (entity.aheight || entity.height || 20);
       const name = entity.type === "character" ? String((_a = entity.name) != null ? _a : "") : "";
-      out.push({ x, y: top, w: Math.max(28, name.length * 5), h: 10 });
+      out.push({ x, y: top, w: Math.max(28, name.length * 6 + 10), h: 10 });
     }
     return out;
   }
@@ -114355,6 +115052,7 @@ ${ESTIMATE_HINT}`,
     text.x = meta2.followX + meta2.jitterX;
     text.y = meta2.followY;
     setScale(text, meta2.baseScale * meta2.qualityScale);
+    if (combatTheme()) text.visible = false;
     (_a = parent == null ? void 0 : parent.addChild) == null ? void 0 : _a.call(parent, text);
     orphanFloaters.add(text);
     ensureOrphanTicker();

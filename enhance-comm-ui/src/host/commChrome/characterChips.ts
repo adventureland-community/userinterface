@@ -27,6 +27,17 @@ export function rebuildCharactersHud(): void {
   renderCharactersHud();
 }
 
+/** Changes only when the chips would look different. */
+export function characterListKey(serverKey: string, chars: any[]): string {
+  return JSON.stringify([
+    serverKey,
+    chars
+      // `online` is the time since login, so it differs in every roster refresh.
+      .filter((c) => c.online)
+      .map((c) => [c.name, c.level, c.type, c.server, c.rip, c.skin, c.cx]),
+  ]);
+}
+
 /** Themed chips: a React root inside each stock-wired button. */
 let themedChips: {
   root: any;
@@ -89,27 +100,9 @@ export function renderCharactersHud(): void {
   syncObserveFollow(Date.now(), { currentServerKey, observeCharacter });
   const chars = (window.X && window.X.characters) || [];
   const curKey = currentServerKey();
-  let key = "cur:" + curKey + "|";
-  let listKey = "cur:" + curKey + "|";
-  for (let i = 0; i < chars.length; i++) {
-    const c = chars[i];
-    key +=
-      c.name +
-      " " +
-      c.level +
-      " " +
-      c.server +
-      " " +
-      c.rip +
-      " " +
-      c.skin +
-      " " +
-      c.online +
-      "|";
-    listKey += c.name + " " + c.online + " " + c.server + "|";
-  }
+  const listKey = characterListKey(curKey, chars);
   const obsName = window.observing && window.observing.name;
-  if (obsName) key += "obs:" + obsName;
+  const key = listKey + "obs:" + (obsName || "");
   if (key === rcCache) {
     syncActionsEnabled();
     return;

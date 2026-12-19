@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { COMBAT_TEXT_PREFS_CURRENT } from "../src/lib/combatTextSettings";
+import { characterListKey } from "../src/host/commChrome/characterChips";
+import { groupIdenticalEnemies } from "../src/ui/frames/Enemies";
+import { listInstalledFonts } from "../src/themes/helpers/installedFonts";
 import {
   normalizeThemeFont,
   normalizeThemeId,
@@ -126,5 +129,45 @@ describe("cow retro style", () => {
     assert.equal(themePrefs(COMBAT_TEXT_PREFS_CURRENT).critBackdropAlpha, 0);
     const mine = { ...COMBAT_TEXT_PREFS_CURRENT, alpha: 0.5 };
     assert.equal(themePrefs(mine).alpha, 0.5);
+    // Set by hand to the very value ECU ships.
+    const edited = { ...COMBAT_TEXT_PREFS_CURRENT, edited: ["alpha"] };
+    assert.equal(themePrefs(edited).alpha, COMBAT_TEXT_PREFS_CURRENT.alpha);
+  });
+});
+
+describe("character strip", () => {
+  const own = { name: "Brick", level: 70, server: "EU_I", online: 1000 };
+
+  it("stays when only the time online changed", () => {
+    const key = characterListKey("EU_I", [own]);
+    assert.equal(characterListKey("EU_I", [{ ...own, online: 5000 }]), key);
+    for (const change of [{ level: 71 }, { server: "US_I" }, { online: 0 }, { cx: { hat: "a" } }]) {
+      assert.notEqual(characterListKey("EU_I", [{ ...own, ...change }]), key);
+    }
+  });
+});
+
+describe("enemy rows", () => {
+  it("keeps mobs on different targets apart when rows name the target", () => {
+    const mob = (id: string, target: string) =>
+      ({ id, mtype: "goo", hp: 100, max_hp: 100, target }) as any;
+    const mobs = [mob("1", "Brick"), mob("2", "Ember"), mob("3", "Brick")];
+    assert.equal(groupIdenticalEnemies(mobs).length, 1);
+    const byTarget = groupIdenticalEnemies(mobs, true);
+    assert.deepEqual(byTarget.map((group) => group.members.length), [2, 1]);
+  });
+});
+
+describe("font list", () => {
+  it("names each family once, and only those the setting can hold", async () => {
+    const host = globalThis as any;
+    const before = host.window;
+    const families = ["Impact", "Arial", "Impact", 'Odd"Name'];
+    host.window = { queryLocalFonts: async () => families.map((family) => ({ family })) };
+    try {
+      assert.deepEqual(await listInstalledFonts(), ["Arial", "Impact"]);
+    } finally {
+      host.window = before;
+    }
   });
 });

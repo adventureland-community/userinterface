@@ -2,17 +2,18 @@ import { TEXT_OUTLINE } from '../../const/styles';
 
 export const NAME_ROW_STYLES = `
 .cow-name-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 6px 1px 12px;
+  padding: 0 6px 4px 12px;
   font-size: 16px;
   line-height: 1.25;
   white-space: nowrap;
   ${TEXT_OUTLINE}
 }
-.cow-name-row.is-compact { gap: 4px; padding-left: 8px; font-size: 14px; }
+.cow-name-row.is-compact { gap: 4px; padding: 0 0 3px 8px; font-size: 13px; }
 .cow-name-row.is-clickable { cursor: pointer; pointer-events: auto; }
 .cow-name-row__level {
   flex: none;

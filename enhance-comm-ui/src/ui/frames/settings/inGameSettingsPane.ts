@@ -81,7 +81,7 @@ function combatTextMatches(query: string): boolean {
   if (!q) return true;
   return (
     "combat text damage floater floating sct hit numbers " +
-    "base size alpha off-target crits small hits merge heal mp nameplatesct " +
+    "base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct " +
     "aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop"
   ).includes(q);
 }
@@ -94,10 +94,12 @@ function patchCombatText(
   partial: Partial<CombatTextPrefs>,
   bump: () => void,
 ): void {
+  const prefs = combatTextPrefs();
   patchSettings({
     combatText: {
-      ...combatTextPrefs(),
+      ...prefs,
       ...partial,
+      edited: [...new Set([...prefs.edited, ...Object.keys(partial)])],
     },
   });
   bump();
@@ -143,14 +145,16 @@ function combatTextNumberRow(
 }
 
 function renderCombatTextKnobRows(bump: () => void): any[] {
-  const ct = combatTextPrefs();
+  // What is drawn, so a theme's default is not shown as ECU's.
+  const ct =
+    activeTheme().combatText?.themePrefs(combatTextPrefs()) ?? combatTextPrefs();
   const rows: any[] = [
     settingsSection("Combat text"),
     activeTheme().combatText
       ? e(
           "p",
           { key: "ct-theme", className: "ecu-settings-help" },
-          `${activeTheme().label} finds each number its own spot, so AoE total motion is not used. Alpha, merge window, and the 2X backdrop follow the theme until you change them.`,
+          `${activeTheme().label} finds each number its own spot, so AoE total motion is not used. Opacity, merge window, and the 2X backdrop follow the theme until you change them.`,
         )
       : null,
     combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
@@ -160,12 +164,19 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       help: "NameplateSCT formatting.size — PIXI font size before quality.",
       onChange: (n) => patchCombatText({ baseSize: n }, bump),
     }),
-    combatTextNumberRow("ct-alpha", "Alpha", ct.alpha, {
+    combatTextNumberRow("ct-alpha", "Opacity", ct.alpha, {
       min: 0.2,
       max: 1,
       step: 0.05,
-      help: "Global floater opacity.",
+      help: "How solid the text is. 1 = fully solid.",
       onChange: (n) => patchCombatText({ alpha: n }, bump),
+    }),
+    combatTextNumberRow("ct-fade", "Fade-out", ct.fadeShare, {
+      min: 0,
+      max: 0.9,
+      step: 0.04,
+      help: "Share of its time on screen a text spends fading away. 0 = solid until it is gone.",
+      onChange: (n) => patchCombatText({ fadeShare: n }, bump),
     }),
     settingsCheckboxRow(
       "ct-off-target",

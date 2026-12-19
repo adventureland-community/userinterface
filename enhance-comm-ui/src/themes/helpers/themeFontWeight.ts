@@ -1,4 +1,4 @@
-import { getSettings } from '../../lib/settings';
+import { themeFont } from './themeFont';
 
 const SAMPLE = 'Hamburg';
 const SAMPLE_SIZE = 64;
@@ -35,10 +35,9 @@ const inkOf = (font: string) => {
 
 /** Bold for the game's font and other light ones; a font that is heavy by design is left alone */
 export const themeFontWeight = () => {
-  const { themeFont } = getSettings();
-  if (!themeFont) return 'bold';
-  if (!weights.has(themeFont)) {
-    weights.set(themeFont, inkOf(themeFont) < HEAVY_INK ? 'bold' : 'normal');
+  const font = themeFont();
+  if (!weights.has(font)) {
+    weights.set(font, inkOf(font) < HEAVY_INK ? 'bold' : 'normal');
   }
-  return weights.get(themeFont)!;
+  return weights.get(font)!;
 };

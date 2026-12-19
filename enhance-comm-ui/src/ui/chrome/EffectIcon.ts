@@ -609,7 +609,9 @@ export function EffectIcon(props: {
     {
       ref: wrapRef,
       className:
-        `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : ""),
+        `comm-fx-icon ${hostClass}` +
+        (hideRemainLabel ? " is-dense" : "") +
+        (effect.debuff ? " is-debuff" : ""),
       "data-condition": effect.id,
       "data-entity": entityId,
       [INFO_SOURCE_ATTR]: clickable ? "" : undefined,

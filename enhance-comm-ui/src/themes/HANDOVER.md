@@ -2,11 +2,16 @@
 
 ECU can change its look under **Settings → Comm UI → Theme**. `ecu` is the original look and the default. `cow-retro` is the first theme, ported from caracAL's live map (`web/` in the caracAL repo).
 
-State on 2026-12-19, branch `feat/theme/retro-expansion`, version 0.22.0: everything below is built and checked in the overlay, which runs the real game client. It has **not** been seen on adventure.land yet.
+State on 2026-12-19, branch `feat/theme/retro-expansion`, version 0.22.0. The first version is commit `124f4c1`. The second round (shared plate bars, fonts, all other widgets, speed) is built into `../enhance-comm-ui.js` but **not committed**.
+
+The user plays with it on https://adventure.land/hub and reports by screenshot. They confirmed that fights are smooth again and that the aggro number sits right.
 
 ## First thing to do
 
-**Look at it live.** Either paste the built `enhance-comm-ui.js` from the repo root into Tampermonkey, or install `http://127.0.0.1:3927/dev.user.js` and run `npm run dev`. Keep only one ECU script enabled. Refresh `/comm`, pick Cow Retro, then watch a crowded fight and a switch between characters.
+1. Ask the user how the round minimap and the widgets under "Open" look. They were built from code and not seen.
+2. Commit the second round once the user agrees.
+
+To run it, paste the built `enhance-comm-ui.js` from the repo root into Tampermonkey, or install `http://127.0.0.1:3927/dev.user.js` and run `npm run dev`. Keep only one ECU script enabled.
 
 Cow Retro's combat text is built on `feature/ecu/combat-text-damage-status` (`560e66a`), which is merged into this branch.
 
@@ -37,7 +42,11 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 | What | Where |
 |---|---|
 | Colours, strip layout, restyled stock panels | `styles.ts` |
-| Slanted bar with the white trail | `components/StaggerBar` |
+| Bar with the white trail, and the face beside it (shared by strip and unit frames) | `components/PlateBar`, `PlateFace` |
+| Dialogs, mail, market, bank, command, chat, paperdoll, menus, window title bars: lists of classes by role | `panelStyles.ts` |
+| Meters, buffs and debuffs, aggro count, timeline, farm, minimap, info chips, bag, item badges | `hudStyles.ts` |
+| Chart colours and font, which a canvas cannot take from CSS | `src/ui/meter/chartSkin.ts` |
+| Font picker in the settings | `src/ui/frames/settings/ThemeFontRow.ts`, `../helpers/installedFonts.ts` |
 | Portrait, name row, unit frames | `components/Portrait`, `NameRow`, `UnitVitals` |
 | Squad strip | `components/CharacterHud` |
 | Combat text: free spots, wording, icons, white rim | `combatText/helpers/textLayout.ts`, `floaterLabel.ts`, `skinIcon.ts`, `dressFloater.ts` |
@@ -47,19 +56,30 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 ## Decisions the user made
 
 - **Code style:** caracAL's `web/` conventions. JSX component folders, `helpers/`, `const/`, `T`-prefixed types, arrow functions, full names, prettier with single quotes and width 100 (`.prettierrc.json` here). Not ECU's nested `e()` calls.
-- **Font:** a setting, never bundled, since a font may not be free. Empty means the game's pixel font. Light fonts are drawn bold; a font that is heavy by design, like Inpin Hongmengti, is left alone.
-- **Strip:** follows a Zenless Zone Zero screenshot. One slanted black plate, the watched character first (A B C D, watching C, becomes C D A B), MP set into the lower right of HP, HP digits in a foot. Faces look sideways, centered, with the head over the plate's top edge. Name, level and server share one line and wrap.
-- **HP colours:** green to yellow in the strip (from the screenshot), orange to yellow elsewhere (from caracAL).
+- **Font:** a setting, never bundled, since a font may not be free. Empty means Arial Black, the closest to Inpin Hongmengti among fonts that come with Windows and macOS; the game's font steps in elsewhere, and can be picked as `pixel`. Chromium on a computer lists the installed fonts (it asks for permission once), other browsers get a text field. Light fonts are drawn bold; a font that is heavy by design, like Inpin Hongmengti, is left alone.
+- **Strip:** follows a Zenless Zone Zero screenshot. One slanted black plate, the watched character first (A B C D, watching C, becomes C D A B), MP set into the lower right of HP, HP digits in a foot. Faces look sideways, centered, with the head over the plate's top edge. The name is over the plate; level and server are under it, for the watched one in the gap beside its foot.
+- **One bar everywhere:** party, player, target, enemies, bosses and threat use the strip's slanted plate, with HP green to yellow and MP violet. A size is a handful of CSS variables in `components/UnitVitals/styles.ts`.
 - **Map names:** a slanted tag in the class's colour for own characters; outlined text for others, underlined in green while online. "Online" is the stock client's own sign: a player who is not AFK.
+- **Only the character strip's bars slide (`hasTrail`):** a fight moves every bar all the time, and sliding all of them nearly halved the frame rate. They animate `transform`, never `width`, which would also lay out the page in every frame.
+- **Aggro count** sits on the left end of the HP bar. In the corner it covered the name and its status badge.
+- **Minimap** is round, with its name on a slanted tag above it. Info chips (server, events, map, farm) have a slanted plate behind upright text.
+- **Heavy font** is for headings, buttons and short labels. Mail, market, bank and dialogs keep their own font for what is read in lines, as Arial Black is too wide for tables.
+- **Enemy rows** show whom a mob is after, not its name; the portrait says what it is.
+- **Names over combat text:** as on caracAL, numbers pass behind the names, and the tag has caracAL's size (8px name, 10px tall). caracAL's `web/` is in `Documents/caracAL`; `E:\caracAL` is a clone without it.
+- **Combat text fade:** `fadeShare` is the part of a text's life spent fading; 0 keeps it solid. `edited` lists the prefs set by hand, which a theme's defaults leave alone.
 - **Combat text outline:** one dark outline in Cow Retro. The ECU theme keeps outlines in the text's own colour; do not mix the two up.
 
 ## Good to know
 
-- The roster carries no HP. A character out of sight gets empty, dimmed bars, never a guess.
+- The roster carries no HP. A character out of sight keeps its colours and says "Missing" in place of its bars: grey looked dead.
 - The hub has no `window.character`, so "own numbers" means those of the watched character (`isMe` in `combatText.ts`).
 - Alpha, merge window and the `2X` backdrop use the theme's defaults until the user changes them (`themePrefs`). AoE motion settings do nothing in Cow Retro, and its settings page says so.
 - JSX compiles to `e()` (`jsxFactory` in `tsconfig.json`), because React comes from the page. A `.tsx` file must import `e`. Fragments are not set up.
+- **Text sharpness:** a themed text is drawn at the map's zoom times 1.5 (`textQuality` in `combatText.ts`, at most 5). Shown larger than drawn, it looks blurry.
+- A new combat text stays hidden until the layout gives it a spot, or it flashes on the raw hit point first.
+- Panel CSS is mostly `!important`: it has to beat inline styles and the panels' own later sheets.
 - Skill icons are read back from a canvas, so their sheets must come from the page's own host.
+- The roster's `online` is the time since login, so it changes in every refresh. Keep it out of `characterListKey`, or the strip is rebuilt every few seconds and flickers.
 - Also fixed along the way, for both themes: switching characters on the same server used to clear the highlight in the strip.
 
 ## Checking a change
@@ -73,13 +93,16 @@ npx tsx --test $(find tests -name '*.test.ts')   # in Git Bash
 
 - `capture-theme.mjs` uses the installed Chrome. It shoots the HUD, strip, settings, map names and a staged fight, then prints every combat text and page error. Run it for `ecu` too: that theme must not change.
 - `npm test` finds no files on Windows with Node 20, since nothing expands its glob. Use the last command above.
-- 1131 of 1132 tests pass. `bankCommands › builds bank_store script` already failed before this work.
+- **The user checks the look in game.** They asked for build and tests only, no screenshots.
+- **Speed:** measured with a staged fight in the overlay (12 mobs, 40 hits a second, changing HP) while switching off one part of the theme at a time by CSS. The overlay forces the slow canvas renderer; define `engine_mode` as `webgl` before the page loads. Last result: Cow Retro 17 to 29 fps, ECU 23 to 40, in a headless Chrome.
+- 1134 of 1135 tests pass. `bankCommands › builds bank_store script` already failed before this work.
 - `disconnectOverlay` can fail when the computer is busy. It passes alone.
 
 ## Open
 
-- Not checked on adventure.land.
+- Cow Retro is still a little slower than ECU in a heavy fight.
+- The round minimap cuts off the corners. "Recenter" fits everyone into a square, so someone in a corner can end up outside the circle.
 - The phone's bottom dock keeps ECU's look; only panels are themed there. The phone home screen loads without errors, but themed panels on a phone were not looked at.
 - Mob HP bars on the map are still the stock client's.
-- Market, bank, mail and chat only got new colours, and were not checked one by one.
+- The dialogs and panels in `panelStyles.ts` were themed from their code and not looked at one by one.
 - caracAL still runs its own copy of the combat text. Its `web/HANDOVER-COMBAT-TEXT.md` describes the port that is now done here.

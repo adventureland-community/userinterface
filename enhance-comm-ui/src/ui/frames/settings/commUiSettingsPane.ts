@@ -21,6 +21,7 @@ import {
   type GuidedTourListItem,
 } from "../comm/guidedTour/tourCatalog";
 import { InstallScriptQrCard } from "./InstallScriptQrCard";
+import { ThemeFontRow } from "./ThemeFontRow";
 import {
   settingsCheckboxRow,
   settingsSection,
@@ -193,31 +194,7 @@ function pushThemeRows(kids: any[], bump: () => void): void {
     ),
   );
   if (theme.id === "ecu") return;
-  kids.push(
-    e(
-      "label",
-      { key: "theme-font", className: "ecu-settings-row" },
-      e(
-        "span",
-        { className: "ecu-settings-row-copy" },
-        e("span", { className: "ecu-settings-row-label" }, "Theme font"),
-        e(
-          "span",
-          { className: "ecu-settings-help" },
-          "Name of a font installed on this device. Empty uses the game's pixel font.",
-        ),
-      ),
-      e("input", {
-        type: "text",
-        maxLength: 64,
-        placeholder: "Game font",
-        // Uncontrolled: the saved name is trimmed, which would eat a typed space.
-        defaultValue: getSettings().themeFont,
-        onChange: (ev: { target: { value: string } }) =>
-          patchSettings({ themeFont: ev.target.value }),
-      }),
-    ),
-  );
+  kids.push(e(ThemeFontRow, { key: "theme-font" }));
 }
 
 function readLiveFpsStats(): GameFpsCapStats | null {

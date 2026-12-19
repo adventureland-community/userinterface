@@ -30,10 +30,11 @@ export const NameRow = ({ ctype, level, isCompact, onClick, children }: TNameRow
     >
       {!!level && (
         <span className="cow-name-row__level" style={{ background: color }}>
-          Lv.{level}
+          {isCompact ? level : `Lv.${level}`}
         </span>
       )}
-      {ctype && CLASS_ICON_PATH[ctype] && <ClassIcon ctype={ctype} />}
+      {/* a narrow row keeps its room for the name, which has the class's colour */}
+      {!isCompact && ctype && CLASS_ICON_PATH[ctype] && <ClassIcon ctype={ctype} />}
       {children}
     </div>
   );

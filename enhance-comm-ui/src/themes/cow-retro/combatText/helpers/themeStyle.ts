@@ -27,10 +27,10 @@ export const themeStyle = (style: CombatTextStylePatch, quality: number): Combat
   dropShadow: false,
 });
 
-/** A pref still at ECU's default takes the theme's; one the user set stays */
+/** A pref the user never set takes the theme's default */
 export const themePrefs = (prefs: CombatTextPrefs): CombatTextPrefs => {
   const untouched = Object.entries(THEME_PREFS).filter(
-    ([key]) => prefs[key] === COMBAT_TEXT_PREFS_CURRENT[key],
+    ([key]) => prefs[key] === COMBAT_TEXT_PREFS_CURRENT[key] && !prefs.edited.includes(key),
   );
   return { ...prefs, ...Object.fromEntries(untouched) };
 };

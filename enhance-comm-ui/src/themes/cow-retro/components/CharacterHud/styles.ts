@@ -1,28 +1,37 @@
-import { TEXT_OUTLINE } from '../../const/styles';
-
-const SLANT = '20deg';
+import { SLANT, TEXT_OUTLINE } from '../../const/styles';
 
 export const CHARACTER_HUD_STYLES = `
-.cow-character-hud { --plate-height: 38px; --foot-height: 20px; text-align: left; }
+.cow-character-hud { --plate-height: 38px; --foot-height: 20px; --foot-width: 196px; --face-width: 36px; --face-height: 30px; text-align: left; }
+.cow-character-hud.is-focused { --face-width: 62px; --face-height: calc(30px + var(--foot-height)); }
 
-/* name, level and server beside the head; what does not fit the line goes under it */
+/* the name beside the head */
 .cow-character-hud__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
-  width: 146px;
-  padding: 0 0 4px 52px;
+  width: 160px;
+  padding: 0 0 4px 42px;
   box-sizing: border-box;
-  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   line-height: 1.2;
   white-space: nowrap;
   ${TEXT_OUTLINE}
 }
-.cow-character-hud.is-focused .cow-character-hud__title { width: 100%; padding-left: 92px; }
-.cow-character-hud__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
-.cow-character-hud.is-focused .cow-character-hud__name { font-size: 18px; }
+.cow-character-hud.is-focused .cow-character-hud__title { width: 100%; padding-left: 92px; font-size: 18px; }
+
+/* level and server under the plate: below the face, or beside the watched one's foot */
+.cow-character-hud__where {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 8px;
+  display: flex;
+  gap: 5px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-character-hud.is-focused .cow-character-hud__where { left: calc(var(--foot-width) + 8px); }
 .cow-character-hud__server { color: var(--cow-accent); }
 .cow-character-hud__server.is-other { color: #f3a05d; }
 
@@ -39,6 +48,8 @@ export const CHARACTER_HUD_STYLES = `
   background: #000;
   transform: skewX(-${SLANT});
   transform-origin: 0 0;
+  /* or the portrait's slanted box would count as content to scroll to */
+  contain: layout;
 }
 .cow-character-hud.is-first .cow-character-hud__plate { border-radius: 8px 0 0 8px; padding-left: 8px; }
 .cow-character-hud.is-last .cow-character-hud__plate { border-radius: 0 8px 8px 0; padding-right: 8px; }
@@ -46,82 +57,41 @@ export const CHARACTER_HUD_STYLES = `
 .cow-character-hud__foot {
   position: absolute;
   inset: 0 auto auto 0;
-  width: 190px;
+  width: var(--foot-width);
   height: calc(var(--plate-height) + var(--foot-height));
   background: #000;
   border-radius: 0 0 8px 8px;
 }
 
-.cow-character-hud__face {
-  --face-height: 30px;
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: var(--face-height);
-  background: linear-gradient(160deg, var(--class-color), #23262c 75%);
-  border-radius: 3px;
-  /* cuts the sprite off at the slot's bottom only, the head may stick out above */
-  clip-path: inset(-60px -16px 0 -16px);
-}
-.cow-character-hud.is-focused .cow-character-hud__face {
-  --face-height: calc(30px + var(--foot-height));
-  width: 62px;
-}
-.cow-character-hud__face .cow-portrait {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%) skewX(${SLANT});
-  /* straightened about the slot's middle, so it stays centered in it */
-  transform-origin: 50% calc(100% - var(--face-height) / 2);
-}
-.cow-character-hud.is-unseen .cow-character-hud__face { filter: grayscale(1) brightness(0.6); }
+.cow-character-hud__bars { position: relative; flex: none; width: 110px; height: 30px; }
+.cow-character-hud.is-focused .cow-character-hud__bars { width: 232px; }
 
-.cow-character-hud__bars { position: relative; flex: none; width: 96px; height: 30px; }
-.cow-character-hud.is-focused .cow-character-hud__bars { width: 208px; }
-
-.cow-plate-bar {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 14px;
-  overflow: hidden;
-  background: #47484c;
+.cow-character-hud__missing {
+  height: 100%;
+  background: repeating-linear-gradient(90deg, #34363b 0 7px, #26282c 7px 14px);
   border-radius: 3px;
+  color: #c9ccd2;
+  font-size: 13px;
+  line-height: 30px;
+  text-align: center;
 }
-.cow-plate-bar.is-hp { --fill: linear-gradient(90deg, #00ff47, #b4f51a 60%, #f4ff00); }
-.cow-plate-bar.is-mp {
-  --fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
-  inset: auto 0 0 0;
-  height: 12px;
-}
+
+.cow-character-hud .cow-plate-bar { position: absolute; inset: 0 0 auto 0; height: 14px; }
+.cow-character-hud .cow-plate-bar.is-mp { inset: auto 0 0 0; height: 12px; }
 /* the watched one's HP fills the plate, then steps up to let MP in under it */
-.is-focused .cow-plate-bar.is-hp {
+.cow-character-hud.is-focused .cow-plate-bar.is-hp {
   height: 30px;
   clip-path: polygon(0 0, 100% 0, 100% 14px, 52% 14px, 50% 18px, 50% 100%, 0 100%);
 }
-.is-focused .cow-plate-bar.is-mp { left: 52%; }
-.cow-plate-bar__twin, .cow-plate-bar__fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--ratio) * 100%);
-}
-/* a drop snaps the bar and drains a white twin, a gain snaps a faded twin and fills the bar */
-.cow-plate-bar__twin { background: #fff; transition: width 600ms ease-out; }
-.cow-plate-bar__fill { background: var(--fill); transition: width 50ms ease-out; }
-.is-rising > .cow-plate-bar__twin { background: var(--fill); opacity: 0.5; transition-duration: 50ms; }
-.is-rising > .cow-plate-bar__fill { transition-duration: 600ms; }
+.cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; }
 
 .cow-character-hud__numbers {
   position: absolute;
   top: 33px;
   left: 0;
   color: #fff;
-  font-size: 15px;
+  font-size: 13px;
   line-height: 1;
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cow-plate-bar__twin, .cow-plate-bar__fill { transition: none; }
 }
 `;

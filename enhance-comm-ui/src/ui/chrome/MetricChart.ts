@@ -1,4 +1,5 @@
 import { getReact, e } from "../../host/react";
+import { chartSkin } from "../meter/chartSkin";
 
 export type ChartSeries = {
   label: string;
@@ -96,7 +97,8 @@ export function MetricChart(props: MetricChartProps): any {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#111";
+    const skin = chartSkin(canvas);
+    ctx.fillStyle = skin.background;
     ctx.fillRect(0, 0, width, height);
 
     let maxPoints = 0;
@@ -111,7 +113,7 @@ export function MetricChart(props: MetricChartProps): any {
 
     if (maxPoints < 2 || maxVal <= 0) {
       ctx.fillStyle = "#888";
-      ctx.font = "15px sans-serif";
+      ctx.font = `15px ${skin.fontFamily}`;
       ctx.textAlign = "center";
       ctx.fillText(emptyText, width / 2, height / 2);
       return;
@@ -169,7 +171,7 @@ export function MetricChart(props: MetricChartProps): any {
     }
 
     ctx.fillStyle = "#ccc";
-    ctx.font = "14px sans-serif";
+    ctx.font = `14px ${skin.fontFamily}`;
     ctx.textAlign = "left";
     const topLabel = props.normalize
       ? "100%"

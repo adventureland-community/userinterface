@@ -12,6 +12,8 @@ export type CombatTextPrefs = {
   baseSize: number;
   /** Global floater alpha 0–1. */
   alpha: number;
+  /** Last share of a floater's life it spends fading out (0 = solid until it is gone). */
+  fadeShare: number;
   /** Dim non-focus targets (NameplateSCT off-target appearance). */
   offTargetEnabled: boolean;
   /** Size multiplier for off-target floaters. */
@@ -61,6 +63,8 @@ export type CombatTextPrefs = {
   showDamage: boolean;
   showHeal: boolean;
   showMp: boolean;
+  /** Prefs set by hand: a theme's own default leaves these alone, whatever their value. */
+  edited: string[];
 };
 
 /**
@@ -77,6 +81,7 @@ export const COMBAT_TEXT_BASE_SIZE_REF = 14;
 export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
   baseSize: 10,
   alpha: 0.85,
+  fadeShare: 0.28,
   offTargetEnabled: false,
   offTargetSize: 0.65,
   offTargetAlpha: 0.55,
@@ -99,12 +104,14 @@ export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
   showDamage: true,
   showHeal: true,
   showMp: true,
+  edited: [],
 };
 
 /** Dense — smaller type, longer merge; clump merge still opt-in. */
 export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
   baseSize: 9,
   alpha: 0.75,
+  fadeShare: 0.28,
   offTargetEnabled: false,
   offTargetSize: 0.55,
   offTargetAlpha: 0.45,
@@ -127,6 +134,7 @@ export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
   showDamage: true,
   showHeal: true,
   showMp: true,
+  edited: [],
 };
 
 /**
@@ -155,6 +163,7 @@ export function normalizeCombatTextPrefs(
   return {
     baseSize: clamp(Number(o.baseSize), 8, 28),
     alpha: clamp(Number(o.alpha), 0.2, 1),
+    fadeShare: clamp(o.fadeShare == null ? d.fadeShare : Number(o.fadeShare), 0, 0.9),
     offTargetEnabled: o.offTargetEnabled === true,
     offTargetSize: clamp(Number(o.offTargetSize), 0.3, 1),
     offTargetAlpha: clamp(Number(o.offTargetAlpha), 0.2, 1),
@@ -186,6 +195,7 @@ export function normalizeCombatTextPrefs(
     showDamage: o.showDamage !== false,
     showHeal: o.showHeal !== false,
     showMp: o.showMp !== false,
+    edited: Array.isArray(o.edited) ? o.edited.filter((key) => key in d) : [],
   };
 }
 

@@ -11,12 +11,4 @@ export const PORTRAIT_STYLES = `
   justify-content: center;
   overflow: visible;
 }
-/* stacked 2px shadows draw a hard edge that follows the sprite's shape */
-.cow-portrait.is-focused {
-  filter:
-    drop-shadow(2px 0 0 var(--cow-neon))
-    drop-shadow(-2px 0 0 var(--cow-neon))
-    drop-shadow(0 2px 0 var(--cow-neon))
-    drop-shadow(0 -2px 0 var(--cow-neon));
-}
 `;

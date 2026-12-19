@@ -127,13 +127,13 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         label: "Themes",
         detail:
-          "Settings → Comm UI → Theme switches between ECU and Cow Retro at once. Cow Retro can use any font installed on your device.",
+          "Settings → Comm UI → Theme switches between ECU and Cow Retro at once. Cow Retro can use any font installed on your device, picked from a list in Chrome and Edge.",
         kind: "feature",
       },
       {
         label: "Cow Retro",
         detail:
-          "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, and combat text with game icons that never overlaps.",
+          "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons that never overlaps. Opacity and fade-out are under Settings → Drawings → Combat text.",
         kind: "feature",
       },
       {

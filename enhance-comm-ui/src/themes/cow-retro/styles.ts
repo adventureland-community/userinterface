@@ -1,8 +1,11 @@
 import { CHARACTER_HUD_STYLES } from './components/CharacterHud/styles';
 import { NAME_ROW_STYLES } from './components/NameRow/styles';
+import { PLATE_BAR_STYLES } from './components/PlateBar/styles';
+import { PLATE_FACE_STYLES } from './components/PlateFace/styles';
 import { PORTRAIT_STYLES } from './components/Portrait/styles';
-import { STAGGER_BAR_STYLES } from './components/StaggerBar/styles';
 import { UNIT_VITALS_STYLES } from './components/UnitVitals/styles';
+import { HUD_STYLES } from './hudStyles';
+import { PANEL_STYLES } from './panelStyles';
 
 const THEME = 'html[data-ecu-theme="cow-retro"]';
 
@@ -12,10 +15,10 @@ ${THEME} {
   --cow-panel: rgb(21 24 29 / 0.94);
   --cow-accent: #e6ff3c;
   --cow-neon: #f6ff00;
-  --cow-hp-fill: linear-gradient(90deg, #ff6a14, #ffd630);
-  --cow-hp-glow: #ff961e;
   --cow-monster: #ff4f6d;
-  --cow-mp: #3fa9ff;
+  --cow-hp-fill: linear-gradient(90deg, #00ff47, #b4f51a 60%, #f4ff00);
+  --cow-mp-fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
+  --ecu-chart-bg: #0b0d10;
 }
 `;
 
@@ -90,7 +93,6 @@ ${THEME} .ecu-roster-party-name,
 ${THEME} .comm-pos-serverInfo button,
 ${THEME} .comm-pos-toggles button,
 ${THEME} .comm-pos-threat,
-${THEME} .comm-minimap,
 ${THEME} .comm-bag-panel,
 ${THEME} .comm-mail,
 ${THEME} .comm-mail__chrome,
@@ -122,9 +124,7 @@ ${THEME} .ecu-cooltip h4 { color: var(--cow-accent) !important; }
 ${THEME} .ecu-settings-sec { border-color: rgb(230 255 60 / 0.3); }
 ${THEME} .ecu-settings-nav-btn[aria-pressed="true"],
 ${THEME} .ecu-settings-nav-sub.is-active,
-${THEME} .ecu-settings-seg button.is-on,
-${THEME} .BankPanel-seg button.is-on,
-${THEME} .MarketPanel-seg button.is-on {
+${THEME} .ecu-settings-seg button.is-on {
   background: var(--cow-accent);
   border-color: var(--cow-accent);
   border-radius: 0;
@@ -149,12 +149,15 @@ ${THEME} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6)
 export const STYLES = [
   PALETTE,
   FONT_WEIGHT,
-  STAGGER_BAR_STYLES,
   PORTRAIT_STYLES,
+  PLATE_BAR_STYLES,
+  PLATE_FACE_STYLES,
   NAME_ROW_STYLES,
   UNIT_VITALS_STYLES,
   CHARACTER_HUD_STYLES,
   CHARACTER_STRIP,
   ACTION_BAR,
   PANELS,
+  PANEL_STYLES,
+  HUD_STYLES,
 ].join('\n');

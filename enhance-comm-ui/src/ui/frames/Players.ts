@@ -48,9 +48,9 @@ import {
 } from "../../lib/frameSizes";
 import { detectViewportProfile } from "../../lib/viewport";
 
-/** Themed chips carry a portrait: two wide ones fit where three plain ones do. */
-const THEMED_CHIP_WIDTH = 248;
-const THEMED_MAX_COLS = 2;
+/** Themed chips carry a portrait; a theme's CSS must let the panel grow to three of them. */
+const THEMED_CHIP_WIDTH = 210;
+const THEMED_MAX_COLS = 3;
 /** Phone roster — two narrower columns so the world stays visible. */
 const PHONE_CHIP_WIDTH = 152;
 const PHONE_MAX_COLS = 2;

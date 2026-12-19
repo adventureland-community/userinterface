@@ -6,6 +6,8 @@ import {
   type TextNodeLike,
 } from '../../../host/nameplateStyle';
 import { resolveClassColor } from '../../../lib/colors';
+import { GAME_FONT } from '../../const/theme';
+import { themeFont } from '../../helpers/themeFont';
 import { themeFontWeight } from '../../helpers/themeFontWeight';
 import type { TNameplateTheme } from '../../types';
 import { pixiFont } from '../helpers/pixiFont';
@@ -18,13 +20,15 @@ const STOCK_FONT_SIZE = 64;
 const INK = 0x0b0d10;
 const INK_CSS = '#0b0d10';
 const OUTLINE_WIDTH = 2;
-const TAG_HEIGHT = 14;
+const TAG_HEIGHT = 10;
 // below the middle of the name
 const ONLINE_LINE_OFFSET = 5;
-// a little larger than stock's, the pixel font reads small
-const NAME_SCALE = 1.25;
-const TAG_PADDING = 7;
+// the pixel font reads small at stock's size
+const PIXEL_NAME_SCALE = 1.25;
+const TAG_PADDING = 4;
 const TAG_SLANT = 2;
+// combat text counts up from 0, and far from here
+const ABOVE_COMBAT_TEXT = 1e9;
 
 type TText = TextNodeLike & {
   x: number;
@@ -85,10 +89,10 @@ const styleText = (text: TText, fill: string, outlineWidth: number) => {
 
 /** Grows the name about its middle, and moves the level and class letter out of its way */
 const growName = (name: TText, labels: TText[]) => {
-  const growth = (name.width * (NAME_SCALE - 1)) / 2;
-  name.y -= (textVisualHeight(name) * (NAME_SCALE - 1)) / 2;
-  name.scale.x *= NAME_SCALE;
-  name.scale.y *= NAME_SCALE;
+  const growth = (name.width * (PIXEL_NAME_SCALE - 1)) / 2;
+  name.y -= (textVisualHeight(name) * (PIXEL_NAME_SCALE - 1)) / 2;
+  name.scale.x *= PIXEL_NAME_SCALE;
+  name.scale.y *= PIXEL_NAME_SCALE;
   labels.forEach((label) => (label.x += Math.sign(label.x - name.x) * growth));
 };
 
@@ -97,9 +101,7 @@ const drawTag = (tag: TGraphics, name: TText, middle: number, color: string) => 
   const half = name.width / 2 + TAG_PADDING;
   const top = middle - TAG_HEIGHT / 2;
   const bottom = middle + TAG_HEIGHT / 2;
-  tag.lineStyle(1, INK);
-  tag.beginFill(toTint(color));
-  tag.drawPolygon([
+  const shape = [
     name.x - half + TAG_SLANT,
     top,
     name.x + half,
@@ -108,8 +110,25 @@ const drawTag = (tag: TGraphics, name: TText, middle: number, color: string) => 
     bottom,
     name.x - half,
     bottom,
-  ]);
-  tag.endFill();
+  ];
+  // the fill goes over the outline, which keeps its outer half
+  for (const outlineWidth of [2, 0]) {
+    tag.lineStyle(outlineWidth, INK);
+    tag.beginFill(toTint(color));
+    tag.drawPolygon([...shape]);
+    tag.endFill();
+  }
+};
+
+/** Combat text passes behind the names, and other names behind the own ones */
+const raiseAboveCombatText = (root: TextNodeLike, isOwn: boolean) => {
+  const { use_layers: usesLayers, text_layer: layer } = window as any;
+  if (!layer) return;
+  const node = root as Record<string, unknown>;
+  if (usesLayers) node.parentGroup = layer;
+  node.displayGroup = layer;
+  node.zIndex = ABOVE_COMBAT_TEXT + Number(isOwn);
+  node.zOrder = -(node.zIndex as number);
 };
 
 const drawOnlineLine = (line: TGraphics, name: TText, middle: number) => {
@@ -140,12 +159,13 @@ export const nameplate: TNameplateTheme = {
 
     const isOnline = removeNameBand(plate);
     const color = resolveClassColor(ctype);
-    growName(name, labels);
+    if (themeFont() === GAME_FONT) growName(name, labels);
     labels.forEach((label) => styleText(label, '#ffffff', OUTLINE_WIDTH));
     const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH);
     const backdrop = new Graphics();
     if (isOwn) drawTag(backdrop, name, middle, color);
     else if (isOnline) drawOnlineLine(backdrop, name, middle);
     plate.addChildAt(backdrop, 0);
+    raiseAboveCombatText(root, isOwn);
   },
 };

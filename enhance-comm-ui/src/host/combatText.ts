@@ -93,7 +93,7 @@ export type FloaterMeta = {
   /** First merge time — drives the one-time x1.5 grow. */
   mergedAt?: number;
   /** Count-up from the shown total to the merged total. */
-  count?: { from: number; to: number; last: number; startMs: number };
+  count?: { from: number; to: number; last: number; startMs: number; drawnMs?: number };
   baseScale: number;
   qualityScale: number;
   /** Resolved SCT color key (`damage`, `crit`, hex, …). */
@@ -379,9 +379,24 @@ function nextFloaterId(): string {
   return "ecu-ft-" + floaterSeq;
 }
 
+// Past this the pictures get costly, and only a very close zoom would show it.
+const MAX_THEMED_QUALITY = 5;
+/** Largest scale a themed label settles at. */
+const LARGEST_LABEL_SCALE = 1.5;
+
+/** Pixels drawn per map pixel; a text shown larger than it was drawn looks blurry. */
 function textQuality(): number {
-  const q = host().text_quality;
-  return typeof q === "number" && q > 0 ? q : 1;
+  const w = host();
+  const stock =
+    typeof w.text_quality === "number" && w.text_quality > 0 ? w.text_quality : 1;
+  // ECU's own outlines are tuned for the stock quality.
+  if (!combatTheme()) return stock;
+  const { map, renderer } = window as any;
+  const zoom = (Number(map?.scale?.x) || 1) * (Number(renderer?.resolution) || 1);
+  return Math.max(
+    stock,
+    Math.min(MAX_THEMED_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE)),
+  );
 }
 
 function destroyFloater(text: FloaterText): void {
@@ -438,6 +453,8 @@ const BLAST_Z_BOOST = 1e6;
 const MERGE_GROW = 1.5;
 const MERGE_GROW_MS = 160;
 const MERGE_COUNT_MS = 220;
+/** Each step of a count-up draws the text anew, so not more often than the eye needs. */
+const MERGE_COUNT_STEP_MS = 33;
 
 function easeOut(p: number): number {
   return 1 - (1 - p) ** 3;
@@ -466,6 +483,8 @@ function applyMergeCount(text: FloaterText, meta: FloaterMeta, nowMs: number): v
   const c = meta.count;
   if (!c) return;
   const p = Math.min(1, (nowMs - c.startMs) / MERGE_COUNT_MS);
+  if (p < 1 && c.drawnMs != null && nowMs - c.drawnMs < MERGE_COUNT_STEP_MS) return;
+  c.drawnMs = nowMs;
   const e = easeOut(p);
   const total = Math.round(c.from + (c.to - c.from) * e);
   const label =
@@ -524,7 +543,7 @@ function applyMotion(text: FloaterText, nowMs: number): boolean {
     floatPopScale(age, meta.crit) *
     (meta.thrown ? floatExitScale(t) : 1);
   setScale(text, s);
-  text.alpha = floatAlpha(t) * (meta.alphaMul ?? 1);
+  text.alpha = floatAlpha(t, 1 - combatTextPrefs().fadeShare) * (meta.alphaMul ?? 1);
   placeCritBg(text, meta, s);
   return false;
 }
@@ -1639,7 +1658,7 @@ function nameplateBoxes(): TBox[] {
     const { x, y } = entityWorldXY(entity);
     const top = y - ((entity.aheight || entity.height || 20) as number);
     const name = entity.type === "character" ? String(entity.name ?? "") : "";
-    out.push({ x, y: top, w: Math.max(28, name.length * 5), h: 10 });
+    out.push({ x, y: top, w: Math.max(28, name.length * 6 + 10), h: 10 });
   }
   return out;
 }
@@ -2128,6 +2147,8 @@ function addOrphanFloater(
   text.x = meta.followX + meta.jitterX;
   text.y = meta.followY;
   setScale(text, meta.baseScale * meta.qualityScale);
+  // A theme seats it in the next tick; until then it would flash on the raw hit point.
+  if (combatTheme()) text.visible = false;
   parent?.addChild?.(text);
   orphanFloaters.add(text);
   ensureOrphanTicker();

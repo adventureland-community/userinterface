@@ -42,10 +42,10 @@ export function floatEaseOutQuad(t: number): number {
 }
 
 /** Two-stage alpha: readable longer, then a clean exit. */
-export function floatAlpha(t: number): number {
+export function floatAlpha(t: number, fadeStart = FLOAT_FADE_START): number {
   const u = Math.min(1, Math.max(0, t));
-  if (u < FLOAT_FADE_START) return 1;
-  return Math.max(0, 1 - (u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
+  if (u < fadeStart || fadeStart >= 1) return 1;
+  return Math.max(0, 1 - (u - fadeStart) / (1 - fadeStart));
 }
 
 /** Crit pop: bigger and a touch longer (Genshin crit "slam"). */

@@ -3,6 +3,11 @@ export const THEME_IDS = ['ecu', 'cow-retro'] as const;
 
 export type TThemeId = (typeof THEME_IDS)[number];
 
+/** Close to Inpin Hongmengti, and part of Windows and macOS; elsewhere the game's font steps in */
+export const DEFAULT_THEME_FONT = 'Arial Black';
+/** the page's own web font */
+export const GAME_FONT = 'pixel';
+
 const MAX_FONT_LENGTH = 64;
 
 export const normalizeThemeId = (value: unknown): TThemeId =>

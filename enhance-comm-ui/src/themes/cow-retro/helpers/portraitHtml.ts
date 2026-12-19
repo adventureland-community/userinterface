@@ -4,6 +4,8 @@ export type TLook = { skin?: string; cx?: any; rip?: boolean };
 const SHOWN_HEIGHT = 28;
 const FULL_HEIGHT = 42;
 const MONSTER_SCALE = 1.5;
+// from here on, a larger portrait also enlarges small monsters
+const MONSTER_BASE_SIZE = 48;
 // sheet rows, as the client picks them
 const FACING_DOWN = 0;
 const FACING_RIGHT = 2;
@@ -24,10 +26,11 @@ export const characterPortraitHtml = ({ skin, cx, rip }: TLook, size: number) =>
   return window.sprite(skin, options) || '';
 };
 
-/** A whole monster, shrunk to fit; small ones stay small */
+/** A whole monster, shrunk to fit; small ones stay smaller than big ones */
 export const monsterPortraitHtml = (mtype: string, size: number) => {
   if (typeof window.sprite !== 'function') return '';
-  const options = { scale: MONSTER_SCALE, full: true, overflow: true, j: FACING_RIGHT };
+  const scale = MONSTER_SCALE * Math.max(1, size / MONSTER_BASE_SIZE);
+  const options = { scale, full: true, overflow: true, j: FACING_RIGHT };
   const html = window.sprite(mtype, options) || '';
   const box = /height: ?([\d.]+)px; width: ?([\d.]+)px/.exec(html);
   if (!box) return html;

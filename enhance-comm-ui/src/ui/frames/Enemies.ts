@@ -1,5 +1,7 @@
 import { e } from "../../host/react";
+import { findEntityById } from "../../host/al";
 import { setXTarget } from "../../host/icons";
+import { resolveClassColor } from "../../lib/colors";
 import { InspectButton } from "../chrome/InspectButton";
 import { aggroedMonsters, shouldSquash } from "../../queries/entities";
 import type { EntityLike } from "../../host/globals";
@@ -36,14 +38,19 @@ type EnemyGroup = {
 /**
  * Collapse monsters that share mtype and a 5%-quantized HP bucket.
  * Bar and click use the lowest-HP member so urgency stays visible.
+ * `byTarget` keeps apart those on different targets, for rows that name the target.
  */
-function groupIdenticalEnemies(enemies: EntityLike[]): EnemyGroup[] {
+export function groupIdenticalEnemies(
+  enemies: EntityLike[],
+  byTarget = false,
+): EnemyGroup[] {
   const buckets: Record<string, EntityLike[]> = {};
   const order: string[] = [];
   for (let i = 0; i < enemies.length; i++) {
     const enemy = enemies[i];
     const mtype = enemy.mtype || "?";
-    const key = `${mtype}@${hpBucket(enemy)}`;
+    const key =
+      `${mtype}@${hpBucket(enemy)}` + (byTarget ? `>${enemy.target ?? ""}` : "");
     if (!buckets[key]) {
       buckets[key] = [];
       order.push(key);
@@ -100,7 +107,7 @@ export function Enemies(props: EnemiesProps): any {
     squashEnemiesCounts[mtype] = (squashEnemiesCounts[mtype] || 0) + 1;
   }
 
-  const groups = groupIdenticalEnemies(importantEnemies);
+  const groups = groupIdenticalEnemies(importantEnemies, themed);
   const maxGroupsToShow = 10;
   const shown = groups.slice(0, maxGroupsToShow);
   let moreEnemiesCount = 0;
@@ -126,6 +133,8 @@ export function Enemies(props: EnemiesProps): any {
     e(
       "div",
       {
+        // Themed like the party headings.
+        className: "ecu-roster-party-name",
         style: {
           fontSize: TYPE.secondary,
           color: "#ccc",
@@ -153,7 +162,11 @@ export function Enemies(props: EnemiesProps): any {
         const focus = group.focus;
         const count = group.members.length;
         const selected = groupContainsId(group, props.selectedEntity);
-        const label = focus.name || focus.mtype || focus.id;
+        const mobName = focus.name || focus.mtype || focus.id;
+        // A themed row has the mob's portrait, so its text tells whom it is after.
+        const target =
+          themed && focus.target != null ? String(focus.target) : "";
+        const label = target ? `→ ${target}` : mobName;
         const nameRow = [
           e(InspectButton, { key: "inspect", entity: focus, compact: true }),
           e(
@@ -163,6 +176,9 @@ export function Enemies(props: EnemiesProps): any {
               style: {
                 overflow: "hidden",
                 textOverflow: "ellipsis",
+                color: target
+                  ? resolveClassColor(findEntityById(target)?.ctype, "#f4f4f4")
+                  : undefined,
                 ...PIXEL_TEXT,
               },
             },
@@ -188,6 +204,7 @@ export function Enemies(props: EnemiesProps): any {
           "div",
           {
             key: group.key,
+            title: target ? `${mobName} → ${target}` : undefined,
             style: {
               position: "relative",
               flex: "0 0 auto",
