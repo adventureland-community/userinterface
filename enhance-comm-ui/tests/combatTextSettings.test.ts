@@ -73,6 +73,12 @@ describe("normalizeCombatTextPrefs", () => {
     assert.equal(normalizeCombatTextPrefs({ classColors: false }).classColors, false);
   });
 
+  it("keeps the debuffs switched by hand, and nothing else in their place", () => {
+    assert.deepEqual(normalizeCombatTextPrefs({}).debuffs, {});
+    const debuffs = { stunned: false, penalty_cd: true, cursed: "yes" };
+    assert.deepEqual(normalizeCombatTextPrefs({ debuffs }).debuffs, { stunned: false, penalty_cd: true });
+  });
+
   it("treats missing clumpMerge as off (opt-in)", () => {
     const n = normalizeCombatTextPrefs({ baseSize: 10 });
     assert.equal(n.clumpMerge, false);

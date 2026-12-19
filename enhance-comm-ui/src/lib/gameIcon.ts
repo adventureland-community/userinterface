@@ -212,6 +212,13 @@ export function isConditionDebuff(key: string): boolean {
   return !!(def && def.debuff);
 }
 
+/** Whether the game client lists it: it skips a penalty cooldown, for one. */
+export function isConditionShownByClient(key: string): boolean {
+  const G = getG();
+  const def = G?.conditions?.[canonicalAbilityId(key)] || G?.conditions?.[key];
+  return !!def?.ui;
+}
+
 export function conditionKind(key: string): "buff" | "debuff" {
   return isConditionDebuff(key) ? "debuff" : "buff";
 }

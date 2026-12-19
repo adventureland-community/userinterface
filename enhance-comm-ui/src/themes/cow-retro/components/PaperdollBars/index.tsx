@@ -3,6 +3,7 @@ import { e } from '../../../../host/react';
 import { resolveClassColor } from '../../../../lib/colors';
 import { formatCompactNumber } from '../../../../lib/format';
 import type { TLook } from '../../helpers/portraitHtml';
+import { GainPluses } from '../GainPluses';
 import { PlateBar } from '../PlateBar';
 import { PlateFace } from '../PlateFace';
 
@@ -45,6 +46,7 @@ export const PaperdollBars = ({ entity, maxXp }: TPaperdollBarsProps) => {
               <PlateBar kind={isMonster ? 'monster' : 'hp'} value={hp} max={maxHp} hasLabel />
             </div>
             {!!maxMp && <PlateBar kind="mp" value={mp} max={maxMp} hasLabel />}
+            {!isMonster && <GainPluses {...entity} />}
           </div>
           {hasXp && (
             <PlateBar kind="xp" value={xp} max={maxXp}>

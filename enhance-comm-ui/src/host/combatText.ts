@@ -62,7 +62,11 @@ import {
   type CombatTextStylePatch,
   floatTextTint,
 } from "../lib/floatTextStyle";
-import { conditionDisplayName, isConditionDebuff } from "../lib/gameIcon";
+import {
+  conditionDisplayName,
+  isConditionDebuff,
+  isConditionShownByClient,
+} from "../lib/gameIcon";
 import { activeTheme } from "../themes";
 import { dressFloater, dressOf } from "../themes/combatText/helpers/dressFloater";
 import {
@@ -1857,10 +1861,14 @@ type EffectRow = { text?: FloaterText; shown: string; known: Set<string>; lastHi
 const effectRows = new Map<EntityLike, EffectRow>();
 let effectRaf = 0;
 
-/** Active debuff keys on the entity (burn has its own foot label). */
+/** Debuff keys on the entity that combat text tells about (burn has its own foot label). */
 function activeDebuffs(entity: EntityLike): string[] {
   const s = (entity.s || {}) as Record<string, unknown>;
-  return Object.keys(s).filter((k) => k !== "burned" && s[k] && isConditionDebuff(k));
+  const { debuffs } = combatTextPrefs();
+  return Object.keys(s).filter(
+    (k) =>
+      k !== "burned" && s[k] && isConditionDebuff(k) && (debuffs[k] ?? isConditionShownByClient(k)),
+  );
 }
 
 function watchEffects(entity: EntityLike): void {

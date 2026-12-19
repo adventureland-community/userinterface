@@ -26,6 +26,7 @@ import {
   type TLabel,
 } from "../src/lib/floatTextLayout";
 import { themePrefs } from "../src/themes/cow-retro/combatText";
+import { nextGainPluses } from "../src/themes/cow-retro/helpers/gainPluses";
 
 const label = (w: number, important = true): TLabel => ({
   key: {},
@@ -249,6 +250,29 @@ describe("cow retro style", () => {
     // Set by hand to the very value ECU ships.
     const edited = { ...COMBAT_TEXT_PREFS_CURRENT, edited: ["alpha"] };
     assert.equal(themePrefs(edited).alpha, COMBAT_TEXT_PREFS_CURRENT.alpha);
+  });
+});
+
+describe("cow retro plus signs", () => {
+  const full = nextBarSlide(null, 500, 1000, 0);
+  const gain = nextBarSlide(full, 800, 1000, 1000);
+
+  it("come with a gain, on the filled part, and not with a loss", () => {
+    assert.equal(nextGainPluses(null, full), null);
+    assert.equal(nextGainPluses(null, nextBarSlide(full, 300, 1000, 1000)), null);
+    const { pluses } = nextGainPluses(null, gain)!;
+    assert.ok([2, 3].includes(pluses.length), `${pluses.length} pluses`);
+    assert.ok(pluses.every(({ left }) => left >= 0 && left <= 80));
+  });
+
+  it("finish when a hit or another heal follows at once", () => {
+    const first = nextGainPluses(null, gain);
+    const hit = nextBarSlide(gain, 600, 1000, 1100);
+    assert.equal(nextGainPluses(first, hit), first);
+    const heal = nextBarSlide(hit, 900, 1000, 1200);
+    assert.equal(nextGainPluses(first, heal), first);
+    const later = nextBarSlide(heal, 1000, 1000, 2000);
+    assert.notEqual(nextGainPluses(first, later), first);
   });
 });
 

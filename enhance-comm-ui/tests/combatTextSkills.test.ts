@@ -111,6 +111,7 @@ describe("burn under the feet", () => {
       patchSettings({ combatText: { ...COMBAT_TEXT_PREFS_CURRENT, motion: "seated" } });
       const win = (globalThis as any).window;
       const { mob0, mob1 } = win.entities;
+      win.G.conditions = { stunned: { name: "Stunned", debuff: true, ui: true } };
       const frames: ((now: number) => void)[] = [];
       win.requestAnimationFrame = (fn: (now: number) => void) => frames.push(fn);
       const step = () => frames.splice(0).forEach((fn) => fn(0));
@@ -129,6 +130,35 @@ describe("burn under the feet", () => {
       const flame = total.children.at(-1);
       assert.ok(flame.x < -100, `flame at ${flame.x}, over the number`);
     });
+  });
+});
+
+describe("debuff callouts", () => {
+  const calloutsWith = (debuffs: Record<string, boolean>) => {
+    let callouts: string[] = [];
+    withFight(({ draw, texts }) => {
+      patchSettings({ combatText: { ...COMBAT_TEXT_PREFS_CURRENT, debuffs } });
+      const win = (globalThis as any).window;
+      const { mob0 } = win.entities;
+      const frames: ((now: number) => void)[] = [];
+      win.requestAnimationFrame = (fn: (now: number) => void) => frames.push(fn);
+      win.G.conditions = {
+        penalty_cd: { name: "Penalty Cooldown", debuff: true },
+        stunned: { name: "Stunned", debuff: true, ui: true },
+      };
+      mob0.s = { penalty_cd: { ms: 3000 }, stunned: { ms: 3000 } };
+      draw("-10", "mob0");
+      frames.splice(0).forEach((fn) => fn(0));
+      callouts = texts().filter((text) => !/\d/.test(text));
+      const icons = mob0.children.flatMap(({ text }: FakeText) => [...text]);
+      assert.equal(icons.length, callouts.length, "as many icons under the feet as names");
+    });
+    return callouts.map((text) => text.slice(text.indexOf(" ") + 1));
+  };
+
+  it("leave out what the client hides, until told otherwise", () => {
+    assert.deepEqual(calloutsWith({}), ["STUNNED"]);
+    assert.deepEqual(calloutsWith({ penalty_cd: true, stunned: false }), ["PENALTY COOLDOWN"]);
   });
 });
 

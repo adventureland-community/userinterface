@@ -1,5 +1,6 @@
 import { CHARACTER_DOLL_STYLES } from './components/CharacterDoll/styles';
 import { CHARACTER_HUD_STYLES } from './components/CharacterHud/styles';
+import { GAIN_PLUSES_STYLES } from './components/GainPluses/styles';
 import { NAME_ROW_STYLES } from './components/NameRow/styles';
 import { PAPERDOLL_BARS_STYLES } from './components/PaperdollBars/styles';
 import { PLATE_BAR_STYLES } from './components/PlateBar/styles';
@@ -157,6 +158,7 @@ export const STYLES = [
   FONT_WEIGHT,
   PORTRAIT_STYLES,
   PLATE_BAR_STYLES,
+  GAIN_PLUSES_STYLES,
   PLATE_FACE_STYLES,
   NAME_ROW_STYLES,
   UNIT_VITALS_STYLES,

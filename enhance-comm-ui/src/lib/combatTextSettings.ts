@@ -65,6 +65,8 @@ export type CombatTextPrefs = {
   blastMotion: CombatTextBlastMotion;
   /** Debuff icons under the feet (pop the name once, icon until it wears off). */
   effectIcons: boolean;
+  /** Debuffs switched on or off by hand; the others show if the game client shows them. */
+  debuffs: Record<string, boolean>;
   /** Burn: running total under the feet + finale. Off = plain burn ticks. */
   burnFootLabel: boolean;
   /** Source icons (💉 🏹 🧪) and ✦ sparkles on heals. */
@@ -114,6 +116,7 @@ export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
   packMinTargets: 2,
   blastMotion: "away",
   effectIcons: true,
+  debuffs: {},
   burnFootLabel: true,
   healIcons: true,
   critBackdropAlpha: 0.36,
@@ -148,6 +151,7 @@ export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
   packMinTargets: 2,
   blastMotion: "away",
   effectIcons: true,
+  debuffs: {},
   burnFootLabel: true,
   healIcons: true,
   critBackdropAlpha: 0.36,
@@ -212,6 +216,9 @@ export function normalizeCombatTextPrefs(
         ? o.blastMotion
         : "away",
     effectIcons: o.effectIcons !== false,
+    debuffs: Object.fromEntries(
+      Object.entries(o.debuffs ?? {}).filter(([, isShown]) => typeof isShown === "boolean"),
+    ),
     burnFootLabel: o.burnFootLabel !== false,
     healIcons: o.healIcons !== false,
     critBackdropAlpha: clamp(

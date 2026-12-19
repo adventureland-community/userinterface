@@ -1,6 +1,7 @@
 import { e } from '../../../../host/react';
 import { resolveClassColor } from '../../../../lib/colors';
 import type { TCharacterHudProps } from '../../../types';
+import { GainPluses } from '../GainPluses';
 import { PlateBar } from '../PlateBar';
 import { PlateFace } from '../PlateFace';
 
@@ -48,6 +49,7 @@ export const CharacterHud = ({
         <div className="cow-character-hud__bars">
           {entity && <PlateBar kind="hp" value={entity.hp} max={entity.max_hp} />}
           {entity && <PlateBar kind="mp" value={entity.mp} max={entity.max_mp} />}
+          {entity && <GainPluses {...entity} />}
           {/* out of sight: empty bars or a grey face would look dead */}
           {!entity && <div className="cow-character-hud__missing">Missing</div>}
           {isFocused && entity && (

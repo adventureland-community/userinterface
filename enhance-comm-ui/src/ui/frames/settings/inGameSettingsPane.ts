@@ -3,7 +3,13 @@
  * Persistence is vizSettings; this pane is checkboxes + tags only.
  */
 
+import { getG } from "../../../host/al";
 import { e, getReact } from "../../../host/react";
+import {
+  conditionDisplayName,
+  isConditionDebuff,
+  isConditionShownByClient,
+} from "../../../lib/gameIcon";
 import { getSettings, patchSettings } from "../../../lib/settings";
 import { activeTheme } from "../../../themes";
 import {
@@ -83,7 +89,7 @@ function combatTextMatches(query: string): boolean {
   return (
     "combat text damage floater floating sct hit numbers " +
     "base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct " +
-    "aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison freeze callouts class color backdrop"
+    "aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison freeze penalty cooldown hide callouts class color backdrop"
   ).includes(q);
 }
 
@@ -149,6 +155,55 @@ const MOTION_LABELS: Record<CombatTextMotion, string> = {
   fountain: "Fountain",
   seated: "Own spot",
 };
+
+/** A button per debuff of the game, on while combat text shows it. */
+function debuffsRow(ct: CombatTextPrefs, bump: () => void): any {
+  const debuffs = Object.keys(getG()?.conditions ?? {})
+    // Burn has a setting of its own.
+    .filter((id) => id !== "burned" && isConditionDebuff(id))
+    .map((id) => ({
+      id,
+      name: conditionDisplayName(id),
+      isShown: ct.debuffs[id] ?? isConditionShownByClient(id),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return e(
+    "div",
+    { key: "ct-debuffs", className: "ecu-settings-row", style: { display: "block" } },
+    e(
+      "div",
+      { className: "ecu-settings-row-copy" },
+      e("span", { className: "ecu-settings-row-label" }, "Debuffs to show"),
+      e(
+        "span",
+        { className: "ecu-settings-help" },
+        "Click to show or hide one in combat text. Until you do, those the game itself hides are off, like Penalty Cooldown.",
+      ),
+    ),
+    e(
+      "div",
+      {
+        className: "ecu-settings-seg",
+        role: "group",
+        "aria-label": "Debuffs to show",
+        style: { flexWrap: "wrap", gap: "4px", marginTop: "6px", padding: "4px" },
+      },
+      ...debuffs.map(({ id, name, isShown }) =>
+        e(
+          "button",
+          {
+            key: id,
+            type: "button",
+            className: isShown ? "is-on" : "",
+            "aria-pressed": isShown ? "true" : "false",
+            onClick: () => patchCombatText({ debuffs: { ...ct.debuffs, [id]: !isShown } }, bump),
+          },
+          name,
+        ),
+      ),
+    ),
+  );
+}
 
 function renderCombatTextKnobRows(bump: () => void): any[] {
   // What is drawn, so a theme's default is not shown as ECU's.
@@ -450,6 +505,7 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       (next) => patchCombatText({ effectIcons: next }, bump),
       { help: "Debuffs (stun, poison, …) pop their name once, then sit as an icon under the feet until they wear off." },
     ),
+    ct.effectIcons !== false && debuffsRow(ct, bump),
     settingsCheckboxRow(
       "ct-heal-icons",
       "Icons + heal sparkles",
