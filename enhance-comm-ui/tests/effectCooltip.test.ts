@@ -4,10 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import type { EntityLike } from "../src/host/globals";
-import {
-  effectCooltipHtml,
-  effectListCooltipHtml,
-} from "../src/ui/chrome/effectCooltip";
+import { effectCooltipHtml } from "../src/ui/chrome/effectCooltip";
 import type { BuiltEffect } from "../src/ui/chrome/effectsModel";
 
 type Win = typeof globalThis & {
@@ -26,26 +23,6 @@ function install(
     },
   };
 }
-
-describe("effectListCooltipHtml", () => {
-  afterEach(() => {
-    delete (globalThis as Win).window;
-  });
-
-  it("lists what +N hides, with kind, owner and time", () => {
-    install({ cursed: { name: "Cursed", debuff: true, duration: 5000 } });
-    const entity = { id: "1", name: "<Brick>", s: {} } as EntityLike;
-    const effects = [
-      { id: "cursed", skin: "x", type: "condition" as const, debuff: true, ms: 4000, entity },
-      { id: "aura", skin: "y", type: "condition" as const, name: "Glow", entity },
-    ];
-    const html = effectListCooltipHtml(effects, true);
-    assert.match(html, /2 more/);
-    assert.match(html, /Debuff · &lt;Brick&gt; · 4s</);
-    assert.match(html, /Glow/);
-    assert.doesNotMatch(effectListCooltipHtml(effects), /Brick/);
-  });
-});
 
 describe("effectCooltipHtml", () => {
   afterEach(() => {

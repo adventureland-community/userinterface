@@ -40,6 +40,7 @@ export const CharacterHud = ({
       <div className="cow-character-hud__plate">
         {isFocused && <div className="cow-character-hud__foot" />}
         <PlateFace
+          entity={entity}
           look={character}
           size={PORTRAIT_SIZE[isFocused ? 'focused' : 'idle']}
           color={resolveClassColor(character.ctype)}

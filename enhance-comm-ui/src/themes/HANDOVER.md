@@ -31,8 +31,8 @@ ECU's components ask `activeTheme()` for a part, and draw their own look when th
 | `styles` | CSS, for everything that has a class | `src/host/theme.ts` |
 | `UnitVitals` | Name row and HP / MP bars: unit frames, roster, enemies, bosses, threat | `ui/chrome/VitalsColumn.ts` |
 | `CharacterHud` | Inside of a character's button in the bottom strip | `host/commChrome/characterChips.ts` |
-| `PaperdollTitle`, `PaperdollFigure` | Name at the top of the paperdoll, and the character beside its gear | `ui/frames/EntityInfo.ts` |
-| `combatText` | Wording, style and icons of floating numbers | `host/combatText.ts` |
+| `PaperdollTitle`, `PaperdollBars`, `PaperdollFigure` | Name at the top of the paperdoll, its HP, MP and XP, and the character beside its gear | `ui/frames/EntityInfo.ts` |
+| `combatText` | Font, default settings and size limits of floating numbers; their look is shared | `host/combatText.ts` |
 | `nameplate` | Names over the heads on the map | `host/nameplateSharpness.ts` |
 
 `src/host/theme.ts` puts the theme on the page: the `data-ecu-theme` attribute, the CSS, the font variables. It also redraws the strip and the map names when the setting changes.
@@ -57,7 +57,7 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 | Font picker in the settings | `src/ui/frames/settings/ThemeFontRow.ts`, `../helpers/installedFonts.ts` |
 | Portrait, name row, unit frames | `components/Portrait`, `NameRow`, `UnitVitals` |
 | Squad strip | `components/CharacterHud` |
-| Combat text: wording, icons, white rim | `combatText/helpers/floaterLabel.ts`, `skinIcon.ts`, `dressFloater.ts` |
+| Combat text in every theme: wording, icons, white rim | `../combatText/helpers/floaterLabel.ts`, `skinIcon.ts`, `dressFloater.ts`; outline and fills in `src/lib/floatTextStyle.ts` |
 | Combat text, for every theme: free spots ("Own spot"), skill names | `src/host/floaterSeats.ts`, `src/lib/floatTextLayout.ts`, `src/host/hitWords.ts` |
 | Character in the paperdoll, weapon and its glow | `components/CharacterDoll`, `helpers/weaponHtml.ts` |
 | Map names | `nameplate/index.ts` |
@@ -69,21 +69,27 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 - **Font:** a setting, never bundled, since a font may not be free. Empty means Arial Black, the closest to Inpin Hongmengti among fonts that come with Windows and macOS; the game's font steps in elsewhere, and can be picked as `pixel`. Chromium on a computer lists the installed fonts (it asks for permission once), other browsers get a text field. Light fonts are drawn bold; a font that is heavy by design, like Inpin Hongmengti, is left alone.
 - **Strip:** follows a Zenless Zone Zero screenshot. One slanted black plate, the watched character first (A B C D, watching C, becomes C D A B), MP set into the lower right of HP, HP digits in a foot. Faces look sideways, centered, with the head over the plate's top edge. The name is over the plate; level and server are under it, for the watched one in the gap beside its foot.
 - **One bar everywhere:** party, player, target, enemies, bosses and threat use the strip's slanted plate, with HP green to yellow and MP violet. A size is a handful of CSS variables in `components/UnitVitals/styles.ts`.
-- **Map names:** a slanted tag in the class's colour for own characters; outlined text for others, underlined in green while online. "Online" is the stock client's own sign: a player who is not AFK.
+- **MP set into HP:** player, target and boss bars have the strip's step (`HP_STEP` in `const/styles.ts`); party chips are too low for it and keep two bars. Boss bars show MP here, and not in ECU.
+- **Boss bars:** level, name, TTK and HP% over the plate; under it its effects, and on the right its target (crosshair, arrow, name in its class's colour), which drops to a line of its own when they fill the first.
+- **Monster portraits:** humanoids show their face like characters do (the game's `humanoid` flag, plus a list in `portraitHtml.ts` of mobs with the same 26 x 36 frame); the rest are shown whole.
+- **Boss panel:** it scrolls, so `BossBarPanel` pads it, or it cuts off outlines.
+- **Map names:** a slanted tag in the class's colour for own characters; outlined text for others, which runs from green over white into the class's colour while online (an underline before; plain green to class would not show on a rogue). "Online" is the stock client's own sign: a player who is not AFK.
 - **Every bar slides, by the amount lost or gained:** the fill snaps, and one sliver as wide as the change shrinks over it (`helpers/barSlide.ts`). A fight moves every bar all the time, so keep it cheap: the sliver's `clip-path` moves in 12 steps. With 60 bars moving on an Intel UHD that took 2 ms a frame, a smooth `transform` 6, the former full-width twin 10. Rows need a key that outlives a hit, or the slide is lost.
 - **Aggro count** sits on the left end of the HP bar. In the corner it covered the name and its status badge. Fear (the pumpkin) is an icon inside it, not a badge after the name.
-- **Buffs and debuffs** are art cut off its black backdrop (`cutIconUrl`), on a round tile in an orange ring that runs out (`--fx-left`, set by `EffectIcon`), with a green arrow up for a buff and a red one down for a debuff. No time under them: the tooltip has it. A party chip shows as many as fit beside the `+N` (5 on a desktop), and the `+N` lists the rest on hover.
+- **Crowd control** shows on the portrait, not as a badge after the name: Stoned turns it to stone, Deepfreezed to ice, Stunned has stars, Deep Meditation a violet halo, Sleeping Zs (`components/PlateFace`). HP and MP beside it take on the status's colours (`STATUS_FILLS` there), mobs' bars too; XP does not. The round icon has the time, the unit's tooltip the name. A new status in `HARD_CC` needs a look there; a test checks it.
+- **Buffs and debuffs** are art cut off its black backdrop (`cutIconUrl`), on a round tile in an orange ring that runs out (`--fx-left`, set by `EffectIcon`), with a green arrow up for a buff and a red one down for a debuff. Ring and arrow have a black outline. No time under them: the tooltip has it. A party chip shows as many as fit beside the `+N` (5 on a desktop); hovering the `+N` shows all of them, buffs then debuffs, as the same `EffectIcon` with its seconds, each with its own tooltip. Once open it stays while the mouse is on it or where the `+N` was, as that comes and goes with every effect. The ring is one animation over the whole countdown (`ui/chrome/effectRing.ts`), replaced only when the end moves; a CSS transition between clock ticks stuttered. Effects over a minute are too slow to see and are just set. Icons fade and shrink in and out; `useLeavingEffects` keeps an ended one in its row for `effectExitMs`, and ECU has none.
 - **Minimap** is round, with its name on a slanted tag above it. Info chips (server, events, map, farm) have a slanted plate behind upright text.
 - **Heavy font** is for headings, buttons and short labels. Mail, market, bank and dialogs keep their own font for what is read in lines, as Arial Black is too wide for tables.
 - **Enemy rows** show whom a mob is after, not its name; the portrait says what it is.
 - **Names over combat text:** as on caracAL, numbers pass behind the names, and the tag has caracAL's size (8px name, 10px tall). caracAL's `web/` is in `Documents/caracAL`; `E:\caracAL` is a clone without it.
 - **Skills against crowds:** the maintainer (thmsn) asked on #4 to tell real AoE skills (cleave, 5-Shot, explosion) from farming so many mobs that each number cannot pop. Skills get one total per cast and never merge with plain hits. 3-Shot, 5-Shot and Fan of Knives are part of that since 0.22.0; before, each arrow kept its own number. Crowds have the older, opt-in "Clump merge" (same tile only).
-- **Skill names** (CLEAVE!, STAB!) are a setting, off by default: the icon is enough. Off in the ECU theme, which has no skill icons, STAB! stays a callout of its own.
+- **Callouts in a crowd:** a freeze on a whole raid filled the screen, so "Merge callouts" counts the same word within 160 map px into one label (FREEZE! ×7). On in Cow Retro, off in ECU. The watched character's stays apart, so one sees being hit oneself.
+- **Skill names** (CLEAVE!, STAB!) are a setting, off by default: the icon is enough, in every theme.
 - **Number motion** is a setting, not part of a theme: Fountain or Own spot. Cow Retro only changes the default.
 - **Magiport** is spelled out in every theme, instead of the client's `M`.
-- **Paperdoll:** the character stands beside its gear as on caracAL, its weapon glowing.
+- **Paperdoll:** the character stands beside its gear as on caracAL, in the pose of its weapon, whatever its class (`helpers/weaponPose.ts`). The user picked every pose from numbered frames of the client's attack: ask before changing one. Its bars have the face on their plate like every unit frame (alone, the slant looked off), and the comparison starts with both faces (`VersusTitle`). Weapons keep the client's sizes: the user tried larger ones and did not want them. The glow lies behind the body, its weapon glowing. `helpers/weaponGlow.ts` is the client's own GlowFilter on a canvas, within 2 of 255 of the real one, but with room to fade out: the client cuts it off in a square, and the user did not want that. CSS shadows cannot do it: the filter multiplies the item's accent past 1, so the Poucher's brown `#9D7B1B` shines yellow. Bars are the unit frames' plate, MP set into HP, with XP along its foot (`components/PaperdollBars`). Stats follow Zenless Zone Zero's character sheet: dark rows, white names and values. The grid keeps its size when a slot is empty, in both themes.
 - **Combat text fade:** `fadeShare` is the part of a text's life spent fading; 0 keeps it solid. `edited` lists the prefs set by hand, which a theme's defaults leave alone.
-- **Combat text outline:** one dark outline in Cow Retro. The ECU theme keeps outlines in the text's own colour; do not mix the two up.
+- **Combat text look, in every theme** (2026-12-20): one dark outline, a white rim around the watched character's numbers and their icons, game icons, grouped thousands. Before, only Cow Retro had it, and ECU outlined in the text's own dimmed colour. Only the font, the calmer defaults and the size limits are Cow Retro's, and it adds up cleave crits apart. ECU keeps its Fountain, the faint 2X and the heal sparkles, in Verdana: it used to ask for IBM Plex Mono, and fell back to Times where that is missing. Icons touch their number, without a gap.
 
 ## Good to know
 
@@ -98,6 +104,7 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 - **Text sharpness:** a themed text is drawn at the map's zoom times 1.5 (`textQuality` in `combatText.ts`, at most 5). Shown larger than drawn, it looks blurry.
 - **Name sharpness:** map names are drawn at twice their size on screen (`fontSizeAt` in `nameplate/index.ts`) and rebuilt on every zoom. Stock draws all of them at 64 px, and shrinking that four times or more thins the letters.
 - PIXI's WebGL lines do not close a polygon: repeat its first point, or one side of the outline is missing (`drawTag`).
+- **Loops over labels** (`tickFootBurns`, `tickEffects`) ask for their next frame last, so one error freezes every label. The client destroys a dead mob's labels with it, and PIXI throws on reading a destroyed text: check `_destroyed` first.
 - A new combat text stays hidden until the layout gives it a spot, or it flashes on the raw hit point first.
 - Panel CSS is mostly `!important`: it has to beat inline styles and the panels' own later sheets.
 - Skill icons are read back from a canvas, so their sheets must come from the page's own host.
@@ -122,7 +129,7 @@ npx tsx --test $(find tests -name '*.test.ts')   # in Git Bash
 
 ## Open
 
-- No automatic merging for big crowds that are spread out: "Clump merge" only covers mobs on about the same tile. The maintainer may want more.
+- No automatic merging of numbers for big crowds that are spread out: "Clump merge" only covers mobs on about the same tile. The maintainer may want more.
 - Cow Retro is still a little slower than ECU in a heavy fight.
 - The round minimap cuts off the corners. "Recenter" fits everyone into a square, so someone in a corner can end up outside the circle.
 - The phone's bottom dock keeps ECU's look; only panels are themed there. The phone home screen loads without errors, but themed panels on a phone were not looked at.

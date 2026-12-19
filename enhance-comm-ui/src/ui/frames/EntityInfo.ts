@@ -91,7 +91,7 @@ export function EntityInfo(props: EntityInfoProps): any {
       ? "#c44"
       : "#888";
   const isPlayer = !!(entity.player || entity.type === "character");
-  const { PaperdollTitle, PaperdollFigure } = activeTheme();
+  const { PaperdollTitle, PaperdollBars, PaperdollFigure } = activeTheme();
   const name =
     `${entity.name || entity.id}` + (entity.mtype ? ` (${entity.mtype})` : "");
   const title =
@@ -225,23 +225,26 @@ export function EntityInfo(props: EntityInfoProps): any {
         entity.age != null ? e("span", {}, `age ${entity.age}`) : null,
         !isPlayer && entity.mtype ? e("span", {}, entity.mtype) : null,
       ),
-      e(
-        "div",
-        { style: PAPERDOLL_VITALS },
-        e(VitalsBar, {
-          label: "HP",
-          current: entity.hp || 0,
-          max: entity.max_hp || 1,
-          color: "#c33",
-        }),
-        e(VitalsBar, {
-          label: "MP",
-          current: entity.mp || 0,
-          max: entity.max_mp || 1,
-          color: "#3a5fd4",
-        }),
-        xpBar,
-      ),
+      PaperdollBars
+        ? // Keyed, or another unit's HP would slide in as damage.
+          e(PaperdollBars, { key: "bars-" + entity.id, entity, maxXp })
+        : e(
+            "div",
+            { style: PAPERDOLL_VITALS },
+            e(VitalsBar, {
+              label: "HP",
+              current: entity.hp || 0,
+              max: entity.max_hp || 1,
+              color: "#c33",
+            }),
+            e(VitalsBar, {
+              label: "MP",
+              current: entity.mp || 0,
+              max: entity.max_mp || 1,
+              color: "#3a5fd4",
+            }),
+            xpBar,
+          ),
       e(
         "div",
         { className: "comm-paperdoll-stats", style: PAPERDOLL_STATS_GRID },

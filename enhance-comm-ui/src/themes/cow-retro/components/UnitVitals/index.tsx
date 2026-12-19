@@ -18,16 +18,29 @@ const HpGhost = ({ kind, start, width }: { kind: string; start: number; width: n
     />
   );
 
+const CROSSHAIR = 'M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10M8 0v5M8 11v5M0 8h5M11 8h5';
+
+/** Crosshair, arrow and name, in the colour of the target's class */
+const TargetLine = ({ name, ctype }: { name: string; ctype?: string }) => (
+  <div className="cow-unit-vitals__target" style={{ color: resolveClassColor(ctype, '#f4f4f4') }}>
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d={CROSSHAIR} stroke="var(--cow-ink)" strokeWidth="5" />
+      <path d={CROSSHAIR} stroke="currentColor" strokeWidth="2" />
+    </svg>
+    → {name}
+  </div>
+);
+
 /** A name row over the character strip's plate: portrait, HP and MP on slanted black */
 export const UnitVitals = (props: VitalsColumnProps) => {
   const { hp, maxHp, mp, maxMp, showMp = true, hpThresholdMarks = [], onClick, children } = props;
-  const { isCompact, isFocused, frameColor } = props;
+  const { isCompact, isBoss, isFocused, frameColor } = props;
   // threat rows pass no entity: just a name over the bars
   const entity = props.entity as
     (EntityLike & { skin?: string; cx?: any; rip?: boolean }) | undefined;
   const isMonster = entity?.type === 'monster';
   const hasMp = showMp && !!maxMp;
-  const variant = isCompact ? 'compact' : isMonster && !showMp ? 'boss' : 'full';
+  const variant = isCompact ? 'compact' : isBoss ? 'boss' : 'full';
   const ghosts = hpGhostSpans(props);
 
   const className = [
@@ -53,6 +66,7 @@ export const UnitVitals = (props: VitalsColumnProps) => {
       <div className="cow-unit-vitals__plate">
         {entity && (
           <PlateFace
+            entity={entity}
             look={{
               mtype: isMonster ? entity.mtype : undefined,
               skin: entity.skin,
@@ -81,6 +95,12 @@ export const UnitVitals = (props: VitalsColumnProps) => {
           {hasMp && <PlateBar kind="mp" value={mp} max={maxMp} hasLabel={!isCompact} />}
         </div>
       </div>
+      {isBoss && (
+        <div className="cow-unit-vitals__below">
+          {props.effects}
+          {props.target && <TargetLine {...props.target} />}
+        </div>
+      )}
     </div>
   );
 };

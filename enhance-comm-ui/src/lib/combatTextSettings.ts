@@ -45,6 +45,8 @@ export type CombatTextPrefs = {
    * per-entity floaters with fountain spread only.
    */
   clumpMerge: boolean;
+  /** One counted label (FREEZE! ×7) for the same callout on targets close together. */
+  mergeCallouts: boolean;
   /**
    * AoE packs. compact: one blast total over the pack, no per-mob numbers.
    * explicit: per-mob numbers (still merged within the window), no blast total.
@@ -103,6 +105,7 @@ export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
   hideHitsThreshold: 0,
   mergeWindowMs: 340,
   clumpMerge: false,
+  mergeCallouts: false,
   blastMode: "compact",
   packCleave: true,
   packSplash: true,
@@ -136,6 +139,7 @@ export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
   hideHitsThreshold: 0,
   mergeWindowMs: 400,
   clumpMerge: false,
+  mergeCallouts: false,
   blastMode: "compact",
   packCleave: true,
   packSplash: true,
@@ -159,6 +163,9 @@ export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
  * (~half a character width). Wider packs stay per-entity fountain.
  */
 export const COMBAT_TEXT_CLUMP_MERGE_RADIUS = 16;
+
+/** World-space radius for merged callouts: one fight, not the next one over. */
+export const COMBAT_TEXT_CALLOUT_MERGE_RADIUS = 160;
 
 function clamp(n: number, lo: number, hi: number): number {
   if (!Number.isFinite(n)) return lo;
@@ -191,6 +198,7 @@ export function normalizeCombatTextPrefs(
     hideHitsThreshold: clamp(Number(o.hideHitsThreshold), 0, 100000),
     mergeWindowMs: Math.round(clamp(Number(o.mergeWindowMs), 80, 500)),
     clumpMerge: o.clumpMerge === true,
+    mergeCallouts: o.mergeCallouts === true,
     blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
     packCleave: o.packCleave !== false,
     packSplash: o.packSplash !== false,

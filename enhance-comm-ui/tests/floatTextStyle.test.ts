@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  OUTLINE,
+  brighten,
   combatTextStylePatch,
   floatTextTint,
   tintToCssHex,
@@ -28,20 +30,25 @@ describe("tintToCssHex", () => {
 describe("combatTextStylePatch", () => {
   it("builds a bold stroked style for the tint", () => {
     const style = combatTextStylePatch(0xc80000, 28);
-    assert.equal(style.fill, "#c80000");
+    assert.equal(style.fill, brighten("#c80000"));
     assert.equal(style.fontSize, 28);
     assert.equal(style.fontWeight, "bold");
     assert.equal(style.strokeThickness, 3);
-    assert.equal(style.dropShadow, true);
+    assert.equal(style.dropShadow, false);
     assert.equal(style.lineJoin, "round");
-    // Border is the fill a little dimmed, not near-black.
-    assert.equal(style.stroke, "#820000");
+    assert.equal(style.stroke, OUTLINE);
+    assert.equal(combatTextStylePatch(0xc80000, 28, 3).strokeThickness, 9);
   });
 
-  it("gives crits a sharper, thicker border and gradient fill", () => {
-    const style = combatTextStylePatch(0xd32d51, 28, true);
-    assert.equal(style.lineJoin, "miter");
-    assert.ok(style.strokeThickness > 3);
+  it("gives crits a gradient fill in the same border", () => {
+    const style = combatTextStylePatch(0xd32d51, 28, 1, true);
+    assert.equal(style.stroke, OUTLINE);
     assert.ok(Array.isArray(style.fill));
+  });
+
+  it("brightens only fills too dark for the border", () => {
+    assert.equal(brighten("#ffffff"), "#ffffff");
+    assert.equal(brighten("gold"), "gold");
+    assert.notEqual(brighten("#317188"), "#317188");
   });
 });

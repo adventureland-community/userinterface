@@ -14,6 +14,11 @@ import { pixiFont } from '../helpers/pixiFont';
 
 // what the stock client paints beside a player's name unless they are away
 const STOCK_ONLINE = 0x6ec344;
+// an online name runs from that green over white into its class's colour; a rogue's is green too
+const ONLINE_FILL = ['#6ec344', '#ffffff'];
+const ONLINE_STOPS = [0, 0.4, 0.8];
+// PIXI.TEXT_GRADIENT
+const LINEAR_HORIZONTAL = 1;
 // texels per pixel: one blurs while a name moves, more than two get skipped and thin the letters
 const OVERSAMPLING = 2;
 const MAX_FONT_SIZE = 256;
@@ -22,8 +27,6 @@ const INK = 0x0b0d10;
 const INK_CSS = '#0b0d10';
 const OUTLINE_WIDTH = 2;
 const TAG_HEIGHT = 10;
-// below the middle of the name
-const ONLINE_LINE_OFFSET = 5;
 // the pixel font reads small at stock's size
 const PIXEL_NAME_SCALE = 1.25;
 const TAG_PADDING = 4;
@@ -45,7 +48,6 @@ type TGraphics = GraphicsLike & {
   lineStyle: (width: number, color: number) => void;
   beginFill: (color: number) => void;
   drawPolygon: (points: number[]) => void;
-  drawRect: (x: number, y: number, width: number, height: number) => void;
   endFill: () => void;
 };
 
@@ -85,7 +87,12 @@ export const fontSizeAt = (size: number, zoom: number) =>
   Math.min(MAX_FONT_SIZE, Math.max(size, Math.round(size * zoom * OVERSAMPLING)));
 
 /** Restyles a text where it stands: an outline makes its box grow around the glyphs */
-const styleText = (text: TText, fill: string, outlineWidth: number, zoom: number) => {
+const styleText = (
+  text: TText,
+  fill: string | string[],
+  outlineWidth: number,
+  zoom: number,
+) => {
   const middle = text.y + textVisualHeight(text) / 2;
   const size = Number(text.style.fontSize) * text.scale.y;
   const fontSize = fontSizeAt(size, zoom);
@@ -95,6 +102,8 @@ const styleText = (text: TText, fill: string, outlineWidth: number, zoom: number
     fontFamily: pixiFont(),
     fontWeight: themeFontWeight(),
     fill,
+    fillGradientType: LINEAR_HORIZONTAL,
+    fillGradientStops: ONLINE_STOPS,
     stroke: INK_CSS,
     strokeThickness: outlineWidth / text.scale.y,
     lineJoin: 'round',
@@ -152,20 +161,9 @@ const raiseAboveCombatText = (root: TextNodeLike, isOwn: boolean) => {
   node.zOrder = -(node.zIndex as number);
 };
 
-const drawOnlineLine = (line: TGraphics, name: TText, middle: number) => {
-  const width = name.width;
-  const top = middle + ONLINE_LINE_OFFSET;
-  line.beginFill(INK);
-  line.drawRect(name.x - width / 2 - 0.5, top - 0.5, width + 1, 2);
-  line.endFill();
-  line.beginFill(STOCK_ONLINE);
-  line.drawRect(name.x - width / 2, top, width, 1);
-  line.endFill();
-};
-
 /**
  * Names on the map as on caracAL's: own characters in a slanted tag of their class's colour, which
- * no combat text looks like; the others in outlined text, underlined in green while they are online
+ * no combat text looks like; the others in outlined text, which starts in green while they are online
  */
 export const nameplate: TNameplateTheme = {
   fontFamily: pixiFont,
@@ -184,11 +182,14 @@ export const nameplate: TNameplateTheme = {
     // a zoom rebuilds every name tag, so this one never sees another
     const zoom = readZoom(root);
     labels.forEach((label) => styleText(label, '#ffffff', OUTLINE_WIDTH, zoom));
-    const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH, zoom);
-    const backdrop = new Graphics();
-    if (isOwn) drawTag(backdrop, name, middle, color);
-    else if (isOnline) drawOnlineLine(backdrop, name, middle);
-    plate.addChildAt(backdrop, 0);
+    if (isOwn) {
+      const middle = styleText(name, INK_CSS, 0, zoom);
+      const tag = new Graphics();
+      drawTag(tag, name, middle, color);
+      plate.addChildAt(tag, 0);
+    } else {
+      styleText(name, isOnline ? [...ONLINE_FILL, color] : color, OUTLINE_WIDTH, zoom);
+    }
     raiseAboveCombatText(root, isOwn);
   },
 };

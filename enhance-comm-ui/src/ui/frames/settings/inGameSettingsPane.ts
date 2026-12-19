@@ -83,7 +83,7 @@ function combatTextMatches(query: string): boolean {
   return (
     "combat text damage floater floating sct hit numbers " +
     "base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct " +
-    "aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison class color backdrop"
+    "aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison freeze callouts class color backdrop"
   ).includes(q);
 }
 
@@ -306,6 +306,15 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       },
     ),
     settingsCheckboxRow(
+      "ct-merge-callouts",
+      "Merge callouts",
+      ct.mergeCallouts,
+      (next) => patchCombatText({ mergeCallouts: next }, bump),
+      {
+        help: "The same word on targets close together becomes one, as in FREEZE! ×7. The watched character keeps its own.",
+      },
+    ),
+    settingsCheckboxRow(
       "ct-skill-names",
       "Skill names",
       ct.skillNames,
@@ -446,7 +455,7 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       "Icons + heal sparkles",
       ct.healIcons !== false,
       (next) => patchCombatText({ healIcons: next }, bump),
-      { help: "Heal source icons and sparkles, plus 🪓 cleave / 🗡️ shadowstrike / 💥 splash on AoE totals." },
+      { help: "The game's icons of skills, heals, and potions before their numbers, and sparkles on heals." },
     ),
     settingsCheckboxRow(
       "ct-show-dmg",

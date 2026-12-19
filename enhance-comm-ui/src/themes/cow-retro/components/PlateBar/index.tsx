@@ -2,7 +2,7 @@ import { e } from '../../../../host/react';
 import { useBarSlide } from '../../hooks/useBarSlide';
 
 export type TPlateBarProps = {
-  kind: 'hp' | 'mp' | 'monster';
+  kind: 'hp' | 'mp' | 'xp' | 'monster';
   value?: number;
   max?: number;
   hasLabel?: boolean;

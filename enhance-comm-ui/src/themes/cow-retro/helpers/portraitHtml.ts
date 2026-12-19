@@ -1,3 +1,5 @@
+import { getG } from '../../../host/al';
+
 export type TLook = { skin?: string; cx?: any; rip?: boolean };
 
 // sprite pixels: a character is about 36 tall, the rest is room for hats
@@ -9,6 +11,28 @@ const MONSTER_BASE_SIZE = 48;
 // sheet rows, as the client picks them
 const FACING_DOWN = 0;
 const FACING_RIGHT = 2;
+
+// built like a character, but without the game's own `humanoid` flag
+const MORE_HUMANOIDS = new Set([
+  'mummy',
+  'nerfedmummy',
+  'skeletor',
+  'zombie',
+  'ghoul',
+  'dryad',
+  'goblin',
+  'gredpro',
+  'ggreenpro',
+  'gbluepro',
+  'gpurplepro',
+  'd_wiz',
+  'mrpumpkin',
+  'mrgreen',
+]);
+
+/** Has a character's frame, with the head in the same place, so its portrait can show just that */
+export const isHumanoid = (mtype: string) =>
+  MORE_HUMANOIDS.has(mtype) || !!(getG()?.monsters as any)?.[mtype]?.humanoid;
 
 /** The client's sprite, cut off below the shoulders by a box `size` high */
 export const characterPortraitHtml = ({ skin, cx, rip }: TLook, size: number) => {
@@ -26,8 +50,12 @@ export const characterPortraitHtml = ({ skin, cx, rip }: TLook, size: number) =>
   return window.sprite(skin, options) || '';
 };
 
-/** A whole character facing the viewer, its feet on the bottom edge */
-export const characterDollHtml = ({ skin, cx, rip }: TLook, scale: number) => {
+/** A whole character facing the viewer, or to the right, its feet on the bottom edge */
+export const characterDollHtml = (
+  { skin, cx, rip }: TLook,
+  scale: number,
+  isSideways = false,
+) => {
   if (!skin || typeof window.sprite !== 'function') return '';
   const options = {
     // sprite() edits the cx it is given
@@ -37,7 +65,7 @@ export const characterDollHtml = ({ skin, cx, rip }: TLook, scale: number) => {
     // room for wings
     width: 40 * scale,
     height: (FULL_HEIGHT + 4) * scale,
-    j: FACING_DOWN,
+    j: isSideways && !rip ? FACING_RIGHT : FACING_DOWN,
   };
   return window.sprite(skin, options) || '';
 };

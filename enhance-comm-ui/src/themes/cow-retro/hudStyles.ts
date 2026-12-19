@@ -1,3 +1,5 @@
+import { EFFECT_FADE_MS, TEXT_OUTLINE } from './const/styles';
+
 const THEME = 'html[data-ecu-theme="cow-retro"]';
 
 // inline styles are only beaten by !important
@@ -18,14 +20,32 @@ const EFFECTS = `
  * debuff. 32px wide around a 22px icon: THEMED_FX_PITCH in Players.ts counts on it.
  */
 ${THEME} .comm-fx-row { min-height: 0 !important; overflow: visible !important; }
-${THEME} .comm-fx-icon { padding-right: 2px; overflow: visible !important; }
+/* registered, or EffectIcon could not animate it */
+@property --fx-left { syntax: "<number>"; inherits: true; initial-value: 1; }
+${THEME} .comm-fx-icon {
+  padding-right: 2px;
+  overflow: visible !important;
+  animation: cow-fx-in ${EFFECT_FADE_MS}ms ease-out;
+}
+${THEME} .comm-fx-icon.is-leaving {
+  animation: cow-fx-out ${EFFECT_FADE_MS}ms ease-in forwards;
+  pointer-events: none !important;
+}
+/* the margin takes back the icon's own width and gap, so its neighbours slide instead of jump */
+@keyframes cow-fx-in { from { opacity: 0; scale: 0.4; margin-right: calc(-13px - var(--fx-size)); } }
+@keyframes cow-fx-out { to { opacity: 0; scale: 0.4; margin-right: calc(-13px - var(--fx-size)); } }
+@media (prefers-reduced-motion: reduce) {
+  ${THEME} .comm-fx-icon { animation: none; }
+  ${THEME} .comm-fx-icon.is-leaving { display: none !important; }
+}
 /* the tooltip has the exact time */
-${THEME} .comm-fx-ms,
+${THEME} .comm-fx-row .comm-fx-ms,
 ${THEME} .comm-fx-icon [class*="skidloader"] { display: none !important; }
 ${THEME} .comm-fx-icon img { opacity: 1 !important; }
 ${THEME} .comm-fx-icon > div:first-child > div {
   border: 1px solid transparent !important;
   border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--cow-ink);
   background:
     radial-gradient(closest-side, #000 calc(100% - 3px), transparent calc(100% - 2.5px)) border-box,
     conic-gradient(#ff9d1e calc(var(--fx-left, 1) * 1turn), #47484c 0) border-box !important;
@@ -40,12 +60,22 @@ ${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] {
   background: none !important;
 }
 ${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] > div { clip-path: circle(55%); }
-/* in a boss bar there is no room around the icon, so it shrinks into its ring */
-${THEME} .comm-fx-icon.is-dense > div:first-child > div { border: 0 !important; }
-${THEME} .comm-fx-icon.is-dense > div:first-child > div > div[style*="overflow"] > div { scale: 0.72; }
+/* the arrow, over a larger one in black as its outline */
+${THEME} .comm-fx-icon::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  right: -3px;
+  width: 16px;
+  height: 13px;
+  background: var(--cow-ink);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
 ${THEME} .comm-fx-icon::after {
   content: "";
   position: absolute;
+  z-index: 1;
   top: 0;
   right: 0;
   width: 10px;
@@ -53,6 +83,7 @@ ${THEME} .comm-fx-icon::after {
   background: #35e04a;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
+${THEME} .comm-fx-icon.is-debuff::before { top: -2px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 ${THEME} .comm-fx-icon.is-debuff::after {
   background: var(--cow-monster);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
@@ -80,13 +111,23 @@ ${THEME} .comm-fx-overflow {
   color: var(--cow-accent) !important;
   font-size: 12px !important;
 }
-${THEME} .comm-fx-row.is-inline .comm-fx-overflow { min-width: 26px !important; height: 26px !important; }
-/* the stripe keeps the colour that tells how bad it is */
-${THEME} .comm-ctrl-badge:not(.is-bare) {
-  background: #000 !important;
-  border-width: 0 0 0 4px !important;
-  border-radius: 3px;
-  transform: skewX(-20deg);
+/* all effects of a row, on hover over its +N */
+/* right under the tooltip its icons open */
+${THEME} .comm-fx-tip { z-index: 9999; min-width: 0; max-width: 300px; pointer-events: auto; }
+${THEME} .comm-fx-tip section + section { margin-top: 10px; }
+${THEME} .comm-fx-tip__icons { display: flex; flex-wrap: wrap; gap: 8px; }
+/* without a width of its own, so a long time does not push the icons apart */
+${THEME} .comm-fx-tip .comm-fx-ms {
+  display: flex;
+  justify-content: center;
+  width: 0;
+  margin-top: 3px !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  ${TEXT_OUTLINE}
 }
 ${THEME} .comm-ctrl-badge > * { transform: skewX(20deg); }
 ${THEME} .comm-threat-spark,

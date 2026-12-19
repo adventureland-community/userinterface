@@ -1,6 +1,6 @@
-import { getG } from '../../../../host/al';
-import type { FloaterMeta } from '../../../../host/combatText';
-import { conditionSkin, skillSkin } from '../../../../lib/gameIcon';
+import { getG } from '../../../host/al';
+import type { FloaterMeta } from '../../../host/combatText';
+import { conditionSkin, skillSkin } from '../../../lib/gameIcon';
 import { CONDITION_SKILL, LIFESTEAL_EMOJI } from '../const';
 
 import { COINS, hasSkin } from './skinIcon';
@@ -42,6 +42,15 @@ export const skinsOf = (meta: FloaterMeta): string[] => {
   const skin = skinOf(meta);
   return hasSkin(skin) ? [skin] : [];
 };
+
+/** The debuff row under the feet: emoji that stay text, and the icons of the rest */
+export const debuffRowOf = (
+  debuffs: string[],
+  emoji: string[],
+): Pick<FloaterMeta, 'raw' | 'skins'> => ({
+  raw: emoji.filter((_, index) => !debuffSkin(debuffs[index])).join(''),
+  skins: debuffs.flatMap((debuff) => debuffSkin(debuff) ?? []),
+});
 
 /** "×7" targets, repeats counted, no "(+237)" last-hit suffix, thousands grouped */
 export const formatLabel = (meta: Partial<FloaterMeta>, hasIcon: boolean) => {

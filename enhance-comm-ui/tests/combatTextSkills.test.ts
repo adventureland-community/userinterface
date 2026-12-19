@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { COMBAT_TEXT_PREFS_CURRENT } from "../src/lib/combatTextSettings";
+import { OUTLINE } from "../src/lib/floatTextStyle";
+import { dressFloater } from "../src/themes/combatText/helpers/dressFloater";
 import { patchSettings } from "../src/lib/settings";
 import { __resetCombatTextForTests, installCombatText } from "../src/host/combatText";
 
@@ -93,6 +95,92 @@ function fightOf(win: any) {
   };
 }
 
+/** As PIXI leaves a destroyed text: without a transform or a texture, so touching it throws. */
+function destroyWithChildren(node: FakeText): void {
+  node.children.forEach(destroyWithChildren);
+  const gone = () => {
+    throw new Error("destroyed");
+  };
+  Object.defineProperty(node, "scale", { get: gone });
+  Object.assign(node, { _destroyed: true, destroy: gone });
+}
+
+describe("burn under the feet", () => {
+  it("goes on for the others when a burning, stunned mob dies", () => {
+    withFight(({ hit, draw }) => {
+      patchSettings({ combatText: { ...COMBAT_TEXT_PREFS_CURRENT, motion: "seated" } });
+      const win = (globalThis as any).window;
+      const { mob0, mob1 } = win.entities;
+      const frames: ((now: number) => void)[] = [];
+      win.requestAnimationFrame = (fn: (now: number) => void) => frames.push(fn);
+      const step = () => frames.splice(0).forEach((fn) => fn(0));
+      for (const mob of [mob0, mob1]) {
+        mob.s = { burned: { intensity: 50 }, stunned: { ms: 9000 } };
+        hit({ id: mob.id, hid: "Archer", damage: 10, source: "burn" });
+        draw("-10", mob.id);
+      }
+      step();
+      assert.equal(mob0.children.length, 2, "no burn and debuff label to destroy");
+      destroyWithChildren(mob0);
+      step();
+      const total = mob1.children.find(({ text }: FakeText) => text === "10");
+      total.texture.width = 200;
+      step();
+      const flame = total.children.at(-1);
+      assert.ok(flame.x < -100, `flame at ${flame.x}, over the number`);
+    });
+  });
+});
+
+describe("game icons of combat text", () => {
+  it("sit beside the number as it is once their sheet has loaded", async () => {
+    const host = globalThis as any;
+    const before = { window: host.window, document: host.document, Image: host.Image };
+    const images: { onload?: () => void }[] = [];
+    const context = {
+      drawImage() {},
+      fillRect() {},
+      putImageData() {},
+      getImageData: () => ({ data: new Uint8ClampedArray(4 * 4 * 4).fill(255) }),
+    };
+    class Sprite extends FakeText {
+      width = 0;
+      height = 0;
+    }
+    host.Image = class {
+      constructor() {
+        images.push(this);
+      }
+    };
+    host.document = { createElement: () => ({ getContext: () => context }) };
+    host.window = {
+      G: {
+        positions: { test_icon: ["test_pack", 0, 0] },
+        imagesets: { test_pack: { file: "/test.png", size: 4, columns: 1, rows: 1 } },
+      },
+      PIXI: {
+        Sprite,
+        Texture: { from: () => ({ baseTexture: {} }) },
+        SCALE_MODES: {},
+      },
+    };
+    try {
+      const number: any = new FakeText("-1", { fontSize: 10 });
+      new FakeText().addChild(number);
+      dressFloater(number, { skins: ["test_icon"] } as any);
+      number.texture = { width: 200, height: 12 };
+      dressFloater(number, { skins: ["test_icon"] } as any);
+      images[0].onload!();
+      await new Promise((done) => setImmediate(done));
+      const [icon] = number.children;
+      const gap = -100 - (icon.x + icon.width / 2);
+      assert.ok(Math.abs(gap) <= 1, `${gap} between the icon and the number`);
+    } finally {
+      Object.assign(host, before);
+    }
+  });
+});
+
 describe("combat text of skills", () => {
   it("names a cleave's total, and leaves a crowd's plain hits unnamed", () => {
     withFight(({ hit, draw, shown }) => {
@@ -136,7 +224,7 @@ describe("combat text of skills", () => {
     });
   });
 
-  it("draws no names by default, leaves STAB! a callout, and still keeps the hits apart", () => {
+  it("draws no names by default, as the icon says it, and still keeps the hits apart", () => {
     withFight(({ hit, draw, shown, names, texts }) => {
       patchSettings({ combatText: { ...COMBAT_TEXT_PREFS_CURRENT } });
       hit({ id: "mob0", hid: "Stabber", damage: 5000, source: "quickstab", pid: "b" });
@@ -145,9 +233,47 @@ describe("combat text of skills", () => {
       hit({ id: "mob0", hid: "Stabber", damage: 60, source: "attack", pid: "c" });
       draw("-60", "mob0");
       assert.deepEqual(names(), []);
-      assert.equal(texts()[0], "STAB!");
-      assert.deepEqual(shown().slice(1).map(([, amount]) => amount), [-5000, -60]);
+      assert.deepEqual(texts(), ["-5,000", "-60"]);
+      assert.deepEqual(shown().map(([, amount]) => amount), [-5000, -60]);
     });
+  });
+
+  it("puts a white rim around the watched character's numbers, dark outlines around all", () => {
+    withFight(({ hit, draw }) => {
+      patchSettings({ combatText: { ...COMBAT_TEXT_PREFS_CURRENT } });
+      const win = (globalThis as any).window;
+      // the hub has no `character`
+      win.observing = win.entities.Archer;
+      hit({ id: "mob0", hid: "Archer", damage: 40, source: "attack", pid: "a" });
+      draw("-40", "mob0");
+      hit({ id: "mob1", hid: "Stabber", damage: 50, source: "attack", pid: "b" });
+      draw("-50", "mob1");
+      const [own, other] = win.map.children;
+      const [face] = own.children;
+      assert.equal(own.style.stroke, "#ffffff");
+      assert.deepEqual([face.text, face.style.stroke], ["-40", OUTLINE]);
+      assert.ok(own.style.strokeThickness > face.style.strokeThickness);
+      assert.deepEqual([other.style.stroke, other.children.length], [OUTLINE, 0]);
+    });
+  });
+
+  it("merges a callout on a crowd, but not the watched one's, nor one far away", () => {
+    const freezeAll = (mergeCallouts: boolean) => {
+      let shown: string[] = [];
+      withFight(({ draw, texts }) => {
+        patchSettings({ combatText: { ...COMBAT_TEXT_PREFS_CURRENT, mergeCallouts } });
+        const win = (globalThis as any).window;
+        ["mob0", "mob1", "mob2", "mob3"].forEach((id, i) => (win.entities[id].real_x = i * 40));
+        win.character = win.entities.mob3;
+        for (const id of ["mob0", "mob1", "mob2", "mob3", "mob4"]) {
+          draw("FREEZE!", id, { color: "freeze" });
+        }
+        shown = texts().sort();
+      });
+      return shown;
+    };
+    assert.deepEqual(freezeAll(true), ["FREEZE!", "FREEZE!", "FREEZE! ×3"]);
+    assert.deepEqual(freezeAll(false), Array(5).fill("FREEZE!"));
   });
 
   it("spells out the client's M for magiport", () => {

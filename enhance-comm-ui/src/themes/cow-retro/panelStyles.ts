@@ -356,9 +356,11 @@ ${THEME} #comm-ui .comm-pos-paperdoll {
 }
 ${THEME} #comm-ui .comm-pos-paperdoll > .comm-pos-resize { display: none; }
 ${THEME} .comm-paperdoll {
-  width: 352px !important;
+  width: 368px !important;
   max-width: 100vw !important;
-  background: var(--cow-panel) !important;
+  background:
+    repeating-linear-gradient(115deg, rgb(255 255 255 / 0.035) 0 6px, transparent 6px 14px),
+    var(--cow-panel) !important;
   /* keeps the class's colour, or the warning of old data */
   border-width: 0 0 0 4px !important;
 }
@@ -370,36 +372,58 @@ ${THEME} .comm-paperdoll-hd {
 ${THEME} .comm-paperdoll-dot { display: none; }
 ${THEME} .comm-paperdoll-hd .cow-name-row { padding-bottom: 0; }
 ${THEME} .cow-paperdoll-name { overflow: hidden; text-overflow: ellipsis; }
-${THEME} .comm-paperdoll-meta { padding: 0 8px; }
+/* one dark pill, its parts split by slanted lines */
+${THEME} .comm-paperdoll-meta {
+  gap: 2px 0 !important;
+  align-self: flex-start;
+  padding: 3px 14px;
+  background: var(--cow-ink);
+  border-radius: 12px;
+  white-space: nowrap;
+}
+${THEME} .comm-paperdoll-meta > span + span::before {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  margin: 0 10px;
+  vertical-align: -2px;
+  background: #3a3d45;
+  transform: skewX(-20deg);
+}
+/* Zenless Zone Zero's character sheet: dark rows, white bold names and values */
 ${THEME} .comm-paperdoll-stats {
-  gap: 3px 4px !important;
-  padding: 0 4px !important;
+  gap: 4px 8px !important;
+  padding: 0 !important;
   background: none !important;
   border: 0 !important;
 }
 ${THEME} .comm-stat {
-  padding: 2px 10px;
+  align-items: center;
+  padding: 3px 10px;
   white-space: nowrap;
   background: var(--cow-ink);
-  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  border-radius: 4px;
 }
+${THEME} .comm-stat > span:first-child { color: var(--stat-accent, #fff) !important; }
+/* differences to the watched one: the same rows, lower */
+${THEME} .comm-paperdoll-vs { padding-top: 0 !important; border: 0 !important; }
+${THEME} .comm-paperdoll-vs-grid {
+  gap: 2px 8px !important;
+  margin-top: 4px;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME} .comm-paperdoll-vs-grid > div {
+  padding: 1px 10px;
+  background: var(--cow-ink);
+  border-radius: 4px;
+}
+${THEME} .comm-paperdoll-vs-grid > div > span:first-child { color: #c9ccd2 !important; }
 ${THEME} .comm-paperdoll-gear { border: 0 !important; padding-top: 0 !important; }
 ${THEME} .comm-paperdoll-gear-title { padding-left: 4px; color: var(--cow-accent) !important; }
 ${THEME} .comm-paperdoll-gear-row { display: flex; gap: 8px; }
-${THEME} .comm-vitals-bar {
-  margin: 0 3px;
-  background: #47484c !important;
-  border-color: #000 !important;
-  border-radius: 3px;
-  transform: skewX(-20deg);
-}
-${THEME} .comm-vitals-bar.is-hp > div:first-child { background: var(--cow-hp-fill) !important; }
-${THEME} .comm-vitals-bar.is-mp > div:first-child { background: var(--cow-mp-fill) !important; }
-${THEME} .comm-vitals-bar.is-xp > div:first-child { background: var(--cow-xp-fill) !important; }
-${THEME} .comm-vitals-bar > div:last-child {
-  -webkit-text-stroke: 3px var(--cow-ink);
-  paint-order: stroke fill;
-}
 `;
 
 export const PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL].join('\n');

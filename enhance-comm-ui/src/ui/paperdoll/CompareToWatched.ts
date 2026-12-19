@@ -3,6 +3,7 @@ import type { EntityLike } from "../../host/globals";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
 import type { PaperdollEconomy } from "./inspectStats";
 import { goldDelta, luckDelta } from "./inspectStats";
+import { activeTheme } from "../../themes";
 
 function DeltaStat(props: {
   label: string;
@@ -52,33 +53,38 @@ export type CompareToWatchedProps = {
 
 export function CompareToWatched(props: CompareToWatchedProps): any {
   const { entity, watching, entityEco, watchEco } = props;
+  const { PaperdollVersus } = activeTheme();
   const watchName = watching.name || watching.id;
   const luck = luckDelta(entityEco, watchEco);
   const gold = goldDelta(entityEco, watchEco);
   return e(
     "div",
     {
+      className: "comm-paperdoll-vs",
       style: {
         borderTop: "1px solid #2a2a2a",
         paddingTop: "6px",
       },
     },
+    PaperdollVersus
+      ? e(PaperdollVersus, { entity, watching })
+      : e(
+          "div",
+          {
+            style: {
+              fontSize: TYPE.micro,
+              color: "#888",
+              marginBottom: "4px",
+              letterSpacing: "0.04em",
+              ...PIXEL_TEXT,
+            },
+          },
+          `VS ${watchName}`,
+        ),
     e(
       "div",
       {
-        style: {
-          fontSize: TYPE.micro,
-          color: "#888",
-          marginBottom: "4px",
-          letterSpacing: "0.04em",
-          ...PIXEL_TEXT,
-        },
-      },
-      `VS ${watchName}`,
-    ),
-    e(
-      "div",
-      {
+        className: "comm-paperdoll-vs-grid",
         style: {
           display: "grid",
           gridTemplateColumns: "1fr 1fr",

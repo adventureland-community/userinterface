@@ -13,6 +13,7 @@ import {
   effectCooltipKey,
   refreshEffectCooltip,
 } from "./effectCooltip";
+import { syncRing, type EffectRing } from "./effectRing";
 import { effectBadgeText, type BuiltEffect } from "./effectsModel";
 
 /** Stock skill UI (`render_conditions`) uses a fixed 24s skidloader/progress span. */
@@ -304,6 +305,8 @@ export function EffectIcon(props: {
   hideRemainLabel?: boolean;
   /** Drop stock item_container grey border / padding (dense boss-bar icons). */
   bareIcon?: boolean;
+  /** Ended, and only here for a theme's exit animation. */
+  isLeaving?: boolean;
 }): any {
   const React = getReact();
   const iconRef = React.useRef(null);
@@ -315,6 +318,7 @@ export function EffectIcon(props: {
   const peakRemainRef = React.useRef(0);
   const lastExtendAtRef = React.useRef(0);
   const lastMsRef = React.useRef(0);
+  const ringRef = React.useRef(null as EffectRing | null);
   const paintedRef = React.useRef({
     text: "",
     color: "",
@@ -328,6 +332,7 @@ export function EffectIcon(props: {
     iconSize,
     hideRemainLabel = false,
     bareIcon = false,
+    isLeaving = false,
   } = props;
   const effectRef = React.useRef(effect);
   effectRef.current = effect;
@@ -383,6 +388,9 @@ export function EffectIcon(props: {
     if (wrapRef.current && painted.left !== left) {
       painted.left = left;
       wrapRef.current.style.setProperty("--fx-left", left);
+    }
+    if (wrapRef.current && activeTheme().UnitVitals) {
+      ringRef.current = syncRing(wrapRef.current, ringRef.current, ends, full);
     }
     const label = labelRef.current;
     if (label) {
@@ -631,7 +639,8 @@ export function EffectIcon(props: {
       className:
         `comm-fx-icon ${hostClass}` +
         (hideRemainLabel ? " is-dense" : "") +
-        (effect.debuff ? " is-debuff" : ""),
+        (effect.debuff ? " is-debuff" : "") +
+        (isLeaving ? " is-leaving" : ""),
       "data-condition": effect.id,
       "data-entity": entityId,
       [INFO_SOURCE_ATTR]: clickable ? "" : undefined,
@@ -661,6 +670,7 @@ export function EffectIcon(props: {
         flex: "0 0 auto",
         cursor: clickable ? "pointer" : "help",
         pointerEvents: "auto",
+        "--fx-size": `${iconSize}px`,
       },
     },
     e("div", {

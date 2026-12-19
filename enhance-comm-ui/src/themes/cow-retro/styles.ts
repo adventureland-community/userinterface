@@ -1,10 +1,12 @@
 import { CHARACTER_DOLL_STYLES } from './components/CharacterDoll/styles';
 import { CHARACTER_HUD_STYLES } from './components/CharacterHud/styles';
 import { NAME_ROW_STYLES } from './components/NameRow/styles';
+import { PAPERDOLL_BARS_STYLES } from './components/PaperdollBars/styles';
 import { PLATE_BAR_STYLES } from './components/PlateBar/styles';
 import { PLATE_FACE_STYLES } from './components/PlateFace/styles';
 import { PORTRAIT_STYLES } from './components/Portrait/styles';
 import { UNIT_VITALS_STYLES } from './components/UnitVitals/styles';
+import { VERSUS_TITLE_STYLES } from './components/VersusTitle/styles';
 import { HUD_STYLES } from './hudStyles';
 import { PANEL_STYLES } from './panelStyles';
 
@@ -28,6 +30,7 @@ ${THEME} {
 const FONT_WEIGHT = `
 ${THEME} #comm-ui .cow-unit-vitals,
 ${THEME} #comm-ui .cow-unit-vitals *,
+${THEME} #comm-ui .cow-versus *,
 ${THEME} .cow-character-hud,
 ${THEME} .cow-character-hud *,
 ${THEME} .ecu-server-dd-trigger *,
@@ -122,6 +125,8 @@ ${THEME} .ecu-settings-pane-title,
 ${THEME} .ecu-settings-sec,
 ${THEME} .BankPanel-title,
 ${THEME} .ecu-cooltip h4 { color: var(--cow-accent) !important; }
+/* a long description wraps to the width of the lines around it, instead of stretching the tip */
+${THEME} .ecu-cooltip:not(.is-item-tip) .ecu-cooltip-foot { width: 0; min-width: 100%; }
 ${THEME} .ecu-settings-sec { border-color: rgb(230 255 60 / 0.3); }
 ${THEME} .ecu-settings-nav-btn[aria-pressed="true"],
 ${THEME} .ecu-settings-nav-sub.is-active,
@@ -155,8 +160,10 @@ export const STYLES = [
   PLATE_FACE_STYLES,
   NAME_ROW_STYLES,
   UNIT_VITALS_STYLES,
+  PAPERDOLL_BARS_STYLES,
   CHARACTER_HUD_STYLES,
   CHARACTER_DOLL_STYLES,
+  VERSUS_TITLE_STYLES,
   CHARACTER_STRIP,
   ACTION_BAR,
   PANELS,

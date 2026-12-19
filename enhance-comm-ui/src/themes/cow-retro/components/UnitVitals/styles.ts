@@ -1,4 +1,4 @@
-import { SLANT } from '../../const/styles';
+import { HP_STEP, SLANT, TEXT_OUTLINE } from '../../const/styles';
 
 export const UNIT_VITALS_STYLES = `
 /* a size is these numbers, the rest follows */
@@ -25,7 +25,7 @@ export const UNIT_VITALS_STYLES = `
   --face-width: 34px;
 }
 .cow-unit-vitals.is-boss {
-  --hp-height: 24px;
+  --hp-height: 22px;
   --face-width: 58px;
   /* bosses stack, and stick out over their plate */
   padding-top: 14px;
@@ -51,25 +51,53 @@ export const UNIT_VITALS_STYLES = `
   contain: layout;
 }
 .cow-unit-vitals__bars {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: var(--bar-gap);
   min-width: 0;
 }
-.cow-unit-vitals__hp { position: relative; }
+/* only as tall as the step, so threshold marks stay off the MP bar */
+.cow-unit-vitals__hp { position: relative; height: var(--hp-height); }
 .cow-unit-vitals .cow-plate-bar { height: var(--hp-height); font-size: 13px; }
 .cow-unit-vitals .cow-plate-bar.is-mp { height: var(--mp-height); font-size: 12px; }
+/* MP set into HP, as for the watched character in the strip */
+.cow-unit-vitals:not(.is-compact, .has-no-mp) .cow-unit-vitals__hp .cow-plate-bar {
+  height: var(--face-height);
+  ${HP_STEP}
+}
+.cow-unit-vitals:not(.is-compact) .cow-unit-vitals__hp .cow-plate-bar__label { bottom: auto; height: var(--hp-height); }
+.cow-unit-vitals:not(.is-compact) .cow-plate-bar.is-mp { position: absolute; inset: auto 0 0 52%; }
 
 /* player and target frames: HP%, TTK and range get their own line, so they never cut the name */
-.comm-unit:not(.has-fx-inbar) .cow-name-row .comm-boss-pct {
+.comm-unit.has-fx-overlay .cow-name-row .comm-boss-pct {
   position: absolute;
   right: 0;
   bottom: 100%;
   font-size: 13px !important;
 }
 /* room for that line inside the frame, or the window's title strip opens over it */
-.comm-unit:not(.has-fx-inbar):has(.comm-boss-pct) .cow-unit-vitals { padding-top: 17px; }
-/* too narrow for a word; the icon has a tooltip */
-.cow-name-row.is-compact .comm-ctrl-badge > span { display: none; }
+.comm-unit.has-fx-overlay:has(.comm-boss-pct) .cow-unit-vitals { padding-top: 17px; }
+/* a boss's effects, and on the right its target: on a line of its own when they leave no room */
+.cow-unit-vitals__below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  /* up to where the plate's slanted end comes down */
+  padding: 5px calc(var(--lean) + 4px) 0 0;
+}
+.cow-unit-vitals__below > .comm-fx-row { width: auto !important; margin: 0 !important; padding: 0 !important; }
+.cow-unit-vitals__target {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-unit-vitals__target svg { flex: none; width: 14px; height: 14px; overflow: visible; fill: none; }
 `;

@@ -9695,7 +9695,12 @@ ${fightHoverTip(src)}`
         },
         {
           label: "Cow Retro",
-          detail: "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons. The paperdoll shows the character itself beside its gear, its weapon glowing from +10 on.",
+          detail: "Slanted HP / MP bars with portraits, boss bars with MP and the boss's target and effects on their own lines, round buff and debuff icons whose ring runs out smoothly, faces of humanoid monsters, portraits that turn to stone, freeze, see stars or doze off with their owner, HP and MP taking on the colour, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text where no numbers overlap. The paperdoll shows the character itself beside its gear, holding its weapon, which glows from +10 on.",
+          kind: "feature"
+        },
+        {
+          label: "Clearer combat text",
+          detail: "In every theme, numbers have a dark outline and the game's icon of their skill, potion, or debuff. Those of the character you watch get a white rim, icon included. ECU draws them in a sans-serif font instead of falling back to Times.",
           kind: "feature"
         },
         {
@@ -9711,6 +9716,11 @@ ${fightHoverTip(src)}`
       ],
       items: [
         {
+          label: "Merge callouts",
+          detail: "One FREEZE! \xD77 instead of seven labels when the same word hits targets close together. On in Cow Retro, and under Settings \u2192 Drawings \u2192 Combat text for every theme.",
+          kind: "feature"
+        },
+        {
           label: "Kills per minute in the background",
           detail: "Also counts mobs that come and go while the hub tab is hidden or its drawing is paused.",
           kind: "fix"
@@ -9718,6 +9728,16 @@ ${fightHoverTip(src)}`
         {
           label: "Open menus stay on top",
           detail: "The server list, search suggestions, and other open menus no longer hide behind panels.",
+          kind: "fix"
+        },
+        {
+          label: "Steady paperdoll",
+          detail: "Gear slots have a gap between them, and taking an item off no longer changes the width of the grid.",
+          kind: "fix"
+        },
+        {
+          label: "Burn and debuff labels",
+          detail: "The flame stays beside a growing burn total. When a burning mob with a debuff died, the labels of all others could freeze.",
           kind: "fix"
         },
         {
@@ -12511,6 +12531,7 @@ ${fightHoverTip(src)}`
     hideHitsThreshold: 0,
     mergeWindowMs: 340,
     clumpMerge: false,
+    mergeCallouts: false,
     blastMode: "compact",
     packCleave: true,
     packSplash: true,
@@ -12542,6 +12563,7 @@ ${fightHoverTip(src)}`
     hideHitsThreshold: 0,
     mergeWindowMs: 400,
     clumpMerge: false,
+    mergeCallouts: false,
     blastMode: "compact",
     packCleave: true,
     packSplash: true,
@@ -12560,6 +12582,7 @@ ${fightHoverTip(src)}`
     edited: []
   };
   var COMBAT_TEXT_CLUMP_MERGE_RADIUS = 16;
+  var COMBAT_TEXT_CALLOUT_MERGE_RADIUS = 160;
   function clamp2(n, lo, hi) {
     if (!Number.isFinite(n)) return lo;
     return Math.min(hi, Math.max(lo, n));
@@ -12587,6 +12610,7 @@ ${fightHoverTip(src)}`
       hideHitsThreshold: clamp2(Number(o.hideHitsThreshold), 0, 1e5),
       mergeWindowMs: Math.round(clamp2(Number(o.mergeWindowMs), 80, 500)),
       clumpMerge: o.clumpMerge === true,
+      mergeCallouts: o.mergeCallouts === true,
       blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
       packCleave: o.packCleave !== false,
       packSplash: o.packSplash !== false,
@@ -31855,259 +31879,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     syncActionsEnabled();
   }
 
-  // src/themes/cow-retro/combatText/const.ts
-  var OUTLINE = "#16110d";
-  var OUTLINE_WIDTH = 3;
-  var MIN_LUMA = 130;
-  var MIN_SCALE = 0.9;
-  var MAX_SCALE = 1.5;
-  var MAX_CALLOUT_SCALE = 1.1;
-  var ICON_SIZE = 1.2;
-  var ICON_GAP = 0.2;
-  var REPEAT_MS = 1500;
-  var THEME_PREFS = {
-    // each number on a spot of its own, as on caracAL
-    motion: "seated",
-    alpha: 1,
-    // the longest the module allows: fewer, larger totals
-    mergeWindowMs: 500,
-    // the faint "2X" behind crits reads as a second number
-    critBackdropAlpha: 0
-  };
-  var LIFESTEAL_EMOJI = "\u{1F9DB}";
-  var CONDITION_SKILL = {
-    tangled: "entangle",
-    fingered: "4fingers"
-  };
-
-  // src/themes/cow-retro/combatText/helpers/skinIcon.ts
-  var COINS = "coins";
-  var BACKDROP_MAX = 40;
-  var images = /* @__PURE__ */ new Map();
-  var icons = /* @__PURE__ */ new Map();
-  var iconUrls = /* @__PURE__ */ new Map();
-  var sheetCellOf = (skin) => {
-    var _a, _b;
-    const G = getG();
-    if (skin === COINS) {
-      const file = (_b = (_a = G == null ? void 0 : G.animations) == null ? void 0 : _a.gold) == null ? void 0 : _b.file;
-      return file && { file, size: 20, column: 0, row: 0 };
-    }
-    const found = (G == null ? void 0 : G.positions) && G.imagesets && positionsForSkin(G, skin);
-    if (!found) return void 0;
-    const { pos, pack } = found;
-    return { file: pack.file, size: pack.size, column: pos[1], row: pos[2] };
-  };
-  var hasSkin = (skin) => !!skin && !!sheetCellOf(skin);
-  var loadImage = (file) => {
-    if (!images.has(file)) {
-      const loading = new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = reject;
-        image.src = file;
-      });
-      images.set(file, loading);
-    }
-    return images.get(file);
-  };
-  var clearBackdrop = ({ data }, size) => {
-    if (!data[3]) return;
-    const queue = [];
-    for (let i = 0; i < size; i++) queue.push([i, 0], [i, size - 1], [0, i], [size - 1, i]);
-    const seen = /* @__PURE__ */ new Set();
-    while (queue.length) {
-      const [x, y] = queue.pop();
-      const at = (y * size + x) * 4;
-      if (x < 0 || y < 0 || x >= size || y >= size || seen.has(at)) continue;
-      seen.add(at);
-      if (Math.max(data[at], data[at + 1], data[at + 2]) > BACKDROP_MAX) continue;
-      data[at + 3] = 0;
-      queue.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
-    }
-  };
-  var cutIcon = (image, { size, column, row: row3 }) => {
-    const art = document.createElement("canvas");
-    art.width = art.height = size;
-    const artContext = art.getContext("2d");
-    artContext.drawImage(image, column * size, row3 * size, size, size, 0, 0, size, size);
-    const pixels = artContext.getImageData(0, 0, size, size);
-    clearBackdrop(pixels, size);
-    artContext.putImageData(pixels, 0, 0);
-    const solid = [...Array(size * size).keys()].filter((i) => pixels.data[i * 4 + 3]);
-    const xs = solid.length ? solid.map((i) => i % size) : [0, size - 1];
-    const ys = solid.length ? solid.map((i) => Math.floor(i / size)) : [0, size - 1];
-    const left = Math.min(...xs);
-    const top = Math.min(...ys);
-    const icon = document.createElement("canvas");
-    icon.width = Math.max(...xs) - left + 3;
-    icon.height = Math.max(...ys) - top + 3;
-    const iconContext = icon.getContext("2d");
-    const edges = [
-      [0, 1],
-      [2, 1],
-      [1, 0],
-      [1, 2]
-    ];
-    for (const [dx, dy] of edges) iconContext.drawImage(art, dx - left, dy - top);
-    iconContext.globalCompositeOperation = "source-in";
-    iconContext.fillStyle = OUTLINE;
-    iconContext.fillRect(0, 0, icon.width, icon.height);
-    iconContext.globalCompositeOperation = "source-over";
-    iconContext.drawImage(art, 1 - left, 1 - top);
-    return icon;
-  };
-  var cutIconUrl = (skin) => {
-    const cell = sheetCellOf(skin);
-    if (!cell) return Promise.reject(new Error(`no icon for ${skin}`));
-    if (!iconUrls.has(skin)) {
-      iconUrls.set(
-        skin,
-        loadImage(cell.file).then((image) => cutIcon(image, cell).toDataURL())
-      );
-    }
-    return iconUrls.get(skin);
-  };
-  var loadIcon = (skin, cell, PIXI) => {
-    if (!icons.has(skin)) {
-      const loading = loadImage(cell.file).then((image) => {
-        const canvas = cutIcon(image, cell);
-        const texture = PIXI.Texture.from(canvas);
-        texture.baseTexture.scaleMode = PIXI.SCALE_MODES.NEAREST;
-        return { texture, width: canvas.width, height: canvas.height };
-      });
-      icons.set(skin, loading);
-    }
-    return icons.get(skin);
-  };
-  var withSkinIcon = (skin, size, iconHandler) => {
-    var _a;
-    const PIXI = window.PIXI;
-    const cell = sheetCellOf(skin);
-    if (!cell || !((_a = PIXI == null ? void 0 : PIXI.Texture) == null ? void 0 : _a.from)) return;
-    loadIcon(skin, cell, PIXI).then(({ texture, width, height }) => {
-      var _a2, _b;
-      const sprite = new PIXI.Sprite(texture);
-      const scale = size / Math.max(width, height);
-      sprite.width = width * scale;
-      sprite.height = height * scale;
-      (_b = (_a2 = sprite.anchor) == null ? void 0 : _a2.set) == null ? void 0 : _b.call(_a2, 0.5, 0.5);
-      const { destroy } = sprite;
-      sprite.destroy = () => destroy == null ? void 0 : destroy.call(sprite);
-      iconHandler(sprite);
-    }).catch(() => void 0);
-  };
-
-  // src/themes/cow-retro/combatText/helpers/floaterLabel.ts
-  var isCallout = (message) => !/\d/.test(message);
-  var debuffSkin = (debuff) => {
-    const skill = CONDITION_SKILL[debuff];
-    const skin = skill ? skillSkin(skill) : conditionSkin(debuff);
-    return hasSkin(skin) ? skin : void 0;
-  };
-  var potionSkin = ({ kind, amount }) => {
-    var _a, _b, _c;
-    const potion = Object.values((_b = (_a = getG()) == null ? void 0 : _a.items) != null ? _b : {}).find(
-      (item) => {
-        var _a2;
-        return (item == null ? void 0 : item.type) === "pot" && ((_a2 = item.gives) == null ? void 0 : _a2.some(([stat, given]) => stat === kind && given === amount));
-      }
-    );
-    return (_c = potion == null ? void 0 : potion.skin) != null ? _c : skillSkin(`regen_${kind}`);
-  };
-  var skinOf = (meta2) => {
-    if (meta2.status) return debuffSkin(meta2.status);
-    if (meta2.color === "gold" || meta2.color === "+gold") return COINS;
-    if (meta2.icon === LIFESTEAL_EMOJI) return conditionSkin("mlifesteal");
-    if (meta2.potion) return potionSkin(meta2.potion);
-    const isNamedSkill = meta2.skill && meta2.skill !== "attack";
-    return isNamedSkill && (meta2.icon || meta2.blastCount || meta2.tag) ? skillSkin(meta2.skill) : void 0;
-  };
-  var skinsOf = (meta2) => {
-    if (meta2.skins) return meta2.skins;
-    const skin = skinOf(meta2);
-    return hasSkin(skin) ? [skin] : [];
-  };
-  var formatLabel = (meta2, hasIcon) => {
-    var _a;
-    let label = (_a = meta2.raw) != null ? _a : "";
-    if (hasIcon && meta2.icon) label = label.replace(meta2.icon, "");
-    if (hasIcon && meta2.status) label = label.slice(label.indexOf(" ") + 1);
-    return label.replace(/(\d+)\u{1F47E} (\S+)/u, `\xD7$1${meta2.critPack ? " crit" : ""} $2`).replace(/ \(\+\d+\)$/, "").replace(/\d{4,}/g, (digits) => Number(digits).toLocaleString("en-US")).concat(meta2.repeats ? ` \xD7${meta2.repeats + 1}` : "");
-  };
-
-  // src/themes/cow-retro/combatText/helpers/dressFloater.ts
-  var dresses = /* @__PURE__ */ new WeakMap();
-  var dressOf = (text) => dresses.get(text);
-  var addRim = (text, { style }) => {
-    var _a, _b, _c, _d, _e;
-    const Text = (_a = window.PIXI) == null ? void 0 : _a.Text;
-    if (!style || !Text) return void 0;
-    const face = new Text("", style);
-    (_c = (_b = face.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 0.5);
-    face.roundPixels = false;
-    (_d = text.addChild) == null ? void 0 : _d.call(text, face);
-    const { fillGradientStops: _gradientStops, ...rimStyle } = style;
-    text.style = {
-      ...rimStyle,
-      fill: "#ffffff",
-      stroke: "#ffffff",
-      strokeThickness: style.strokeThickness * 2
-    };
-    (_e = text.updateText) == null ? void 0 : _e.call(text);
-    return face;
-  };
-  var dressFloater = (text, meta2) => {
-    var _a, _b, _c, _d, _e;
-    let dress = dresses.get(text);
-    if (!dress) {
-      dress = { width: 0, height: 0, shift: 0, skins: "", icons: [] };
-      if (meta2.mine) dress.face = addRim(text, meta2);
-      dresses.set(text, dress);
-    }
-    const { texture, anchor, style } = text;
-    const glyphs = (texture == null ? void 0 : texture.width) ? texture : (_a = text.getLocalBounds) == null ? void 0 : _a.call(text);
-    const { width = 0, height = 0 } = glyphs != null ? glyphs : {};
-    const isFootLabel = (anchor == null ? void 0 : anchor.y) === 0;
-    const middle = isFootLabel ? height / 2 : -height / 2;
-    if (dress.face) {
-      dress.face.text = text.text;
-      (_c = (_b = dress.face).updateText) == null ? void 0 : _c.call(_b);
-      dress.face.y = middle;
-    }
-    const fontSize = Number(style == null ? void 0 : style.fontSize) || 14;
-    const iconSize = fontSize * ICON_SIZE;
-    const skins = skinsOf(meta2);
-    const iconSpace = skins.length && skins.length * iconSize + fontSize * ICON_GAP;
-    dress.width = width + iconSpace;
-    dress.height = Math.max(height, skins.length && iconSize);
-    dress.shift = iconSpace / 2;
-    const seatIcon = (icon, index) => {
-      icon.x = -width / 2 - iconSpace + (index + 0.5) * iconSize;
-      icon.y = middle;
-    };
-    if (skins.join() !== dress.skins) {
-      const wanted = skins.join();
-      dress.icons.forEach((icon) => {
-        var _a2, _b2;
-        (_a2 = text.removeChild) == null ? void 0 : _a2.call(text, icon);
-        (_b2 = icon.destroy) == null ? void 0 : _b2.call(icon);
-      });
-      Object.assign(dress, { skins: wanted, icons: [] });
-      skins.forEach(
-        (skin, index) => withSkinIcon(skin, iconSize, (icon) => {
-          var _a2, _b2;
-          if (!text.parent || dress.skins !== wanted) return (_a2 = icon.destroy) == null ? void 0 : _a2.call(icon);
-          dress.icons[index] = icon;
-          (_b2 = text.addChild) == null ? void 0 : _b2.call(text, icon);
-          seatIcon(icon, index);
-        })
-      );
-    }
-    dress.icons.forEach(seatIcon);
-    if (isFootLabel) text.x = dress.shift * ((_e = (_d = text.scale) == null ? void 0 : _d.x) != null ? _e : 1);
-  };
-
   // src/lib/floatTextStyle.ts
   var FLOAT_TEXT_LIFE_MS = 2e3;
   var FLOAT_STATUS_LIFE_MS = 2800;
@@ -32161,37 +31932,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const hex = n.toString(16).padStart(6, "0");
     return "#" + hex;
   }
-  function resolveCombatTextFontFamily() {
-    const faces = [
-      "IBM Plex Mono",
-      "Consolas",
-      "Menlo",
-      "Monaco",
-      "Courier New",
-      "monospace"
-    ];
-    const fonts = typeof document !== "undefined" ? document.fonts : void 0;
-    if (fonts && typeof fonts.check === "function") {
-      for (let i = 0; i < faces.length; i++) {
-        const face = faces[i];
-        try {
-          if (fonts.check('14px "' + face + '"') || fonts.check("14px " + face)) {
-            return face;
-          }
-        } catch (e2) {
-        }
-      }
-    }
-    const profile = typeof window !== "undefined" ? detectViewportProfile() : "desktop";
-    if (profile === "phone") {
-      if (typeof window !== "undefined") {
-        const sz = window.SZ;
-        if (sz && typeof sz.font === "string" && sz.font.trim()) return sz.font;
-      }
-      return "pixel";
-    }
-    return faces[1] || "Consolas";
-  }
+  var FONT_FAMILY = "Verdana, Roboto, Arial, sans-serif";
   function lightenTint(tint, amt) {
     const ch = (shift) => {
       const c = tint >> shift & 255;
@@ -32199,73 +31940,204 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     };
     return ch(16) | ch(8) | ch(0);
   }
-  function darkenTint(tint, amt) {
-    const ch = (shift) => Math.round((tint >> shift & 255) * (1 - amt)) << shift;
-    return ch(16) | ch(8) | ch(0);
+  var OUTLINE = "#16110d";
+  var OUTLINE_WIDTH = 3;
+  var MIN_LUMA = 130;
+  function brighten(color) {
+    const rgb = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+    const luma = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114;
+    if (!(luma < MIN_LUMA)) return color;
+    return tintToCssHex(
+      lightenTint(parseInt(color.slice(1), 16), (MIN_LUMA - luma) / (255 - luma))
+    );
   }
-  function combatTextStylePatch(tint, fontSize = 14, crit = false) {
+  function combatTextStylePatch(tint, fontSize = 14, quality = 1, crit = false) {
+    const fill = brighten(tintToCssHex(tint));
     const base = {
-      fontFamily: resolveCombatTextFontFamily(),
+      fontFamily: FONT_FAMILY,
       fontSize,
       fontWeight: "bold",
-      fill: tintToCssHex(tint),
+      fill,
       align: "center",
-      stroke: tintToCssHex(darkenTint(tint, 0.35)),
-      strokeThickness: 3,
+      stroke: OUTLINE,
+      strokeThickness: OUTLINE_WIDTH * quality,
       lineJoin: "round",
-      dropShadow: true,
-      dropShadowColor: tintToCssHex(darkenTint(tint, 0.5)),
-      dropShadowDistance: 1,
-      dropShadowBlur: 0,
-      dropShadowAlpha: 0.9,
-      dropShadowAngle: Math.PI / 2
+      dropShadow: false
     };
     if (!crit) return base;
     return {
       ...base,
-      fill: [tintToCssHex(lightenTint(tint, 0.55)), tintToCssHex(tint)],
-      fillGradientStops: [0.15, 0.75],
-      stroke: tintToCssHex(darkenTint(tint, 0.4)),
-      strokeThickness: 5,
-      lineJoin: "miter",
-      miterLimit: 10,
-      dropShadowDistance: 2
+      fill: [brighten(tintToCssHex(lightenTint(tint, 0.55))), fill],
+      fillGradientStops: [0.15, 0.75]
     };
   }
 
-  // src/themes/helpers/themeFont.ts
-  var themeFont = () => getSettings().themeFont || DEFAULT_THEME_FONT;
-
-  // src/themes/cow-retro/helpers/pixiFont.ts
-  var pixiFont = () => `${themeFont()}, pixel`;
-
-  // src/themes/cow-retro/combatText/helpers/themeStyle.ts
-  var brighten = (color) => {
-    const rgb = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
-    const luma = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114;
-    if (!(luma < MIN_LUMA)) return color;
-    const mix = (MIN_LUMA - luma) / (255 - luma);
-    const [red, green, blue] = rgb.map((value) => Math.round(value + (255 - value) * mix));
-    return tintToCssHex(red << 16 | green << 8 | blue);
+  // src/themes/combatText/helpers/skinIcon.ts
+  var COINS = "coins";
+  var BACKDROP_MAX = 40;
+  var RIM_WIDTH = 2;
+  var images = /* @__PURE__ */ new Map();
+  var icons = /* @__PURE__ */ new Map();
+  var iconUrls = /* @__PURE__ */ new Map();
+  var sheetCellOf = (skin) => {
+    var _a, _b;
+    const G = getG();
+    if (skin === COINS) {
+      const file = (_b = (_a = G == null ? void 0 : G.animations) == null ? void 0 : _a.gold) == null ? void 0 : _b.file;
+      return file && { file, size: 20, column: 0, row: 0 };
+    }
+    const found = (G == null ? void 0 : G.positions) && G.imagesets && positionsForSkin(G, skin);
+    if (!found) return void 0;
+    const { pos, pack } = found;
+    return { file: pack.file, size: pack.size, column: pos[1], row: pos[2] };
   };
-  var themeStyle = (style, quality) => ({
-    ...style,
-    fontFamily: pixiFont(),
-    fill: Array.isArray(style.fill) ? style.fill.map(brighten) : brighten(style.fill),
-    stroke: OUTLINE,
-    strokeThickness: OUTLINE_WIDTH * quality,
-    lineJoin: "round",
-    dropShadow: false
-  });
-  var themePrefs = (prefs) => {
-    const untouched = Object.entries(THEME_PREFS).filter(
-      ([key]) => prefs[key] === COMBAT_TEXT_PREFS_CURRENT[key] && !prefs.edited.includes(key)
+  var hasSkin = (skin) => !!skin && !!sheetCellOf(skin);
+  var loadImage = (file) => {
+    if (!images.has(file)) {
+      const loading = new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = file;
+      });
+      images.set(file, loading);
+    }
+    return images.get(file);
+  };
+  var clearBackdrop = ({ data }, size) => {
+    if (!data[3]) return;
+    const queue = [];
+    for (let i = 0; i < size; i++) queue.push([i, 0], [i, size - 1], [0, i], [size - 1, i]);
+    const seen = /* @__PURE__ */ new Set();
+    while (queue.length) {
+      const [x, y] = queue.pop();
+      const at = (y * size + x) * 4;
+      if (x < 0 || y < 0 || x >= size || y >= size || seen.has(at)) continue;
+      seen.add(at);
+      if (Math.max(data[at], data[at + 1], data[at + 2]) > BACKDROP_MAX) continue;
+      data[at + 3] = 0;
+      queue.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+    }
+  };
+  var withEdge = (picture, color, width) => {
+    const edged = document.createElement("canvas");
+    edged.width = picture.width + 2 * width;
+    edged.height = picture.height + 2 * width;
+    const context = edged.getContext("2d");
+    for (let dx = -width; dx <= width; dx++) {
+      for (let dy = -width; dy <= width; dy++) {
+        if (Math.hypot(dx, dy) <= width) context.drawImage(picture, width + dx, width + dy);
+      }
+    }
+    context.globalCompositeOperation = "source-in";
+    context.fillStyle = color;
+    context.fillRect(0, 0, edged.width, edged.height);
+    context.globalCompositeOperation = "source-over";
+    context.drawImage(picture, width, width);
+    return edged;
+  };
+  var cutIcon = (image, { size, column, row: row3 }) => {
+    const art = document.createElement("canvas");
+    art.width = art.height = size;
+    const artContext = art.getContext("2d");
+    artContext.drawImage(image, column * size, row3 * size, size, size, 0, 0, size, size);
+    const pixels = artContext.getImageData(0, 0, size, size);
+    clearBackdrop(pixels, size);
+    artContext.putImageData(pixels, 0, 0);
+    const solid = [...Array(size * size).keys()].filter((i) => pixels.data[i * 4 + 3]);
+    const xs = solid.length ? solid.map((i) => i % size) : [0, size - 1];
+    const ys = solid.length ? solid.map((i) => Math.floor(i / size)) : [0, size - 1];
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    const cropped = document.createElement("canvas");
+    cropped.width = Math.max(...xs) - left + 1;
+    cropped.height = Math.max(...ys) - top + 1;
+    cropped.getContext("2d").drawImage(art, -left, -top);
+    return withEdge(cropped, OUTLINE, 1);
+  };
+  var cutIconUrl = (skin) => {
+    const cell = sheetCellOf(skin);
+    if (!cell) return Promise.reject(new Error(`no icon for ${skin}`));
+    if (!iconUrls.has(skin)) {
+      iconUrls.set(
+        skin,
+        loadImage(cell.file).then((image) => cutIcon(image, cell).toDataURL())
+      );
+    }
+    return iconUrls.get(skin);
+  };
+  var loadIcon = (skin, hasRim, cell, PIXI) => {
+    const key = `${skin}|${hasRim}`;
+    if (!icons.has(key)) {
+      const loading = loadImage(cell.file).then((image) => {
+        const cut = cutIcon(image, cell);
+        const canvas = hasRim ? withEdge(cut, "#ffffff", RIM_WIDTH) : cut;
+        const texture = PIXI.Texture.from(canvas);
+        texture.baseTexture.scaleMode = PIXI.SCALE_MODES.NEAREST;
+        return { texture, width: canvas.width, height: canvas.height };
+      });
+      icons.set(key, loading);
+    }
+    return icons.get(key);
+  };
+  var withSkinIcon = (skin, size, hasRim, iconHandler) => {
+    var _a;
+    const PIXI = window.PIXI;
+    const cell = sheetCellOf(skin);
+    if (!cell || !((_a = PIXI == null ? void 0 : PIXI.Texture) == null ? void 0 : _a.from)) return;
+    loadIcon(skin, hasRim, cell, PIXI).then(({ texture, width, height }) => {
+      var _a2, _b;
+      const sprite = new PIXI.Sprite(texture);
+      const scale = size / Math.max(width, height);
+      sprite.width = width * scale;
+      sprite.height = height * scale;
+      (_b = (_a2 = sprite.anchor) == null ? void 0 : _a2.set) == null ? void 0 : _b.call(_a2, 0.5, 0.5);
+      const { destroy } = sprite;
+      sprite.destroy = () => destroy == null ? void 0 : destroy.call(sprite);
+      iconHandler(sprite);
+    }).catch(() => void 0);
+  };
+
+  // src/themes/combatText/const.ts
+  var ICON_SIZE = 1.2;
+  var RIMMED_ICON_SIZE = 1.5;
+  var ICON_TUCK = 0.1;
+  var LIFESTEAL_EMOJI = "\u{1F9DB}";
+  var CONDITION_SKILL = {
+    tangled: "entangle",
+    fingered: "4fingers"
+  };
+
+  // src/themes/combatText/helpers/floaterLabel.ts
+  var isCallout = (message) => !/\d/.test(message);
+  var debuffSkin = (debuff) => {
+    const skill = CONDITION_SKILL[debuff];
+    const skin = skill ? skillSkin(skill) : conditionSkin(debuff);
+    return hasSkin(skin) ? skin : void 0;
+  };
+  var potionSkin = ({ kind, amount }) => {
+    var _a, _b, _c;
+    const potion = Object.values((_b = (_a = getG()) == null ? void 0 : _a.items) != null ? _b : {}).find(
+      (item) => {
+        var _a2;
+        return (item == null ? void 0 : item.type) === "pot" && ((_a2 = item.gives) == null ? void 0 : _a2.some(([stat, given]) => stat === kind && given === amount));
+      }
     );
-    return { ...prefs, ...Object.fromEntries(untouched) };
+    return (_c = potion == null ? void 0 : potion.skin) != null ? _c : skillSkin(`regen_${kind}`);
   };
-
-  // src/themes/cow-retro/combatText/index.ts
-  var clampScale = (scale, message) => Math.max(MIN_SCALE, Math.min(isCallout(message) ? MAX_CALLOUT_SCALE : MAX_SCALE, scale));
+  var skinOf = (meta2) => {
+    if (meta2.status) return debuffSkin(meta2.status);
+    if (meta2.color === "gold" || meta2.color === "+gold") return COINS;
+    if (meta2.icon === LIFESTEAL_EMOJI) return conditionSkin("mlifesteal");
+    if (meta2.potion) return potionSkin(meta2.potion);
+    const isNamedSkill = meta2.skill && meta2.skill !== "attack";
+    return isNamedSkill && (meta2.icon || meta2.blastCount || meta2.tag) ? skillSkin(meta2.skill) : void 0;
+  };
+  var skinsOf = (meta2) => {
+    if (meta2.skins) return meta2.skins;
+    const skin = skinOf(meta2);
+    return hasSkin(skin) ? [skin] : [];
+  };
   var debuffRowOf = (debuffs, emoji) => ({
     raw: emoji.filter((_, index) => !debuffSkin(debuffs[index])).join(""),
     skins: debuffs.flatMap((debuff) => {
@@ -32273,15 +32145,47 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       return (_a = debuffSkin(debuff)) != null ? _a : [];
     })
   });
+  var formatLabel = (meta2, hasIcon) => {
+    var _a;
+    let label = (_a = meta2.raw) != null ? _a : "";
+    if (hasIcon && meta2.icon) label = label.replace(meta2.icon, "");
+    if (hasIcon && meta2.status) label = label.slice(label.indexOf(" ") + 1);
+    return label.replace(/(\d+)\u{1F47E} (\S+)/u, `\xD7$1${meta2.critPack ? " crit" : ""} $2`).replace(/ \(\+\d+\)$/, "").replace(/\d{4,}/g, (digits) => Number(digits).toLocaleString("en-US")).concat(meta2.repeats ? ` \xD7${meta2.repeats + 1}` : "");
+  };
+
+  // src/themes/helpers/themeFont.ts
+  var themeFont = () => getSettings().themeFont || DEFAULT_THEME_FONT;
+
+  // src/themes/cow-retro/helpers/pixiFont.ts
+  var pixiFont = () => `${themeFont()}, pixel`;
+
+  // src/themes/cow-retro/combatText/const.ts
+  var MIN_SCALE = 0.9;
+  var MAX_SCALE = 1.5;
+  var MAX_CALLOUT_SCALE = 1.1;
+  var THEME_PREFS = {
+    // each number on a spot of its own, as on caracAL
+    motion: "seated",
+    alpha: 1,
+    // the longest the module allows: fewer, larger totals
+    mergeWindowMs: 500,
+    // a freeze on a whole raid filled the screen with one word
+    mergeCallouts: true,
+    // the faint "2X" behind crits reads as a second number
+    critBackdropAlpha: 0
+  };
+
+  // src/themes/cow-retro/combatText/index.ts
+  var themePrefs = (prefs) => {
+    const untouched = Object.entries(THEME_PREFS).filter(
+      ([key]) => prefs[key] === COMBAT_TEXT_PREFS_CURRENT[key] && !prefs.edited.includes(key)
+    );
+    return { ...prefs, ...Object.fromEntries(untouched) };
+  };
   var combatText = {
     themePrefs,
-    themeStyle,
-    clampScale,
-    labelOf: (meta2) => formatLabel(meta2, skinsOf(meta2).length > 0),
-    dressFloater,
-    sizeOf: dressOf,
-    debuffRowOf,
-    repeatMs: REPEAT_MS
+    fontFamily: pixiFont,
+    clampScale: (scale, message) => Math.max(MIN_SCALE, Math.min(isCallout(message) ? MAX_CALLOUT_SCALE : MAX_SCALE, scale))
   };
 
   // src/themes/cow-retro/helpers/portraitHtml.ts
@@ -32291,6 +32195,26 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var MONSTER_BASE_SIZE = 48;
   var FACING_DOWN = 0;
   var FACING_RIGHT = 2;
+  var MORE_HUMANOIDS = /* @__PURE__ */ new Set([
+    "mummy",
+    "nerfedmummy",
+    "skeletor",
+    "zombie",
+    "ghoul",
+    "dryad",
+    "goblin",
+    "gredpro",
+    "ggreenpro",
+    "gbluepro",
+    "gpurplepro",
+    "d_wiz",
+    "mrpumpkin",
+    "mrgreen"
+  ]);
+  var isHumanoid = (mtype) => {
+    var _a, _b, _c;
+    return MORE_HUMANOIDS.has(mtype) || !!((_c = (_b = (_a = getG()) == null ? void 0 : _a.monsters) == null ? void 0 : _b[mtype]) == null ? void 0 : _c.humanoid);
+  };
   var characterPortraitHtml = ({ skin, cx, rip }, size) => {
     if (!skin || typeof window.sprite !== "function") return "";
     const scale = size / SHOWN_HEIGHT;
@@ -32305,7 +32229,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     };
     return window.sprite(skin, options) || "";
   };
-  var characterDollHtml = ({ skin, cx, rip }, scale) => {
+  var characterDollHtml = ({ skin, cx, rip }, scale, isSideways = false) => {
     if (!skin || typeof window.sprite !== "function") return "";
     const options = {
       // sprite() edits the cx it is given
@@ -32315,7 +32239,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       // room for wings
       width: 40 * scale,
       height: (FULL_HEIGHT + 4) * scale,
-      j: FACING_DOWN
+      j: isSideways && !rip ? FACING_RIGHT : FACING_DOWN
     };
     return window.sprite(skin, options) || "";
   };
@@ -32330,42 +32254,203 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return `<div style="transform: scale(${fit}); transform-origin: 50% 100%">${html}</div>`;
   };
 
-  // src/themes/cow-retro/helpers/weaponHtml.ts
+  // src/themes/cow-retro/helpers/weaponGlow.ts
   var ICON_SIZE2 = 20;
   var MAP_SCALE = 2;
+  var GLOW_PADDING = 24;
   var weaponGlow = (level, grade) => {
     if (level + grade < 10) return void 0;
-    return 8 + (Math.min(level, 13) + [1, 1.5, 2, 2, 2][grade] - 10) * 3;
+    const above = Math.min(level, 13) - 10;
+    return {
+      distance: 8 + (above + [1, 1.5, 2, 2, 2][grade]) * 3,
+      strength: 4 + (above + [1.5, 1.75, 2, 2, 2][grade]) * 2
+    };
   };
-  var glowFilter = (distance2, color, scale) => {
-    const reach = distance2 * scale / MAP_SCALE;
-    return `drop-shadow(0 0 ${reach * 0.12}px ${color}) drop-shadow(0 0 ${reach * 0.35}px ${color})`;
-  };
-  var OUTLINE_FILTER = ["2px 0", "-2px 0", "0 2px", "0 -2px"].map((offset) => `drop-shadow(${offset} 0 #444)`).join(" ");
-  var weaponHtml = (item, isMainhand, scale) => {
-    var _a, _b, _c, _d, _e;
-    const def = (item == null ? void 0 : item.name) && ((_b = (_a = getG()) == null ? void 0 : _a.items) == null ? void 0 : _b[item.name]);
-    if (!def || !(def.type === "weapon" || isMainhand && def.type === "tool")) return "";
-    const icon = skinSheetHtml(def.skin_r || def.skin_c || def.skin, ICON_SIZE2 * scale, void 0, {
-      nativeTitle: false
+  var glowPixels = (alpha, size, { distance: distance2, strength }, color) => {
+    const weights2 = /* @__PURE__ */ new Map();
+    const add = (x, y, weight) => {
+      var _a;
+      return weights2.set(`${x},${y}`, ((_a = weights2.get(`${x},${y}`)) != null ? _a : 0) + weight);
+    };
+    let total = 0;
+    for (let angle = 0; angle <= Math.PI * 2; angle += 10 / distance2) {
+      for (let reach = 1; reach <= distance2; reach++) {
+        const [x, y] = [Math.cos(angle) * reach, Math.sin(angle) * reach];
+        const [left, top] = [Math.floor(x), Math.floor(y)];
+        const [dx, dy] = [x - left, y - top];
+        const weight = distance2 - reach;
+        add(left, top, weight * (1 - dx) * (1 - dy));
+        add(left + 1, top, weight * dx * (1 - dy));
+        add(left, top + 1, weight * (1 - dx) * dy);
+        add(left + 1, top + 1, weight * dx * dy);
+        total += weight * 255;
+      }
+    }
+    const neighbours = [...weights2].map(([key, weight]) => [...key.split(",").map(Number), weight]);
+    const hits = new Float32Array(size * size);
+    alpha.forEach((solid, i) => {
+      if (!solid) return;
+      for (const [dx, dy, weight] of neighbours) {
+        const x = i % size - dx;
+        const y = Math.floor(i / size) - dy;
+        if (x >= 0 && y >= 0 && x < size && y < size) hits[y * size + x] += solid * weight;
+      }
     });
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      const glow = hits[i] / total * strength;
+      const boost = Math.max(1, glow);
+      for (let channel = 0; channel < 3; channel++) pixels[i * 4 + channel] = color[channel] * boost;
+      pixels[i * 4 + 3] = glow * 255;
+    }
+    return pixels;
+  };
+  var drawGlow = async (skin, itemScale, glow, accent) => {
+    const cell = sheetCellOf(skin);
+    if (!cell) throw new Error(`no icon for ${skin}`);
+    const image = await loadImage(cell.file);
+    const iconSize = Math.round(ICON_SIZE2 * MAP_SCALE * itemScale);
+    const size = iconSize + 2 * GLOW_PADDING;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    context.imageSmoothingEnabled = false;
+    context.drawImage(
+      image,
+      cell.column * cell.size,
+      cell.row * cell.size,
+      cell.size,
+      cell.size,
+      GLOW_PADDING,
+      GLOW_PADDING,
+      iconSize,
+      iconSize
+    );
+    const { data } = context.getImageData(0, 0, size, size);
+    const alpha = data.filter((_, i) => i % 4 === 3);
+    const color = [1, 3, 5].map((start) => parseInt(accent.slice(start, start + 2), 16));
+    const result = context.createImageData(size, size);
+    result.data.set(glowPixels(alpha, size, glow, color));
+    context.putImageData(result, 0, 0);
+    return canvas.toDataURL();
+  };
+  var glowUrls = /* @__PURE__ */ new Map();
+  var glowUrl = (skin, itemScale, glow, accent) => {
+    const key = [skin, itemScale, glow.distance, glow.strength, accent].join();
+    if (!glowUrls.has(key)) glowUrls.set(key, drawGlow(skin, itemScale, glow, accent));
+    return glowUrls.get(key);
+  };
+
+  // src/themes/cow-retro/helpers/weaponPose.ts
+  var AT_REST = { turn: 0, isBehind: true };
+  var RIGHT = { isSideways: true };
+  var R0 = { x: -2, y: 6, ...AT_REST, ...RIGHT };
+  var F0 = { x: 0, y: 6, ...AT_REST };
+  var LARGE = { ...R0, x: -4 };
+  var STAFF = { x: 6, y: 2, turn: 4.5, isMirrored: true, ...RIGHT };
+  var BURNING_STAFF = { x: 4, y: 2.5, turn: 13.5, isMirrored: true, ...RIGHT };
+  var SWORD = { x: 5, y: 3, turn: -45 };
+  var MAGIC_BLADE = { x: 2, y: 1.5, turn: 0, turnTo: 45, isMirrored: true, ...RIGHT };
+  var DART_GUN = { x: 0, y: 10, turn: 54, isMirrored: true, ...RIGHT };
+  var PICKAXE = {
+    x: 1,
+    y: 4.5,
+    turn: 0,
+    isMirrored: true,
+    isBehind: true,
+    ...RIGHT
+  };
+  var BROOM = { x: -7, y: 1, turn: 45, isMirrored: true, isFlying: true, ...RIGHT };
+  var POSE_OF_WTYPE = {
+    dagger: { x: -1, y: 12, turn: 162 },
+    fist: { x: -1, y: 12, turn: 99 },
+    stars: { x: 2, y: 13, turn: 135 },
+    staff: STAFF,
+    wblade: MAGIC_BLADE,
+    wand: { x: 0, y: 8, turn: -90, isBehind: true, ...RIGHT },
+    bow: { x: 2, y: 5, turn: 4.5, isMirrored: true, ...RIGHT },
+    sword: SWORD,
+    axe: LARGE,
+    basher: LARGE,
+    dartgun: DART_GUN,
+    rod: { x: -8, y: 9, turn: 45, isBehind: true, ...RIGHT },
+    pickaxe: PICKAXE
+  };
+  var weaponPose = (weapon) => {
+    const { name, wtype, isBurning, isMainhand = true, isDual } = weapon;
+    if (name === "broom") return BROOM;
+    if (wtype === "staff" && isBurning) return BURNING_STAFF;
+    if (wtype === "sword" && !isMainhand) return F0;
+    const pose = wtype && POSE_OF_WTYPE[wtype];
+    return pose || (isDual || !wtype ? F0 : R0);
+  };
+
+  // src/themes/cow-retro/helpers/weaponHtml.ts
+  var OUTLINE_FILTER = ["2px 0", "-2px 0", "0 2px", "0 -2px"].map((offset) => `drop-shadow(${offset} 0 #444)`).join(" ");
+  var defOf = (item) => {
+    var _a, _b;
+    return (item == null ? void 0 : item.name) && ((_b = (_a = getG()) == null ? void 0 : _a.items) == null ? void 0 : _b[item.name]);
+  };
+  var skinOf2 = (def) => def.skin_c || def.skin;
+  var weaponGlowUrl = (item) => {
+    var _a, _b, _c;
+    const def = defOf(item);
+    if (!def) return void 0;
+    const grade = Math.min(4, Number((_a = window.calculate_item_grade) == null ? void 0 : _a.call(window, def)) || 0);
+    const glow = weaponGlow((_b = item.level) != null ? _b : 0, grade);
+    const { scale = 1, accent = "#DBDBBF" } = (_c = def.cx) != null ? _c : {};
+    return glow && glowUrl(skinOf2(def), scale, glow, accent);
+  };
+  var weaponPoses = (mainhand, offhand) => {
+    var _a;
+    const isDual = ((_a = defOf(offhand)) == null ? void 0 : _a.type) === "weapon";
+    const poseOf = (item, isMainhand) => {
+      const def = defOf(item);
+      const isBurning = !!(def == null ? void 0 : def.skin_r);
+      return weaponPose({ name: item == null ? void 0 : item.name, wtype: def == null ? void 0 : def.wtype, isBurning, isMainhand, isDual });
+    };
+    return { mainhand: poseOf(mainhand, true), offhand: poseOf(offhand, false) };
+  };
+  var weaponHtml = (item, { pose, isMainhand, scale, glow }) => {
+    var _a, _b;
+    const def = defOf(item);
+    if (!def || !(def.type === "weapon" || isMainhand && def.type === "tool")) return "";
+    const iconSize = ICON_SIZE2 * scale;
+    const icon = skinSheetHtml(skinOf2(def), iconSize, void 0, { nativeTitle: false });
     if (!icon) return "";
-    const { extension, small, scale: itemScale = 1, accent = "#DBDBBF" } = (_c = def.cx) != null ? _c : {};
+    const itemScale = (_b = (_a = def.cx) == null ? void 0 : _a.scale) != null ? _b : 1;
+    const margin = GLOW_PADDING / MAP_SCALE / itemScale * scale;
+    const glowSize = iconSize + 2 * margin;
+    const glowHtml = `<img class="cow-doll__glow" alt="" src="${glow}" style="left: ${-margin}px; top: ${-margin}px; width: ${glowSize}px; height: ${glowSize}px">`;
+    const { x, y, turn, turnTo, isMirrored, isBehind } = pose;
     const side = isMainhand ? 1 : -1;
-    const x = extension ? side * (small ? -8 : -3) : 0;
-    let y = extension ? -5 : -6;
-    if (small) y -= 5;
-    if (itemScale <= 0.5) y -= 6;
-    else if (itemScale <= 0.75) y -= 3;
-    const grade = Math.min(4, Number((_d = window.calculate_item_grade) == null ? void 0 : _d.call(window, def)) || 0);
-    const glow = weaponGlow((_e = item.level) != null ? _e : 0, grade);
     const style = [
-      `left: calc(50% + ${x * scale}px)`,
-      `bottom: ${-y * scale}px`,
-      `transform: translateX(-50%) rotate(${extension ? side * 90 : 0}deg) scale(${side * itemScale}, ${itemScale})`,
-      `filter: ${glow ? glowFilter(glow, accent, scale) : OUTLINE_FILTER}`
+      `left: calc(50% + ${side * x * scale - iconSize / 2}px)`,
+      `bottom: ${y * scale}px`,
+      "transform-origin: 50% 100%",
+      `transform: scaleX(${side}) rotate(${turn}deg) scale(${isMirrored ? -itemScale : itemScale}, ${itemScale})`
     ].join("; ");
-    return `<div class="cow-doll__weapon" style="${style}">${icon}</div>`;
+    const swing = turnTo == null ? "" : `--swing: ${side * (turnTo - turn)}deg; `;
+    const className = `cow-doll__weapon ${swing && "is-swinging"}`;
+    const place = `class="${className}" style="${swing}${style}; width: ${iconSize}px; height: ${iconSize}px`;
+    const look = `z-index: ${isBehind ? 0 : 1}; filter: ${glow ? "none" : OUTLINE_FILTER}`;
+    return (glow ? `<div ${place}">${glowHtml}</div>` : "") + `<div ${place}; ${look}">${icon}</div>`;
+  };
+
+  // src/themes/cow-retro/hooks/useWeaponGlow.ts
+  var useWeaponGlow = (item) => {
+    const React = getReact();
+    const [url, setUrl] = React.useState("");
+    React.useEffect(() => {
+      var _a;
+      let isCurrent = true;
+      setUrl("");
+      (_a = weaponGlowUrl(item)) == null ? void 0 : _a.then((drawn) => isCurrent && setUrl(drawn)).catch(() => void 0);
+      return () => {
+        isCurrent = false;
+      };
+    }, [item == null ? void 0 : item.name, item == null ? void 0 : item.level]);
+    return url;
   };
 
   // src/themes/cow-retro/components/CharacterDoll/index.tsx
@@ -32374,12 +32459,26 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const React = getReact();
     const { skin, cx, rip, slots, ctype } = entity;
     const { mainhand, offhand } = slots != null ? slots : {};
+    const mainhandGlow = useWeaponGlow(mainhand);
+    const offhandGlow = useWeaponGlow(offhand);
+    const poses = weaponPoses(mainhand, offhand);
+    const { isSideways, isFlying } = poses.mainhand;
     const html = React.useMemo(() => {
-      const body = characterDollHtml({ skin, cx, rip }, SCALE);
+      const body = characterDollHtml({ skin, cx, rip }, SCALE, isSideways);
       const isArmed = body && !rip;
-      const weapons = isArmed ? weaponHtml(mainhand, true, SCALE) + weaponHtml(offhand, false, SCALE) : "";
+      const weapons = isArmed ? weaponHtml(mainhand, {
+        pose: poses.mainhand,
+        isMainhand: true,
+        scale: SCALE,
+        glow: mainhandGlow
+      }) + weaponHtml(offhand, {
+        pose: poses.offhand,
+        isMainhand: false,
+        scale: SCALE,
+        glow: offhandGlow
+      }) : "";
       return weapons + body;
-    }, [skin, JSON.stringify(cx), rip, JSON.stringify([mainhand, offhand])]);
+    }, [skin, JSON.stringify(cx), rip, JSON.stringify([mainhand, offhand]), mainhandGlow, offhandGlow]);
     if (!html) return null;
     return /* @__PURE__ */ e(
       "div",
@@ -32388,7 +32487,13 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         "aria-hidden": "true",
         style: { "--doll-color": resolveClassColor(ctype, "#888888") }
       },
-      /* @__PURE__ */ e("div", { className: "cow-doll__figure", dangerouslySetInnerHTML: { __html: html } })
+      /* @__PURE__ */ e(
+        "div",
+        {
+          className: `cow-doll__figure ${isFlying && !rip ? "is-flying" : ""}`,
+          dangerouslySetInnerHTML: { __html: html }
+        }
+      )
     );
   };
 
@@ -32431,18 +32536,285 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     ), children, hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, Math.max(0, Math.round(value != null ? value : 0)), "/", max));
   };
 
+  // src/lib/courage.ts
+  var poolCache = createFpCache(64);
+  function applyCourageProp(pools, attrs, prop) {
+    if (!prop) return;
+    if (typeof prop.courage === "number") pools.courage += prop.courage;
+    if (typeof prop.mcourage === "number") pools.mcourage += prop.mcourage;
+    if (typeof prop.pcourage === "number") pools.pcourage += prop.pcourage;
+    if (typeof prop.str === "number") attrs.str += prop.str;
+    if (typeof prop.int === "number") attrs.int += prop.int;
+  }
+  function levelStat(base, per, level) {
+    let v = base + level * per;
+    if (level > 40) v += (level - 40) * per;
+    if (level > 55) v += (level - 55) * per;
+    if (level > 65) v += (level - 65) * per;
+    if (level > 80) v -= (level - 80) * per;
+    return Math.floor(v);
+  }
+  function baseStrInt(classDef, level) {
+    const stats = classDef.stats || {};
+    const lstats = classDef.lstats || {};
+    return {
+      str: levelStat(stats.str || 0, lstats.str || 0, level),
+      int: levelStat(stats.int || 0, lstats.int || 0, level)
+    };
+  }
+  function estimateCouragePools(entity, G = getG()) {
+    if (!G || !G.classes || !G.items) return null;
+    const ctype = playerCtype(entity);
+    if (!ctype) return null;
+    const classDef = G.classes[ctype];
+    if (!classDef) return null;
+    const level = typeof entity.level === "number" ? entity.level : 1;
+    const pools = {
+      courage: classDef.courage || 0,
+      mcourage: classDef.mcourage || 0,
+      pcourage: classDef.pcourage || 0
+    };
+    const attrs = baseStrInt(classDef, level);
+    const walked = visitEquippedStatBags(
+      entity,
+      (bag) => {
+        var _a, _b, _c;
+        applyCourageProp(pools, attrs, bag.prop);
+        if (bag.slotName === "mainhand" && ((_a = bag.itemDef) == null ? void 0 : _a.wtype)) {
+          const wtype = bag.itemDef.wtype;
+          const dh = classDef.doublehand && classDef.doublehand[wtype];
+          const mh = classDef.mainhand && classDef.mainhand[wtype];
+          applyCourageProp(pools, attrs, dh || mh || void 0);
+        }
+        if (bag.slotName === "offhand") {
+          const key = ((_b = bag.itemDef) == null ? void 0 : _b.wtype) || ((_c = bag.itemDef) == null ? void 0 : _c.type);
+          const oh = key && classDef.offhand && classDef.offhand[key];
+          applyCourageProp(pools, attrs, oh);
+        }
+      },
+      G
+    );
+    if (!walked) return null;
+    if (ctype === "warrior") pools.courage += Math.round(attrs.str / 30);
+    if (ctype === "priest") pools.mcourage += Math.round(attrs.int / 30);
+    if (ctype === "paladin") {
+      pools.pcourage += Math.round(attrs.str / 30 + attrs.int / 30);
+    }
+    return pools;
+  }
+  function estimateCouragePoolsCached(entity) {
+    const id = entity.id != null ? String(entity.id) : "";
+    if (!id) return estimateCouragePools(entity);
+    const fp = equippedFingerprint(entity);
+    const hit = poolCache.get(id, fp);
+    if (hit) return hit;
+    const pools = estimateCouragePools(entity);
+    if (pools) poolCache.set(id, fp, pools);
+    else poolCache.delete(id);
+    return pools;
+  }
+
+  // src/lib/fear.ts
+  function estimateFearFromAggro(pools, aggro) {
+    return Math.max(
+      0,
+      aggro.physical - pools.courage,
+      aggro.magical - pools.mcourage,
+      aggro.pure - pools.pcourage
+    );
+  }
+  function monsterDamageType(ent) {
+    const live2 = ent.damage_type;
+    if (live2 === "magical" || live2 === "pure" || live2 === "physical") return live2;
+    const G = getG();
+    const key = String(ent.mtype || "");
+    const def = G && G.monsters && key ? G.monsters[key] : void 0;
+    const dt = def && def.damage_type;
+    if (dt === "magical" || dt === "pure" || dt === "physical") return dt;
+    return "physical";
+  }
+  function aggroByDamageFromMobs(mobs) {
+    const out = { physical: 0, magical: 0, pure: 0 };
+    for (let i = 0; i < mobs.length; i++) {
+      const dt = monsterDamageType(mobs[i]);
+      if (dt === "magical") out.magical++;
+      else if (dt === "pure") out.pure++;
+      else out.physical++;
+    }
+    return out;
+  }
+  function estimatePlayerFear(player, aggroMobs) {
+    const pools = estimateCouragePoolsCached(player);
+    if (!pools) return void 0;
+    return estimateFearFromAggro(pools, aggroByDamageFromMobs(aggroMobs));
+  }
+
+  // src/lib/controlState.ts
+  var HARD_CC = [
+    {
+      id: "stoned",
+      severity: 5,
+      fallbackSkin: "condition_neutral",
+      fallbackLabel: "Stoned",
+      color: "#d8d0c0",
+      border: "#a09070",
+      background: "rgba(60,50,30,0.9)"
+    },
+    {
+      id: "deepfreezed",
+      severity: 5,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Deepfreezed",
+      color: "#b8e0ff",
+      border: "#5a9ec8",
+      background: "rgba(20,40,70,0.9)"
+    },
+    {
+      id: "stunned",
+      severity: 4,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Stunned",
+      color: "#ffd0a0",
+      border: "#c87830",
+      background: "rgba(70,40,10,0.9)"
+    },
+    {
+      id: "fingered",
+      severity: 4,
+      fallbackSkin: "condition_neutral",
+      fallbackLabel: "Deep Meditation",
+      color: "#e0d0ff",
+      border: "#8860b0",
+      background: "rgba(40,20,60,0.9)"
+    },
+    {
+      id: "sleeping",
+      severity: 3,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Sleeping",
+      color: "#d0d8e8",
+      border: "#7080a0",
+      background: "rgba(30,35,50,0.9)"
+    }
+  ];
+  var FEAR_SKIN = "skill_scare";
+  var FEAR_STYLE = {
+    // Colors from stock fear logs (#B03736 / #B04157 / gray) — borders must
+    // stay high-contrast; they are the main severity cue on the name pill.
+    scared: {
+      severity: 1,
+      label: "Scared",
+      color: "#e0e0e0",
+      border: "#a0a0a0",
+      background: "rgba(48,48,48,0.95)"
+    },
+    terrified: {
+      severity: 2,
+      label: "Terrified",
+      color: "#ffd0d8",
+      border: "#e05570",
+      background: "rgba(90,22,40,0.95)"
+    },
+    petrified: {
+      severity: 3,
+      label: "Petrified",
+      color: "#ffc8c0",
+      border: "#ff4a3a",
+      background: "rgba(100,18,18,0.95)"
+    }
+  };
+  function fearLevelFromValue(fear) {
+    if (!(fear > 0)) return null;
+    if (fear > 2) return "petrified";
+    if (fear > 1) return "terrified";
+    return "scared";
+  }
+  function getFearState(entity, aggroMobs) {
+    if (!entity || !isFocusablePlayer(entity)) return null;
+    const estimated = estimatePlayerFear(entity, aggroMobs);
+    if (typeof estimated !== "number") return null;
+    const level = fearLevelFromValue(estimated);
+    if (!level) return null;
+    const style = FEAR_STYLE[level];
+    return {
+      kind: "fear",
+      level,
+      fear: estimated,
+      label: style.label,
+      severity: style.severity,
+      color: style.color,
+      border: style.border,
+      background: style.background,
+      skin: FEAR_SKIN
+    };
+  }
+  function getHardCcState(entity) {
+    var _a;
+    if (!entity || !entity.s) return null;
+    const G = getG();
+    let best = null;
+    for (let i = 0; i < HARD_CC.length; i++) {
+      const def = HARD_CC[i];
+      const actual = entity.s[def.id];
+      if (!actual) continue;
+      const prop = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[def.id];
+      const skin = typeof actual.skin === "string" && actual.skin || typeof (prop == null ? void 0 : prop.skin) === "string" && prop.skin || def.fallbackSkin;
+      const label = typeof (prop == null ? void 0 : prop.name) === "string" && prop.name || def.fallbackLabel;
+      const next = {
+        kind: "hardcc",
+        id: def.id,
+        label,
+        severity: def.severity,
+        color: def.color,
+        border: def.border,
+        background: def.background,
+        skin
+      };
+      if (!best || next.severity > best.severity) best = next;
+    }
+    return best;
+  }
+  function getControlStates(entity, aggroMobs) {
+    const out = [];
+    const hard = getHardCcState(entity);
+    const fear = getFearState(entity, aggroMobs);
+    if (hard) out.push(hard);
+    if (fear) out.push(fear);
+    return out;
+  }
+  function controlBorderTint(states) {
+    if (!states.length) return void 0;
+    let best = states[0];
+    for (let i = 1; i < states.length; i++) {
+      const s = states[i];
+      const bestRank = best.kind === "fear" ? best.severity + 10 : best.severity;
+      const rank = s.kind === "fear" ? s.severity + 10 : s.severity;
+      if (rank > bestRank) best = s;
+    }
+    return best.border;
+  }
+  var PROMOTED_HARD_CC_IDS = HARD_CC.map((d) => d.id);
+  function hardCcFallbackSkin(id) {
+    for (let i = 0; i < HARD_CC.length; i++) {
+      if (HARD_CC[i].id === id) return HARD_CC[i].fallbackSkin;
+    }
+    return void 0;
+  }
+
   // src/themes/cow-retro/components/Portrait/index.tsx
   var Portrait = ({ look, size }) => {
     const React = getReact();
-    const { mtype, skin, cx, rip } = look;
+    const { mtype, cx, rip } = look;
+    const isWhole = !!mtype && !isHumanoid(mtype);
+    const skin = mtype != null ? mtype : look.skin;
     const html = React.useMemo(
-      () => mtype ? monsterPortraitHtml(mtype, size) : characterPortraitHtml({ skin, cx, rip }, size),
-      [mtype, skin, JSON.stringify(cx), rip, size]
+      () => isWhole ? monsterPortraitHtml(mtype, size) : characterPortraitHtml({ skin, cx, rip }, size),
+      [isWhole, skin, JSON.stringify(cx), rip, size]
     );
     return /* @__PURE__ */ e(
       "div",
       {
-        className: `cow-portrait ${mtype ? "is-monster" : ""}`,
+        className: `cow-portrait ${isWhole ? "is-monster" : ""}`,
         style: { width: size, height: size },
         dangerouslySetInnerHTML: { __html: html }
       }
@@ -32450,7 +32822,20 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   };
 
   // src/themes/cow-retro/components/PlateFace/index.tsx
-  var PlateFace = ({ color, ...portrait }) => /* @__PURE__ */ e("div", { className: "cow-plate-face", style: { "--class-color": color } }, /* @__PURE__ */ e(Portrait, { ...portrait }));
+  var PlateFace = ({ color, entity, ...portrait }) => {
+    var _a;
+    const status = getHardCcState(entity);
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: `cow-plate-face ${status ? `is-${status.id}` : ""}`,
+        style: { "--class-color": (_a = status == null ? void 0 : status.border) != null ? _a : color },
+        role: status ? "img" : void 0,
+        "aria-label": status == null ? void 0 : status.label
+      },
+      /* @__PURE__ */ e(Portrait, { ...portrait })
+    );
+  };
 
   // src/themes/cow-retro/components/CharacterHud/index.tsx
   var PORTRAIT_SIZE = { focused: 112, idle: 70 };
@@ -32478,6 +32863,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     )), /* @__PURE__ */ e("div", { className: "cow-character-hud__plate" }, isFocused && /* @__PURE__ */ e("div", { className: "cow-character-hud__foot" }), /* @__PURE__ */ e(
       PlateFace,
       {
+        entity,
         look: character,
         size: PORTRAIT_SIZE[isFocused ? "focused" : "idle"],
         color: resolveClassColor(character.ctype)
@@ -32489,6 +32875,31 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       },
       character.server
     ))));
+  };
+
+  // src/themes/cow-retro/components/PaperdollBars/index.tsx
+  var PORTRAIT_SIZE2 = { character: 124, monster: 84 };
+  var MONSTER_FACE_COLOR = "#5b5e66";
+  var PaperdollBars = ({ entity, maxXp }) => {
+    const { hp, max_hp: maxHp, mp, max_mp: maxMp, xp } = entity;
+    const { skin, cx, rip } = entity;
+    const isMonster = entity.type === "monster";
+    const hasXp = xp != null && !!maxXp;
+    const className = [
+      "cow-unit-vitals cow-paperdoll-bars",
+      isMonster && "is-monster",
+      !maxMp && "has-no-mp",
+      !hasXp && "has-no-xp"
+    ].filter(Boolean).join(" ");
+    return /* @__PURE__ */ e("div", { className }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__plate" }, /* @__PURE__ */ e(
+      PlateFace,
+      {
+        entity,
+        look: { mtype: isMonster ? entity.mtype : void 0, skin, cx, rip },
+        size: PORTRAIT_SIZE2[isMonster ? "monster" : "character"],
+        color: resolveClassColor(entity.ctype, MONSTER_FACE_COLOR)
+      }
+    ), /* @__PURE__ */ e("div", { className: "cow-paperdoll-bars__stack" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__bars" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(PlateBar, { kind: isMonster ? "monster" : "hp", value: hp, max: maxHp, hasLabel: true })), !!maxMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: true })), hasXp && /* @__PURE__ */ e(PlateBar, { kind: "xp", value: xp, max: maxXp }, /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, "XP ", formatCompactNumber(xp), " / ", formatCompactNumber(maxXp))))));
   };
 
   // src/themes/cow-retro/const/classIcons.ts
@@ -32525,6 +32936,21 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     var _a;
     return /* @__PURE__ */ e(NameRow, { ctype: entity.ctype, level: (_a = entity.level) != null ? _a : 1 }, /* @__PURE__ */ e("span", { className: "cow-paperdoll-name" }, name));
   };
+
+  // src/themes/cow-retro/components/VersusTitle/index.tsx
+  var PORTRAIT_SIZE3 = 56;
+  var Face = ({ entity }) => {
+    const { skin, cx, rip } = entity;
+    return /* @__PURE__ */ e(
+      PlateFace,
+      {
+        look: { skin, cx, rip },
+        size: PORTRAIT_SIZE3,
+        color: resolveClassColor(entity.ctype)
+      }
+    );
+  };
+  var VersusTitle = ({ entity, watching }) => /* @__PURE__ */ e("div", { className: "cow-versus" }, /* @__PURE__ */ e("div", { className: "cow-versus__plate" }, /* @__PURE__ */ e(Face, { entity }), /* @__PURE__ */ e("span", { className: "cow-versus__word" }, "VS"), /* @__PURE__ */ e(Face, { entity: watching })), /* @__PURE__ */ e("span", { className: "cow-versus__name", style: { color: resolveClassColor(watching.ctype) } }, watching.name || watching.id));
 
   // src/ui/chrome/hpThresholdCooltip.ts
   function hpThresholdCooltipKey(markKey) {
@@ -32845,8 +33271,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
 
   // src/themes/cow-retro/components/UnitVitals/index.tsx
-  var PORTRAIT_SIZE2 = { full: 78, compact: 56, boss: 72 };
-  var MONSTER_FACE_COLOR = "#5b5e66";
+  var PORTRAIT_SIZE4 = { full: 78, compact: 56, boss: 72 };
+  var MONSTER_FACE_COLOR2 = "#5b5e66";
   var HpGhost = ({ kind, start, width }) => width > 0 && /* @__PURE__ */ e(
     "div",
     {
@@ -32854,14 +33280,16 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       style: { left: `${start * 100}%`, width: `${width * 100}%` }
     }
   );
+  var CROSSHAIR = "M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10M8 0v5M8 11v5M0 8h5M11 8h5";
+  var TargetLine = ({ name, ctype }) => /* @__PURE__ */ e("div", { className: "cow-unit-vitals__target", style: { color: resolveClassColor(ctype, "#f4f4f4") } }, /* @__PURE__ */ e("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, /* @__PURE__ */ e("path", { d: CROSSHAIR, stroke: "var(--cow-ink)", strokeWidth: "5" }), /* @__PURE__ */ e("path", { d: CROSSHAIR, stroke: "currentColor", strokeWidth: "2" })), "\u2192 ", name);
   var UnitVitals = (props) => {
     var _a;
     const { hp, maxHp, mp, maxMp, showMp = true, hpThresholdMarks = [], onClick, children } = props;
-    const { isCompact, isFocused, frameColor } = props;
+    const { isCompact, isBoss, isFocused, frameColor } = props;
     const entity = props.entity;
     const isMonster = (entity == null ? void 0 : entity.type) === "monster";
     const hasMp = showMp && !!maxMp;
-    const variant = isCompact ? "compact" : isMonster && !showMp ? "boss" : "full";
+    const variant = isCompact ? "compact" : isBoss ? "boss" : "full";
     const ghosts = hpGhostSpans(props);
     const className = [
       "cow-unit-vitals",
@@ -32882,14 +33310,15 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__plate" }, entity && /* @__PURE__ */ e(
       PlateFace,
       {
+        entity,
         look: {
           mtype: isMonster ? entity.mtype : void 0,
           skin: entity.skin,
           cx: entity.cx,
           rip: !!entity.rip
         },
-        size: (_a = props.portraitSize) != null ? _a : PORTRAIT_SIZE2[variant],
-        color: resolveClassColor(entity.ctype, MONSTER_FACE_COLOR)
+        size: (_a = props.portraitSize) != null ? _a : PORTRAIT_SIZE4[variant],
+        color: resolveClassColor(entity.ctype, MONSTER_FACE_COLOR2)
       }
     ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__bars" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(
       PlateBar,
@@ -32901,8 +33330,14 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       },
       /* @__PURE__ */ e(HpGhost, { kind: "damage", start: ghosts.damageStart, width: ghosts.damageWidth }),
       /* @__PURE__ */ e(HpGhost, { kind: "heal", start: ghosts.healStart, width: ghosts.healWidth })
-    ), hpThresholdMarks.map((mark) => /* @__PURE__ */ e(HpThresholdMarkChip, { key: mark.key, mark }))), hasMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: !isCompact }))));
+    ), hpThresholdMarks.map((mark) => /* @__PURE__ */ e(HpThresholdMarkChip, { key: mark.key, mark }))), hasMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: !isCompact }))), isBoss && /* @__PURE__ */ e("div", { className: "cow-unit-vitals__below" }, props.effects, props.target && /* @__PURE__ */ e(TargetLine, { ...props.target })));
   };
+
+  // src/themes/cow-retro/const/styles.ts
+  var SLANT = "20deg";
+  var HP_STEP = "clip-path: polygon(0 0, 100% 0, 100% var(--hp-height), 52% var(--hp-height), 50% calc(var(--hp-height) + 4px), 50% 100%, 0 100%);";
+  var TEXT_OUTLINE = "-webkit-text-stroke: 3px var(--cow-ink); paint-order: stroke fill;";
+  var EFFECT_FADE_MS = 200;
 
   // src/host/nameplateStyle.ts
   var STOCK_NAME_BORDER = 7433580;
@@ -33415,13 +33850,15 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 
   // src/themes/cow-retro/nameplate/index.ts
   var STOCK_ONLINE = 7258948;
+  var ONLINE_FILL = ["#6ec344", "#ffffff"];
+  var ONLINE_STOPS = [0, 0.4, 0.8];
+  var LINEAR_HORIZONTAL = 1;
   var OVERSAMPLING = 2;
   var MAX_FONT_SIZE = 256;
   var INK = 724240;
   var INK_CSS = "#0b0d10";
   var OUTLINE_WIDTH2 = 2;
   var TAG_HEIGHT = 10;
-  var ONLINE_LINE_OFFSET = 5;
   var PIXEL_NAME_SCALE = 1.25;
   var TAG_PADDING = 4;
   var TAG_SLANT = 2;
@@ -33461,6 +33898,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       fontFamily: pixiFont(),
       fontWeight: themeFontWeight(),
       fill,
+      fillGradientType: LINEAR_HORIZONTAL,
+      fillGradientStops: ONLINE_STOPS,
       stroke: INK_CSS,
       strokeThickness: outlineWidth / text.scale.y,
       lineJoin: "round",
@@ -33510,16 +33949,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     node.zIndex = ABOVE_COMBAT_TEXT + Number(isOwn);
     node.zOrder = -node.zIndex;
   };
-  var drawOnlineLine = (line, name, middle) => {
-    const width = name.width;
-    const top = middle + ONLINE_LINE_OFFSET;
-    line.beginFill(INK);
-    line.drawRect(name.x - width / 2 - 0.5, top - 0.5, width + 1, 2);
-    line.endFill();
-    line.beginFill(STOCK_ONLINE);
-    line.drawRect(name.x - width / 2, top, width, 1);
-    line.endFill();
-  };
   var nameplate = {
     fontFamily: pixiFont,
     dressNameplate: (root, { ctype, isOwn }) => {
@@ -33535,11 +33964,14 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       if (themeFont() === GAME_FONT) growName(name, labels);
       const zoom = readZoom(root);
       labels.forEach((label) => styleText(label, "#ffffff", OUTLINE_WIDTH2, zoom));
-      const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH2, zoom);
-      const backdrop = new Graphics();
-      if (isOwn) drawTag(backdrop, name, middle, color);
-      else if (isOnline) drawOnlineLine(backdrop, name, middle);
-      plate.addChildAt(backdrop, 0);
+      if (isOwn) {
+        const middle = styleText(name, INK_CSS, 0, zoom);
+        const tag = new Graphics();
+        drawTag(tag, name, middle, color);
+        plate.addChildAt(tag, 0);
+      } else {
+        styleText(name, isOnline ? [...ONLINE_FILL, color] : color, OUTLINE_WIDTH2, zoom);
+      }
       raiseAboveCombatText(root, isOwn);
     }
   };
@@ -33566,15 +33998,31 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   align-items: flex-end;
   justify-content: center;
   line-height: 0;
+  /* a weapon in front of the body stays below what is around the stage */
+  isolation: isolate;
 }
-.cow-doll__weapon { position: absolute; transform-origin: 50% 100%; }
+/* on its weapon, in the air */
+.cow-doll__figure.is-flying { bottom: 36px; animation: cow-doll-hover 1.6s ease-in-out infinite alternate; }
+/* the sprite has a shadow drawn around its feet: below the knees only the legs stay */
+.cow-doll__figure.is-flying > :last-child {
+  --knees: calc(100% - 24px);
+  --soles: calc(100% - 4px);
+  clip-path: polygon(0 0, 100% 0, 100% var(--knees), 96px var(--knees), 96px var(--soles), 68px var(--soles), 68px var(--knees), 0 var(--knees));
+}
+@keyframes cow-doll-hover { to { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cow-doll__figure.is-flying,
+  .cow-doll__weapon.is-swinging { animation: none; }
+}
+/* wider than its stage, and a squeezed sprite slides off the middle */
+.cow-doll__figure > * { flex: none; }
+.cow-doll__weapon { position: absolute; }
+.cow-doll__weapon.is-swinging { animation: cow-doll-swing 0.9s ease-in-out infinite alternate; }
+@keyframes cow-doll-swing { to { rotate: var(--swing); } }
+.cow-doll__glow { position: absolute; max-width: none; }
 .cow-doll__weapon .ecu-meter-icon { background: none; border: 0; border-radius: 0; }
 .cow-doll__weapon img { image-rendering: pixelated; }
 `;
-
-  // src/themes/cow-retro/const/styles.ts
-  var SLANT = "20deg";
-  var TEXT_OUTLINE = "-webkit-text-stroke: 3px var(--cow-ink); paint-order: stroke fill;";
 
   // src/themes/cow-retro/components/CharacterHud/styles.ts
   var CHARACTER_HUD_STYLES = `
@@ -33657,8 +34105,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 .cow-character-hud .cow-plate-bar.is-mp { inset: auto 0 0 0; height: 12px; }
 /* the watched one's HP fills the plate, then steps up to let MP in under it */
 .cow-character-hud.is-focused .cow-plate-bar.is-hp {
+  --hp-height: 14px;
   height: 30px;
-  clip-path: polygon(0 0, 100% 0, 100% 14px, 52% 14px, 50% 18px, 50% 100%, 0 100%);
+  ${HP_STEP}
 }
 .cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; }
 
@@ -33703,15 +34152,41 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 .cow-name-row__class path { stroke: var(--cow-ink); stroke-width: 36px; paint-order: stroke fill; }
 `;
 
+  // src/themes/cow-retro/components/PaperdollBars/styles.ts
+  var PAPERDOLL_BARS_STYLES = `
+.cow-unit-vitals.cow-paperdoll-bars {
+  --hp-height: 22px;
+  --mp-height: 17px;
+  --xp-height: 14px;
+  --face-width: 76px;
+  /* room for the head over the plate */
+  padding-top: 20px;
+  --plate-height: calc(var(--face-height) + var(--bar-gap) + var(--xp-height) + 2 * var(--plate-padding));
+}
+/* a boss has millions of MP to write */
+.cow-unit-vitals.cow-paperdoll-bars.is-monster { --face-width: 50px; }
+.cow-unit-vitals.cow-paperdoll-bars.is-monster .cow-plate-bar.is-mp { font-size: 11px; }
+.cow-unit-vitals.cow-paperdoll-bars.has-no-mp { --mp-height: 0px; }
+.cow-unit-vitals.cow-paperdoll-bars.has-no-xp { --xp-height: 0px; }
+.cow-paperdoll-bars .cow-plate-face { --face-height: calc(var(--plate-height) - 2 * var(--plate-padding)); }
+.cow-paperdoll-bars__stack { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--bar-gap); min-width: 0; }
+.cow-paperdoll-bars .cow-unit-vitals__bars { flex: none; height: var(--face-height); }
+.cow-paperdoll-bars .cow-plate-bar.is-xp { height: var(--xp-height); font-size: 11px; }
+`;
+
   // src/themes/cow-retro/components/PlateBar/styles.ts
   var PLATE_BAR_STYLES = `
 .cow-plate-bar {
   position: relative;
-  background: #47484c;
+  background: var(--track);
+  --track: #47484c;
   border-radius: 3px;
+  /* a slide has square corners */
+  overflow: hidden;
 }
 .cow-plate-bar.is-hp { --fill: var(--cow-hp-fill); }
 .cow-plate-bar.is-mp { --fill: var(--cow-mp-fill); }
+.cow-plate-bar.is-xp { --fill: var(--cow-xp-fill); }
 .cow-plate-bar.is-monster { --fill: var(--cow-monster); }
 .cow-plate-bar__fill {
   position: absolute;
@@ -33721,7 +34196,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   /* not width: that would lay out the page on every hit */
   transform-origin: 0 0;
 }
-/* what a hit took, in white, or a heal gave, as a fill still faded */
+/* what a hit took, in white; over a gain the empty track draws back, so the fill grows */
 .cow-plate-bar__slide {
   position: absolute;
   top: 0;
@@ -33731,7 +34206,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   animation: cow-bar-slide ${SLIDE_MS}ms steps(12);
 }
 .cow-plate-bar__slide.is-loss { --gone: inset(0 100% 0 0); background: #fff; }
-.cow-plate-bar__slide.is-gain { --gone: inset(0 0 0 100%); background: rgb(71 72 76 / 0.5); }
+/* a pixel wider, or the fill's blurred end shows behind it */
+.cow-plate-bar__slide.is-gain { --gone: inset(0 0 0 100%); padding-right: 1px; box-sizing: content-box; background: var(--track); }
 @keyframes cow-bar-slide { from { clip-path: inset(0); } to { clip-path: var(--gone); } }
 
 /* damage and heals still in the air */
@@ -33756,6 +34232,20 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 `;
 
   // src/themes/cow-retro/components/PlateFace/styles.ts
+  var STATUS_FILLS = {
+    stoned: { hp: "#a09070, #d8d0c0", mp: "#7f7869, #a59d8c" },
+    deepfreezed: { hp: "#5ac8ff, #d6f4ff", mp: "#4a7dff, #9dbcff" },
+    stunned: { hp: "#ff9a1f, #ffd83d", mp: "#c87830, #f0b070" },
+    fingered: { hp: "#a04dff, #e0b8ff", mp: "#6a4fd0, #a08cf0" },
+    sleeping: { hp: "#6f83b0, #b4c2e0", mp: "#55608a, #8089b0" }
+  };
+  var statusFills = Object.entries(STATUS_FILLS).map(
+    ([id, { hp, mp }]) => `.cow-plate-face.is-${id} ~ * {
+  --cow-hp-fill: linear-gradient(90deg, ${hp});
+  --cow-monster: var(--cow-hp-fill);
+  --cow-mp-fill: linear-gradient(90deg, ${mp});
+}`
+  ).join("\n");
   var PLATE_FACE_STYLES = `
 .cow-plate-face {
   position: relative;
@@ -33774,6 +34264,57 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   transform: translateX(-50%) skewX(${SLANT});
   /* straightened about the slot's middle, so it stays centered in it */
   transform-origin: 50% calc(100% - var(--face-height) / 2);
+}
+
+/* Crowd control, in the order of HARD_CC. Motion goes in steps: a whole pack can be stunned. */
+.cow-plate-face.is-stoned .cow-portrait > * { filter: grayscale(1) sepia(0.35) contrast(0.8); }
+.cow-plate-face.is-deepfreezed .cow-portrait > * {
+  filter: grayscale(1) sepia(1) hue-rotate(165deg) saturate(2.5) brightness(1.15);
+}
+.cow-plate-face.is-sleeping .cow-portrait > * { filter: brightness(0.6); }
+/* effects reach further to the sides than a head does */
+.cow-plate-face:is(.is-stunned, .is-fingered, .is-sleeping) { clip-path: inset(-60px -60px 0 -60px); }
+/* sized by the portrait, 40 to 124px; its upper half is room for hats, the head starts below */
+.cow-plate-face:is(.is-stunned, .is-fingered, .is-sleeping) .cow-portrait { container-type: size; }
+.cow-plate-face:is(.is-stunned, .is-fingered, .is-sleeping) .cow-portrait::after {
+  position: absolute;
+  z-index: 1;
+  font-size: max(11px, 24cqw);
+  line-height: 1;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+/* stars swing over the head */
+.cow-plate-face.is-stunned .cow-portrait::after {
+  content: "\u2605\u2605\u2605";
+  top: 30cqh;
+  left: 50%;
+  color: #ffd83d;
+  translate: -50% 0;
+  animation: cow-cc-stars 0.5s steps(6) infinite alternate;
+}
+@keyframes cow-cc-stars { from { transform: translateX(-12%) rotate(-8deg); } to { transform: translateX(12%) rotate(8deg); } }
+/* Deep Meditation: a halo breathes behind the head */
+.cow-plate-face.is-fingered .cow-portrait::after {
+  content: "";
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle 48cqw at 50% 70%, #d9b3ff 35%, #8f4dff 65%, transparent);
+  animation: cow-cc-halo 1s steps(8) infinite alternate;
+}
+@keyframes cow-cc-halo { from { opacity: 0.35; } }
+/* Zs drift up from the head */
+.cow-plate-face.is-sleeping .cow-portrait::after {
+  content: "zZ";
+  top: 26cqh;
+  right: 2px;
+  color: #d0d8e8;
+  animation: cow-cc-zs 1.6s steps(12) infinite;
+}
+@keyframes cow-cc-zs { from { opacity: 0; transform: translateY(60%); } 40% { opacity: 1; } to { opacity: 0; transform: none; } }
+${statusFills}
+@media (prefers-reduced-motion: reduce) {
+  .cow-plate-face .cow-portrait::after { animation: none !important; }
 }
 `;
 
@@ -33819,7 +34360,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   --face-width: 34px;
 }
 .cow-unit-vitals.is-boss {
-  --hp-height: 24px;
+  --hp-height: 22px;
   --face-width: 58px;
   /* bosses stack, and stick out over their plate */
   padding-top: 14px;
@@ -33845,27 +34386,95 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   contain: layout;
 }
 .cow-unit-vitals__bars {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: var(--bar-gap);
   min-width: 0;
 }
-.cow-unit-vitals__hp { position: relative; }
+/* only as tall as the step, so threshold marks stay off the MP bar */
+.cow-unit-vitals__hp { position: relative; height: var(--hp-height); }
 .cow-unit-vitals .cow-plate-bar { height: var(--hp-height); font-size: 13px; }
 .cow-unit-vitals .cow-plate-bar.is-mp { height: var(--mp-height); font-size: 12px; }
+/* MP set into HP, as for the watched character in the strip */
+.cow-unit-vitals:not(.is-compact, .has-no-mp) .cow-unit-vitals__hp .cow-plate-bar {
+  height: var(--face-height);
+  ${HP_STEP}
+}
+.cow-unit-vitals:not(.is-compact) .cow-unit-vitals__hp .cow-plate-bar__label { bottom: auto; height: var(--hp-height); }
+.cow-unit-vitals:not(.is-compact) .cow-plate-bar.is-mp { position: absolute; inset: auto 0 0 52%; }
 
 /* player and target frames: HP%, TTK and range get their own line, so they never cut the name */
-.comm-unit:not(.has-fx-inbar) .cow-name-row .comm-boss-pct {
+.comm-unit.has-fx-overlay .cow-name-row .comm-boss-pct {
   position: absolute;
   right: 0;
   bottom: 100%;
   font-size: 13px !important;
 }
 /* room for that line inside the frame, or the window's title strip opens over it */
-.comm-unit:not(.has-fx-inbar):has(.comm-boss-pct) .cow-unit-vitals { padding-top: 17px; }
-/* too narrow for a word; the icon has a tooltip */
-.cow-name-row.is-compact .comm-ctrl-badge > span { display: none; }
+.comm-unit.has-fx-overlay:has(.comm-boss-pct) .cow-unit-vitals { padding-top: 17px; }
+/* a boss's effects, and on the right its target: on a line of its own when they leave no room */
+.cow-unit-vitals__below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  /* up to where the plate's slanted end comes down */
+  padding: 5px calc(var(--lean) + 4px) 0 0;
+}
+.cow-unit-vitals__below > .comm-fx-row { width: auto !important; margin: 0 !important; padding: 0 !important; }
+.cow-unit-vitals__target {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-unit-vitals__target svg { flex: none; width: 14px; height: 14px; overflow: visible; fill: none; }
+`;
+
+  // src/themes/cow-retro/components/VersusTitle/styles.ts
+  var VERSUS_TITLE_STYLES = `
+.cow-versus {
+  --face-width: 40px;
+  --face-height: 24px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  /* the heads stick out over the plate */
+  padding: 16px 0 0 11px;
+}
+.cow-versus__plate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  background: #000;
+  border-radius: 5px;
+  transform: skewX(-${SLANT});
+  transform-origin: 0 0;
+  contain: layout;
+}
+/* the watched one looks back */
+.cow-versus .cow-plate-face:last-child .cow-portrait {
+  transform: translateX(-50%) skewX(${SLANT}) scaleX(-1);
+}
+.cow-versus__word { color: var(--cow-accent); font-size: 15px; line-height: 1; }
+.cow-versus__name {
+  min-width: 0;
+  padding-bottom: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  line-height: 1.25;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
 `;
 
   // src/themes/cow-retro/hudStyles.ts
@@ -33884,14 +34493,32 @@ ${THEME} .comm-pos-players { max-width: min(648px, 100vw) !important; }
  * debuff. 32px wide around a 22px icon: THEMED_FX_PITCH in Players.ts counts on it.
  */
 ${THEME} .comm-fx-row { min-height: 0 !important; overflow: visible !important; }
-${THEME} .comm-fx-icon { padding-right: 2px; overflow: visible !important; }
+/* registered, or EffectIcon could not animate it */
+@property --fx-left { syntax: "<number>"; inherits: true; initial-value: 1; }
+${THEME} .comm-fx-icon {
+  padding-right: 2px;
+  overflow: visible !important;
+  animation: cow-fx-in ${EFFECT_FADE_MS}ms ease-out;
+}
+${THEME} .comm-fx-icon.is-leaving {
+  animation: cow-fx-out ${EFFECT_FADE_MS}ms ease-in forwards;
+  pointer-events: none !important;
+}
+/* the margin takes back the icon's own width and gap, so its neighbours slide instead of jump */
+@keyframes cow-fx-in { from { opacity: 0; scale: 0.4; margin-right: calc(-13px - var(--fx-size)); } }
+@keyframes cow-fx-out { to { opacity: 0; scale: 0.4; margin-right: calc(-13px - var(--fx-size)); } }
+@media (prefers-reduced-motion: reduce) {
+  ${THEME} .comm-fx-icon { animation: none; }
+  ${THEME} .comm-fx-icon.is-leaving { display: none !important; }
+}
 /* the tooltip has the exact time */
-${THEME} .comm-fx-ms,
+${THEME} .comm-fx-row .comm-fx-ms,
 ${THEME} .comm-fx-icon [class*="skidloader"] { display: none !important; }
 ${THEME} .comm-fx-icon img { opacity: 1 !important; }
 ${THEME} .comm-fx-icon > div:first-child > div {
   border: 1px solid transparent !important;
   border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--cow-ink);
   background:
     radial-gradient(closest-side, #000 calc(100% - 3px), transparent calc(100% - 2.5px)) border-box,
     conic-gradient(#ff9d1e calc(var(--fx-left, 1) * 1turn), #47484c 0) border-box !important;
@@ -33906,12 +34533,22 @@ ${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] {
   background: none !important;
 }
 ${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] > div { clip-path: circle(55%); }
-/* in a boss bar there is no room around the icon, so it shrinks into its ring */
-${THEME} .comm-fx-icon.is-dense > div:first-child > div { border: 0 !important; }
-${THEME} .comm-fx-icon.is-dense > div:first-child > div > div[style*="overflow"] > div { scale: 0.72; }
+/* the arrow, over a larger one in black as its outline */
+${THEME} .comm-fx-icon::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  right: -3px;
+  width: 16px;
+  height: 13px;
+  background: var(--cow-ink);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
 ${THEME} .comm-fx-icon::after {
   content: "";
   position: absolute;
+  z-index: 1;
   top: 0;
   right: 0;
   width: 10px;
@@ -33919,6 +34556,7 @@ ${THEME} .comm-fx-icon::after {
   background: #35e04a;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
+${THEME} .comm-fx-icon.is-debuff::before { top: -2px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 ${THEME} .comm-fx-icon.is-debuff::after {
   background: var(--cow-monster);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
@@ -33946,13 +34584,23 @@ ${THEME} .comm-fx-overflow {
   color: var(--cow-accent) !important;
   font-size: 12px !important;
 }
-${THEME} .comm-fx-row.is-inline .comm-fx-overflow { min-width: 26px !important; height: 26px !important; }
-/* the stripe keeps the colour that tells how bad it is */
-${THEME} .comm-ctrl-badge:not(.is-bare) {
-  background: #000 !important;
-  border-width: 0 0 0 4px !important;
-  border-radius: 3px;
-  transform: skewX(-20deg);
+/* all effects of a row, on hover over its +N */
+/* right under the tooltip its icons open */
+${THEME} .comm-fx-tip { z-index: 9999; min-width: 0; max-width: 300px; pointer-events: auto; }
+${THEME} .comm-fx-tip section + section { margin-top: 10px; }
+${THEME} .comm-fx-tip__icons { display: flex; flex-wrap: wrap; gap: 8px; }
+/* without a width of its own, so a long time does not push the icons apart */
+${THEME} .comm-fx-tip .comm-fx-ms {
+  display: flex;
+  justify-content: center;
+  width: 0;
+  margin-top: 3px !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  ${TEXT_OUTLINE}
 }
 ${THEME} .comm-ctrl-badge > * { transform: skewX(20deg); }
 ${THEME} .comm-threat-spark,
@@ -34553,9 +35201,11 @@ ${THEME2} #comm-ui .comm-pos-paperdoll {
 }
 ${THEME2} #comm-ui .comm-pos-paperdoll > .comm-pos-resize { display: none; }
 ${THEME2} .comm-paperdoll {
-  width: 352px !important;
+  width: 368px !important;
   max-width: 100vw !important;
-  background: var(--cow-panel) !important;
+  background:
+    repeating-linear-gradient(115deg, rgb(255 255 255 / 0.035) 0 6px, transparent 6px 14px),
+    var(--cow-panel) !important;
   /* keeps the class's colour, or the warning of old data */
   border-width: 0 0 0 4px !important;
 }
@@ -34567,36 +35217,58 @@ ${THEME2} .comm-paperdoll-hd {
 ${THEME2} .comm-paperdoll-dot { display: none; }
 ${THEME2} .comm-paperdoll-hd .cow-name-row { padding-bottom: 0; }
 ${THEME2} .cow-paperdoll-name { overflow: hidden; text-overflow: ellipsis; }
-${THEME2} .comm-paperdoll-meta { padding: 0 8px; }
+/* one dark pill, its parts split by slanted lines */
+${THEME2} .comm-paperdoll-meta {
+  gap: 2px 0 !important;
+  align-self: flex-start;
+  padding: 3px 14px;
+  background: var(--cow-ink);
+  border-radius: 12px;
+  white-space: nowrap;
+}
+${THEME2} .comm-paperdoll-meta > span + span::before {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  margin: 0 10px;
+  vertical-align: -2px;
+  background: #3a3d45;
+  transform: skewX(-20deg);
+}
+/* Zenless Zone Zero's character sheet: dark rows, white bold names and values */
 ${THEME2} .comm-paperdoll-stats {
-  gap: 3px 4px !important;
-  padding: 0 4px !important;
+  gap: 4px 8px !important;
+  padding: 0 !important;
   background: none !important;
   border: 0 !important;
 }
 ${THEME2} .comm-stat {
-  padding: 2px 10px;
+  align-items: center;
+  padding: 3px 10px;
   white-space: nowrap;
   background: var(--cow-ink);
-  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  border-radius: 4px;
 }
+${THEME2} .comm-stat > span:first-child { color: var(--stat-accent, #fff) !important; }
+/* differences to the watched one: the same rows, lower */
+${THEME2} .comm-paperdoll-vs { padding-top: 0 !important; border: 0 !important; }
+${THEME2} .comm-paperdoll-vs-grid {
+  gap: 2px 8px !important;
+  margin-top: 4px;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME2} .comm-paperdoll-vs-grid > div {
+  padding: 1px 10px;
+  background: var(--cow-ink);
+  border-radius: 4px;
+}
+${THEME2} .comm-paperdoll-vs-grid > div > span:first-child { color: #c9ccd2 !important; }
 ${THEME2} .comm-paperdoll-gear { border: 0 !important; padding-top: 0 !important; }
 ${THEME2} .comm-paperdoll-gear-title { padding-left: 4px; color: var(--cow-accent) !important; }
 ${THEME2} .comm-paperdoll-gear-row { display: flex; gap: 8px; }
-${THEME2} .comm-vitals-bar {
-  margin: 0 3px;
-  background: #47484c !important;
-  border-color: #000 !important;
-  border-radius: 3px;
-  transform: skewX(-20deg);
-}
-${THEME2} .comm-vitals-bar.is-hp > div:first-child { background: var(--cow-hp-fill) !important; }
-${THEME2} .comm-vitals-bar.is-mp > div:first-child { background: var(--cow-mp-fill) !important; }
-${THEME2} .comm-vitals-bar.is-xp > div:first-child { background: var(--cow-xp-fill) !important; }
-${THEME2} .comm-vitals-bar > div:last-child {
-  -webkit-text-stroke: 3px var(--cow-ink);
-  paint-order: stroke fill;
-}
 `;
   var PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL].join("\n");
 
@@ -34618,6 +35290,7 @@ ${THEME3} {
   var FONT_WEIGHT = `
 ${THEME3} #comm-ui .cow-unit-vitals,
 ${THEME3} #comm-ui .cow-unit-vitals *,
+${THEME3} #comm-ui .cow-versus *,
 ${THEME3} .cow-character-hud,
 ${THEME3} .cow-character-hud *,
 ${THEME3} .ecu-server-dd-trigger *,
@@ -34707,6 +35380,8 @@ ${THEME3} .ecu-settings-pane-title,
 ${THEME3} .ecu-settings-sec,
 ${THEME3} .BankPanel-title,
 ${THEME3} .ecu-cooltip h4 { color: var(--cow-accent) !important; }
+/* a long description wraps to the width of the lines around it, instead of stretching the tip */
+${THEME3} .ecu-cooltip:not(.is-item-tip) .ecu-cooltip-foot { width: 0; min-width: 100%; }
 ${THEME3} .ecu-settings-sec { border-color: rgb(230 255 60 / 0.3); }
 ${THEME3} .ecu-settings-nav-btn[aria-pressed="true"],
 ${THEME3} .ecu-settings-nav-sub.is-active,
@@ -34739,8 +35414,10 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
     PLATE_FACE_STYLES,
     NAME_ROW_STYLES,
     UNIT_VITALS_STYLES,
+    PAPERDOLL_BARS_STYLES,
     CHARACTER_HUD_STYLES,
     CHARACTER_DOLL_STYLES,
+    VERSUS_TITLE_STYLES,
     CHARACTER_STRIP,
     ACTION_BAR,
     PANELS,
@@ -34752,12 +35429,15 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
   var cowRetro = {
     id: "cow-retro",
     label: "Cow Retro",
-    help: "Slanted glowing bars with portraits, a squad-style character strip, and combat text with game icons.",
+    help: "Slanted glowing bars with portraits, a squad-style character strip, and combat text where no numbers overlap.",
     styles: STYLES,
     UnitVitals,
     PaperdollTitle,
+    PaperdollBars,
     PaperdollFigure: CharacterDoll,
+    PaperdollVersus: VersusTitle,
     CharacterHud,
+    effectExitMs: EFFECT_FADE_MS,
     cutIconUrl,
     combatText,
     nameplate
@@ -39490,7 +40170,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-19T21:22:48.427Z" : "unknown";
+    const builtAt = true ? "2026-12-19T23:18:31.182Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -55030,14 +55710,14 @@ ${parts.map(cssSlice).join("\n")}
     if (!(row3.splashDamage != null && row3.splashDamage > 0)) return "";
     return ` <span class="ecu-meter-splash-hint" title="Explosion splash damage">+${formatCompactNumber(row3.splashDamage)}</span>`;
   }
-  function formatRowValue(row3, share, opts) {
+  function formatRowValue(row3, share2, opts) {
     if (opts.metric === "avoidance") {
       return `${(row3.value * 100).toFixed(1)}%`;
     }
     const splash = splashSuffix(row3);
     const rate = row3.rate != null ? row3.rate : null;
     const ratePrimary = row3.primary === "rate" && rate != null;
-    const pctStr = opts.pct !== false ? `${share.toFixed(opts.detailsFormat !== false ? 1 : 0)}%` : "";
+    const pctStr = opts.pct !== false ? `${share2.toFixed(opts.detailsFormat !== false ? 1 : 0)}%` : "";
     if (opts.detailsFormat !== false) {
       if (ratePrimary) {
         const inner = pctStr ? `${formatCompactNumber(row3.value)}, ${pctStr}` : formatCompactNumber(row3.value);
@@ -55142,7 +55822,7 @@ ${parts.map(cssSlice).join("\n")}
     el.className = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isTotalRow(r) ? " is-total" : "") + (isAbility ? " has-skill" : "") + (opts.onClick || opts.onContextMenu ? " clickable" : "");
     el.dataset.id = r.id || String(i);
     const pct = barWidthPct(r, max);
-    const share = total ? r.value / total * 100 : 0;
+    const share2 = total ? r.value / total * 100 : 0;
     const icon = barRowIconHtml(r, opts);
     const anim = opts.animate !== false ? " ecu-meter-fill-anim" : "";
     const rankLabel = opts.rank !== false ? rankText(r, i, painted) : "";
@@ -55159,7 +55839,7 @@ ${parts.map(cssSlice).join("\n")}
       if (key) who.dataset.iconId = key;
     }
     const vals = el.querySelector(".ecu-meter-vals");
-    if (vals) vals.innerHTML = formatRowValue(r, share, opts);
+    if (vals) vals.innerHTML = formatRowValue(r, share2, opts);
     return el;
   }
   function bindRow(el, r, opts) {
@@ -55268,8 +55948,8 @@ ${parts.map(cssSlice).join("\n")}
       const nameHost = el.querySelector(".ecu-meter-who");
       if (nameHost) syncRowIcon(nameHost, r, merged);
       const vals = el.querySelector(".ecu-meter-vals");
-      const share = total ? r.value / total * 100 : 0;
-      const nextVals = formatRowValue(r, share, merged);
+      const share2 = total ? r.value / total * 100 : 0;
+      const nextVals = formatRowValue(r, share2, merged);
       if (vals && vals.innerHTML !== nextVals) vals.innerHTML = nextVals;
       bindRow(el, r, merged);
     }
@@ -72667,7 +73347,7 @@ html.ecu-phone-dock-on body {
   function combatTextMatches(query) {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return "combat text damage floater floating sct hit numbers base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison class color backdrop".includes(q);
+    return "combat text damage floater floating sct hit numbers base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison freeze callouts class color backdrop".includes(q);
   }
   function combatTextPrefs() {
     return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
@@ -72864,6 +73544,15 @@ html.ecu-phone-dock-on body {
         }
       ),
       settingsCheckboxRow(
+        "ct-merge-callouts",
+        "Merge callouts",
+        ct.mergeCallouts,
+        (next) => patchCombatText({ mergeCallouts: next }, bump),
+        {
+          help: "The same word on targets close together becomes one, as in FREEZE! \xD77. The watched character keeps its own."
+        }
+      ),
+      settingsCheckboxRow(
         "ct-skill-names",
         "Skill names",
         ct.skillNames,
@@ -72998,7 +73687,7 @@ html.ecu-phone-dock-on body {
         "Icons + heal sparkles",
         ct.healIcons !== false,
         (next) => patchCombatText({ healIcons: next }, bump),
-        { help: "Heal source icons and sparkles, plus \u{1FA93} cleave / \u{1F5E1}\uFE0F shadowstrike / \u{1F4A5} splash on AoE totals." }
+        { help: "The game's icons of skills, heals, and potions before their numbers, and sparkles on heals." }
       ),
       settingsCheckboxRow(
         "ct-show-dmg",
@@ -74079,119 +74768,6 @@ html.ecu-phone-dock-on body {
     );
   }
 
-  // src/lib/courage.ts
-  var poolCache = createFpCache(64);
-  function applyCourageProp(pools, attrs, prop) {
-    if (!prop) return;
-    if (typeof prop.courage === "number") pools.courage += prop.courage;
-    if (typeof prop.mcourage === "number") pools.mcourage += prop.mcourage;
-    if (typeof prop.pcourage === "number") pools.pcourage += prop.pcourage;
-    if (typeof prop.str === "number") attrs.str += prop.str;
-    if (typeof prop.int === "number") attrs.int += prop.int;
-  }
-  function levelStat(base, per, level) {
-    let v = base + level * per;
-    if (level > 40) v += (level - 40) * per;
-    if (level > 55) v += (level - 55) * per;
-    if (level > 65) v += (level - 65) * per;
-    if (level > 80) v -= (level - 80) * per;
-    return Math.floor(v);
-  }
-  function baseStrInt(classDef, level) {
-    const stats = classDef.stats || {};
-    const lstats = classDef.lstats || {};
-    return {
-      str: levelStat(stats.str || 0, lstats.str || 0, level),
-      int: levelStat(stats.int || 0, lstats.int || 0, level)
-    };
-  }
-  function estimateCouragePools(entity, G = getG()) {
-    if (!G || !G.classes || !G.items) return null;
-    const ctype = playerCtype(entity);
-    if (!ctype) return null;
-    const classDef = G.classes[ctype];
-    if (!classDef) return null;
-    const level = typeof entity.level === "number" ? entity.level : 1;
-    const pools = {
-      courage: classDef.courage || 0,
-      mcourage: classDef.mcourage || 0,
-      pcourage: classDef.pcourage || 0
-    };
-    const attrs = baseStrInt(classDef, level);
-    const walked = visitEquippedStatBags(
-      entity,
-      (bag) => {
-        var _a, _b, _c;
-        applyCourageProp(pools, attrs, bag.prop);
-        if (bag.slotName === "mainhand" && ((_a = bag.itemDef) == null ? void 0 : _a.wtype)) {
-          const wtype = bag.itemDef.wtype;
-          const dh = classDef.doublehand && classDef.doublehand[wtype];
-          const mh = classDef.mainhand && classDef.mainhand[wtype];
-          applyCourageProp(pools, attrs, dh || mh || void 0);
-        }
-        if (bag.slotName === "offhand") {
-          const key = ((_b = bag.itemDef) == null ? void 0 : _b.wtype) || ((_c = bag.itemDef) == null ? void 0 : _c.type);
-          const oh = key && classDef.offhand && classDef.offhand[key];
-          applyCourageProp(pools, attrs, oh);
-        }
-      },
-      G
-    );
-    if (!walked) return null;
-    if (ctype === "warrior") pools.courage += Math.round(attrs.str / 30);
-    if (ctype === "priest") pools.mcourage += Math.round(attrs.int / 30);
-    if (ctype === "paladin") {
-      pools.pcourage += Math.round(attrs.str / 30 + attrs.int / 30);
-    }
-    return pools;
-  }
-  function estimateCouragePoolsCached(entity) {
-    const id = entity.id != null ? String(entity.id) : "";
-    if (!id) return estimateCouragePools(entity);
-    const fp = equippedFingerprint(entity);
-    const hit = poolCache.get(id, fp);
-    if (hit) return hit;
-    const pools = estimateCouragePools(entity);
-    if (pools) poolCache.set(id, fp, pools);
-    else poolCache.delete(id);
-    return pools;
-  }
-
-  // src/lib/fear.ts
-  function estimateFearFromAggro(pools, aggro) {
-    return Math.max(
-      0,
-      aggro.physical - pools.courage,
-      aggro.magical - pools.mcourage,
-      aggro.pure - pools.pcourage
-    );
-  }
-  function monsterDamageType(ent) {
-    const live2 = ent.damage_type;
-    if (live2 === "magical" || live2 === "pure" || live2 === "physical") return live2;
-    const G = getG();
-    const key = String(ent.mtype || "");
-    const def = G && G.monsters && key ? G.monsters[key] : void 0;
-    const dt = def && def.damage_type;
-    if (dt === "magical" || dt === "pure" || dt === "physical") return dt;
-    return "physical";
-  }
-  function aggroByDamageFromMobs(mobs) {
-    const out = { physical: 0, magical: 0, pure: 0 };
-    for (let i = 0; i < mobs.length; i++) {
-      const dt = monsterDamageType(mobs[i]);
-      if (dt === "magical") out.magical++;
-      else if (dt === "pure") out.pure++;
-      else out.physical++;
-    }
-    return out;
-  }
-  function estimatePlayerFear(player, aggroMobs) {
-    const pools = estimateCouragePoolsCached(player);
-    if (!pools) return void 0;
-    return estimateFearFromAggro(pools, aggroByDamageFromMobs(aggroMobs));
-  }
-
   // src/ui/chrome/couragePoolLine.ts
   function couragePoolLine(label, aggro, capacity) {
     const over = aggro > capacity;
@@ -74617,6 +75193,38 @@ html.ecu-phone-dock-on body {
     );
   }
 
+  // src/ui/hooks/useLeavingEffects.ts
+  function keepLeaving(shown, current, now, exitMs) {
+    const fresh = new Map(current.map((effect) => [effect.id, effect]));
+    const next = [];
+    for (const { effect, leftAt = now } of shown) {
+      const live2 = fresh.get(effect.id);
+      if (live2) next.push({ effect: live2 });
+      else if (now - leftAt < exitMs) next.push({ effect, leftAt });
+      fresh.delete(effect.id);
+    }
+    fresh.forEach((effect) => next.push({ effect }));
+    return next;
+  }
+  function useLeavingEffects(current) {
+    const React = getReact();
+    const exitMs = activeTheme().effectExitMs || 0;
+    const redraw = React.useReducer((count) => count + 1, 0)[1];
+    const shownRef = React.useRef([]);
+    const shown = keepLeaving(shownRef.current, current, Date.now(), exitMs);
+    shownRef.current = shown;
+    React.useEffect(() => {
+      const firstLeft = Math.min(...shown.map((s) => {
+        var _a;
+        return (_a = s.leftAt) != null ? _a : Infinity;
+      }));
+      if (firstLeft === Infinity) return void 0;
+      const timer = setTimeout(redraw, firstLeft + exitMs - Date.now());
+      return () => clearTimeout(timer);
+    });
+    return shown;
+  }
+
   // src/ui/chrome/effectTooltip.ts
   var META_KEYS = {
     name: true,
@@ -74940,18 +75548,6 @@ html.ecu-phone-dock-on body {
       title: name
     });
   }
-  function effectListCooltipHtml(effects, showOwner = false) {
-    const lines = effects.map((effect) => {
-      const m = buildEffectTipModel(effect, effect.entity, effect.ms);
-      const facts = [
-        m.kind,
-        showOwner && String(effect.entity.name || effect.entity.id),
-        formatDurationCompact((effect.ms || 0) / 1e3)
-      ].filter(Boolean);
-      return `<div class="line"><span class="ecu-cooltip-mob-label">${effectIconHtml(effect, m.id, m.name)} ${escapeCooltipHtml(m.name)}</span><b>${escapeCooltipHtml(facts.join(" \xB7 "))}</b></div>`;
-    });
-    return `<h4>${effects.length} more</h4>` + lines.join("");
-  }
   function effectCooltipHtml(args) {
     const m = buildEffectTipModel(args.effect, args.entity, args.remainingMs);
     const icon = effectIconHtml(args.effect, m.id, m.name);
@@ -75023,156 +75619,39 @@ html.ecu-phone-dock-on body {
     dismissCooltip(key);
   }
 
-  // src/lib/controlState.ts
-  var HARD_CC = [
-    {
-      id: "stoned",
-      severity: 5,
-      fallbackSkin: "condition_neutral",
-      fallbackLabel: "Stoned",
-      color: "#d8d0c0",
-      border: "#a09070",
-      background: "rgba(60,50,30,0.9)"
-    },
-    {
-      id: "deepfreezed",
-      severity: 5,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Deepfreezed",
-      color: "#b8e0ff",
-      border: "#5a9ec8",
-      background: "rgba(20,40,70,0.9)"
-    },
-    {
-      id: "stunned",
-      severity: 4,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Stunned",
-      color: "#ffd0a0",
-      border: "#c87830",
-      background: "rgba(70,40,10,0.9)"
-    },
-    {
-      id: "fingered",
-      severity: 4,
-      fallbackSkin: "condition_neutral",
-      fallbackLabel: "Deep Meditation",
-      color: "#e0d0ff",
-      border: "#8860b0",
-      background: "rgba(40,20,60,0.9)"
-    },
-    {
-      id: "sleeping",
-      severity: 3,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Sleeping",
-      color: "#d0d8e8",
-      border: "#7080a0",
-      background: "rgba(30,35,50,0.9)"
-    }
-  ];
-  var FEAR_SKIN = "skill_scare";
-  var FEAR_STYLE = {
-    // Colors from stock fear logs (#B03736 / #B04157 / gray) — borders must
-    // stay high-contrast; they are the main severity cue on the name pill.
-    scared: {
-      severity: 1,
-      label: "Scared",
-      color: "#e0e0e0",
-      border: "#a0a0a0",
-      background: "rgba(48,48,48,0.95)"
-    },
-    terrified: {
-      severity: 2,
-      label: "Terrified",
-      color: "#ffd0d8",
-      border: "#e05570",
-      background: "rgba(90,22,40,0.95)"
-    },
-    petrified: {
-      severity: 3,
-      label: "Petrified",
-      color: "#ffc8c0",
-      border: "#ff4a3a",
-      background: "rgba(100,18,18,0.95)"
-    }
-  };
-  function fearLevelFromValue(fear) {
-    if (!(fear > 0)) return null;
-    if (fear > 2) return "petrified";
-    if (fear > 1) return "terrified";
-    return "scared";
+  // src/ui/chrome/effectRing.ts
+  var ANIMATE_MAX_MS = 6e4;
+  var REFILL_MS = 200;
+  var STEPS = 120;
+  var SAME_END_MS = 100;
+  var share = (endsAt, full, now) => Math.min(1, Math.max(0, (endsAt - now) / full));
+  function ringFrames(shown, remaining, full) {
+    const refill = shown < remaining / full ? Math.min(REFILL_MS, remaining / 2) : 0;
+    const left = Math.min(1, (remaining - refill) / full);
+    const easing = `steps(${Math.max(1, Math.ceil(left * STEPS))})`;
+    const drain = [
+      { "--fx-left": left, offset: refill / remaining, easing },
+      { "--fx-left": 0, offset: 1 }
+    ];
+    return refill ? [{ "--fx-left": shown, offset: 0 }, ...drain] : drain;
   }
-  function getFearState(entity, aggroMobs) {
-    if (!entity || !isFocusablePlayer(entity)) return null;
-    const estimated = estimatePlayerFear(entity, aggroMobs);
-    if (typeof estimated !== "number") return null;
-    const level = fearLevelFromValue(estimated);
-    if (!level) return null;
-    const style = FEAR_STYLE[level];
-    return {
-      kind: "fear",
-      level,
-      fear: estimated,
-      label: style.label,
-      severity: style.severity,
-      color: style.color,
-      border: style.border,
-      background: style.background,
-      skin: FEAR_SKIN
-    };
-  }
-  function getHardCcState(entity) {
-    var _a;
-    if (!entity || !entity.s) return null;
-    const G = getG();
-    let best = null;
-    for (let i = 0; i < HARD_CC.length; i++) {
-      const def = HARD_CC[i];
-      const actual = entity.s[def.id];
-      if (!actual) continue;
-      const prop = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[def.id];
-      const skin = typeof actual.skin === "string" && actual.skin || typeof (prop == null ? void 0 : prop.skin) === "string" && prop.skin || def.fallbackSkin;
-      const label = typeof (prop == null ? void 0 : prop.name) === "string" && prop.name || def.fallbackLabel;
-      const next = {
-        kind: "hardcc",
-        id: def.id,
-        label,
-        severity: def.severity,
-        color: def.color,
-        border: def.border,
-        background: def.background,
-        skin
-      };
-      if (!best || next.severity > best.severity) best = next;
-    }
-    return best;
-  }
-  function getControlStates(entity, aggroMobs) {
-    const out = [];
-    const hard = getHardCcState(entity);
-    const fear = getFearState(entity, aggroMobs);
-    if (hard) out.push(hard);
-    if (fear) out.push(fear);
-    return out;
-  }
-  function controlBorderTint(states) {
-    if (!states.length) return void 0;
-    let best = states[0];
-    for (let i = 1; i < states.length; i++) {
-      const s = states[i];
-      const bestRank = best.kind === "fear" ? best.severity + 10 : best.severity;
-      const rank = s.kind === "fear" ? s.severity + 10 : s.severity;
-      if (rank > bestRank) best = s;
-    }
-    return best.border;
-  }
-  var PROMOTED_HARD_CC_IDS = HARD_CC.map((d) => d.id);
-  function hardCcFallbackSkin(id) {
-    for (let i = 0; i < HARD_CC.length; i++) {
-      if (HARD_CC[i].id === id) return HARD_CC[i].fallbackSkin;
-    }
-    return void 0;
+  function syncRing(el, ring, endsAt, full) {
+    var _a, _b;
+    const now = Date.now();
+    const isSame = ring && ring.full === full && Math.abs(ring.endsAt - endsAt) < SAME_END_MS;
+    if (isSame) return ring;
+    (_a = ring == null ? void 0 : ring.animation) == null ? void 0 : _a.cancel();
+    if (!(endsAt > now)) return null;
+    const next = { endsAt, full };
+    const isStill = full > ANIMATE_MAX_MS || !el.animate || ((_b = window.matchMedia) == null ? void 0 : _b.call(window, "(prefers-reduced-motion: reduce)").matches);
+    if (isStill) return next;
+    const remaining = endsAt - now;
+    const shown = ring ? share(ring.endsAt, ring.full, now) : remaining / full;
+    next.animation = el.animate(ringFrames(shown, remaining, full), {
+      duration: remaining,
+      fill: "forwards"
+    });
+    return next;
   }
 
   // src/ui/chrome/effectsModel.ts
@@ -75469,6 +75948,7 @@ html.ecu-phone-dock-on body {
     const peakRemainRef = React.useRef(0);
     const lastExtendAtRef = React.useRef(0);
     const lastMsRef = React.useRef(0);
+    const ringRef = React.useRef(null);
     const paintedRef = React.useRef({
       text: "",
       color: "",
@@ -75481,7 +75961,8 @@ html.ecu-phone-dock-on body {
       entity,
       iconSize,
       hideRemainLabel = false,
-      bareIcon = false
+      bareIcon = false,
+      isLeaving = false
     } = props;
     const effectRef = React.useRef(effect);
     effectRef.current = effect;
@@ -75531,6 +76012,9 @@ html.ecu-phone-dock-on body {
       if (wrapRef.current && painted.left !== left) {
         painted.left = left;
         wrapRef.current.style.setProperty("--fx-left", left);
+      }
+      if (wrapRef.current && activeTheme().UnitVitals) {
+        ringRef.current = syncRing(wrapRef.current, ringRef.current, ends, full);
       }
       const label = labelRef.current;
       if (label) {
@@ -75739,7 +76223,7 @@ html.ecu-phone-dock-on body {
       "div",
       {
         ref: wrapRef,
-        className: `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : "") + (effect.debuff ? " is-debuff" : ""),
+        className: `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : "") + (effect.debuff ? " is-debuff" : "") + (isLeaving ? " is-leaving" : ""),
         "data-condition": effect.id,
         "data-entity": entityId,
         [INFO_SOURCE_ATTR]: clickable ? "" : void 0,
@@ -75764,7 +76248,8 @@ html.ecu-phone-dock-on body {
           overflow: hideRemainLabel ? "hidden" : "visible",
           flex: "0 0 auto",
           cursor: clickable ? "pointer" : "help",
-          pointerEvents: "auto"
+          pointerEvents: "auto",
+          "--fx-size": `${iconSize}px`
         }
       },
       e("div", {
@@ -75804,27 +76289,97 @@ html.ecu-phone-dock-on body {
   }
 
   // src/ui/chrome/EffectsOverflow.ts
+  var TIP_ICON_SIZE = 22;
+  var TIP_CLOSE_MS = 150;
+  var stopPropagation = (ev) => ev.stopPropagation();
+  function EffectsTip(props) {
+    const { effects, anchor, tipRef } = props;
+    const shown = useLeavingEffects(effects);
+    const isLow = anchor.top > window.innerHeight / 2;
+    const isRight = anchor.left > window.innerWidth / 2;
+    const groups = [
+      { title: "Buffs", list: shown.filter(({ effect }) => !effect.debuff) },
+      { title: "Debuffs", list: shown.filter(({ effect }) => effect.debuff) }
+    ].filter(({ list }) => list.length);
+    return e(
+      "div",
+      {
+        ref: tipRef,
+        className: "ecu-cooltip is-open comm-fx-tip",
+        role: "tooltip",
+        // React passes a portal's events on to the row's panel, which would select or drag.
+        onClick: stopPropagation,
+        onMouseDown: stopPropagation,
+        onPointerDown: stopPropagation,
+        style: {
+          [isLow ? "bottom" : "top"]: isLow ? window.innerHeight - anchor.top + 8 : anchor.bottom + 8,
+          [isRight ? "right" : "left"]: isRight ? window.innerWidth - anchor.right : anchor.left
+        }
+      },
+      ...groups.map(
+        ({ title, list }) => e(
+          "section",
+          { key: title },
+          e("h4", {}, title),
+          e(
+            "div",
+            { className: "comm-fx-tip__icons" },
+            ...list.map(
+              ({ effect, leftAt }) => e(EffectIcon, {
+                key: effect.id,
+                effect,
+                hostClass: `comm-fx-tip-${effect.entity.id}-${effect.id}`.replace(
+                  /[^a-zA-Z0-9_\-]/g,
+                  "_"
+                ),
+                entity: effect.entity,
+                iconSize: TIP_ICON_SIZE,
+                isLeaving: leftAt != null
+              })
+            )
+          )
+        )
+      )
+    );
+  }
   function EffectsOverflow(props) {
     const React = getReact();
     const themed = !!activeTheme().UnitVitals;
-    const { tipKey, title, hidden, iconSize, fontSize } = props;
-    const propsRef = React.useRef(props);
-    propsRef.current = props;
-    React.useEffect(() => refreshCooltip(tipKey));
-    React.useEffect(() => () => dismissCooltip(tipKey), [tipKey]);
-    return e(
+    const { title, hiddenCount, effects, iconSize, fontSize } = props;
+    const [anchor, setAnchor] = React.useState(null);
+    const tipRef = React.useRef(null);
+    React.useEffect(() => {
+      if (!anchor) return void 0;
+      let closeTimer = 0;
+      const onMouseMove = (ev) => {
+        var _a;
+        const isInside = ((_a = tipRef.current) == null ? void 0 : _a.contains(ev.target)) || ev.clientX >= anchor.left && ev.clientX <= anchor.right && ev.clientY >= anchor.top && ev.clientY <= anchor.bottom;
+        if (isInside) {
+          window.clearTimeout(closeTimer);
+          closeTimer = 0;
+        } else if (!closeTimer) {
+          closeTimer = window.setTimeout(() => setAnchor(null), TIP_CLOSE_MS);
+        }
+      };
+      const root = document.documentElement;
+      document.addEventListener("mousemove", onMouseMove, true);
+      root.addEventListener("mouseleave", onMouseMove);
+      return () => {
+        window.clearTimeout(closeTimer);
+        document.removeEventListener("mousemove", onMouseMove, true);
+        root.removeEventListener("mouseleave", onMouseMove);
+      };
+    }, [anchor]);
+    const chip = e(
       "div",
       {
         className: "comm-fx-overflow",
         ...themed ? {
           "aria-label": title,
-          ...cooltipHandlers(
-            tipKey,
-            () => effectListCooltipHtml(
-              propsRef.current.hidden,
-              propsRef.current.showOwner
-            )
-          )
+          onMouseEnter: (ev) => {
+            ensureCooltipCss();
+            setAnchor(ev.currentTarget.getBoundingClientRect());
+          }
         } : { title },
         style: {
           flex: "0 0 auto",
@@ -75844,7 +76399,16 @@ html.ecu-phone-dock-on body {
           pointerEvents: "auto"
         }
       },
-      `+${hidden.length}`
+      `+${hiddenCount}`
+    );
+    return e(
+      React.Fragment,
+      null,
+      hiddenCount > 0 ? chip : null,
+      themed && anchor ? getReactDOM().createPortal(
+        e(EffectsTip, { effects, anchor, tipRef }),
+        document.body
+      ) : null
     );
   }
 
@@ -75871,7 +76435,6 @@ html.ecu-phone-dock-on body {
         orderIdsRef.current = [];
       }
     }
-    if (!effects.length) return null;
     const entityId = String(props.entity.id);
     const iconSize = typeof props.iconSize === "number" && props.iconSize > 0 ? props.iconSize : ICON_SIZE3;
     const compact = !!props.compact;
@@ -75882,7 +76445,10 @@ html.ecu-phone-dock-on body {
     const minHeight = inline ? iconSize : iconSize + (compact ? 8 : 14) + 16;
     const maxVisible = typeof props.maxVisible === "number" ? props.maxVisible : compact || inline ? 4 : 0;
     const overflow = maxVisible > 0 && effects.length > maxVisible ? effects.length - maxVisible : 0;
-    const shown = overflow > 0 ? effects.slice(0, maxVisible) : effects;
+    const shown = useLeavingEffects(
+      overflow > 0 ? effects.slice(0, maxVisible) : effects
+    );
+    if (!shown.length) return null;
     const hidden = overflow > 0 ? effects.slice(maxVisible) : [];
     const overflowTitle = hidden.map((ef) => {
       const label = ef.name || ef.id;
@@ -75913,7 +76479,7 @@ html.ecu-phone-dock-on body {
           overflow: inline || compact && maxVisible > 0 ? "hidden" : "visible"
         }
       },
-      ...shown.map((ef) => {
+      ...shown.map(({ effect: ef, leftAt }) => {
         const hostClass = `comm-fx-${entityId}-${ef.id}`.replace(
           /[^a-zA-Z0-9_\-]/g,
           "_"
@@ -75925,17 +76491,18 @@ html.ecu-phone-dock-on body {
           entity: props.entity,
           iconSize,
           hideRemainLabel: inline,
-          bareIcon: inline
+          bareIcon: inline,
+          isLeaving: leftAt != null
         });
       }),
-      overflow > 0 ? e(EffectsOverflow, {
+      e(EffectsOverflow, {
         key: `${entityId}-overflow`,
-        tipKey: `fx-more:${entityId}`,
         title: overflowTitle,
-        hidden: hidden.map((ef) => ({ ...ef, entity: props.entity })),
+        hiddenCount: overflow,
+        effects: effects.map((ef) => ({ ...ef, entity: props.entity })),
         iconSize,
         fontSize: compact ? TYPE.badge : TYPE.secondary
-      }) : null
+      })
     );
   }
 
@@ -75966,14 +76533,13 @@ html.ecu-phone-dock-on body {
     const stabilized = stabilizeEffectOrder(collected, orderIdsRef.current);
     orderIdsRef.current = stabilized.orderIds;
     const entries = stabilized.effects;
-    if (!entries.length) {
-      orderIdsRef.current = [];
-      return null;
-    }
     const iconSize = typeof props.iconSize === "number" && props.iconSize > 0 ? props.iconSize : 22;
     const maxVisible = typeof props.maxVisible === "number" ? props.maxVisible : 8;
     const overflow = maxVisible > 0 && entries.length > maxVisible ? entries.length - maxVisible : 0;
-    const shown = overflow > 0 ? entries.slice(0, maxVisible) : entries;
+    const shown = useLeavingEffects(
+      overflow > 0 ? entries.slice(0, maxVisible) : entries
+    );
+    if (!shown.length) return null;
     const hidden = overflow > 0 ? entries.slice(maxVisible) : [];
     const overflowTitle = hidden.map((ef) => {
       const label = ef.name || ef.id;
@@ -75997,7 +76563,7 @@ html.ecu-phone-dock-on body {
           pointerEvents: "none"
         }
       },
-      ...shown.map((ef) => {
+      ...shown.map(({ effect: ef, leftAt }) => {
         const hostClass = `comm-fx-shared-${ef.id}`.replace(
           /[^a-zA-Z0-9_\-]/g,
           "_"
@@ -76007,17 +76573,18 @@ html.ecu-phone-dock-on body {
           effect: ef,
           hostClass,
           entity: ef.entity,
-          iconSize
+          iconSize,
+          isLeaving: leftAt != null
         });
       }),
-      overflow > 0 ? e(EffectsOverflow, {
-        tipKey: `fx-more:shared:${String(props.members[0].id)}`,
+      e(EffectsOverflow, {
+        key: "overflow",
         title: overflowTitle,
-        hidden,
+        hiddenCount: overflow,
+        effects: entries,
         iconSize,
-        fontSize: TYPE.countBadge,
-        showOwner: true
-      }) : null
+        fontSize: TYPE.countBadge
+      })
     );
   }
 
@@ -76206,9 +76773,7 @@ html.ecu-phone-dock-on body {
     const outline = chipOutline(outlineState);
     const themed = !!activeTheme().UnitVitals;
     const aggroStates = themed ? controlStates.filter((state3) => state3.kind === "fear") : [];
-    const nameStates = controlStates.filter(
-      (state3) => !themed || state3.kind !== "fear"
-    );
+    const nameStates = themed ? [] : controlStates;
     const nameCluster = [
       e(InspectButton, { key: "inspect", entity: player, compact: true }),
       e(NameWithControl, {
@@ -80353,6 +80918,7 @@ html.ecu-phone-dock-on body {
     elixir: { shade: "shade20_elixir", s_op: 0.4 }
   };
   var GEAR_SLOT_SIZE = 40;
+  var GEAR_CELL_SIZE = GEAR_SLOT_SIZE + 10;
   var EMPTY_BCOLOR = "#292929";
   function shadeFor(slotName) {
     return SLOT_SHADE[slotName] || { shade: "placeholder", s_op: 0.4 };
@@ -80464,8 +81030,8 @@ html.ecu-phone-dock-on body {
       } else {
         content = e("div", {
           style: {
-            width: `${GEAR_SLOT_SIZE + 6}px`,
-            height: `${GEAR_SLOT_SIZE + 6}px`,
+            width: `${GEAR_CELL_SIZE}px`,
+            height: `${GEAR_CELL_SIZE}px`,
             background: "#000",
             border: `2px solid ${EMPTY_BCOLOR}`,
             boxSizing: "border-box"
@@ -80522,7 +81088,10 @@ html.ecu-phone-dock-on body {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: "2px",
+          justifyContent: "center",
+          // An item's own box leaves its border out, which let neighbours overlap.
+          width: `${GEAR_CELL_SIZE}px`,
+          height: `${GEAR_CELL_SIZE}px`,
           position: "relative",
           cursor: clickable ? "pointer" : "default",
           pointerEvents: "auto",
@@ -80726,18 +81295,20 @@ ${ESTIMATE_HINT}`,
   function CompareToWatched(props) {
     var _a, _b, _c, _d;
     const { entity, watching, entityEco, watchEco } = props;
+    const { PaperdollVersus } = activeTheme();
     const watchName = watching.name || watching.id;
     const luck = luckDelta(entityEco, watchEco);
     const gold = goldDelta(entityEco, watchEco);
     return e(
       "div",
       {
+        className: "comm-paperdoll-vs",
         style: {
           borderTop: "1px solid #2a2a2a",
           paddingTop: "6px"
         }
       },
-      e(
+      PaperdollVersus ? e(PaperdollVersus, { entity, watching }) : e(
         "div",
         {
           style: {
@@ -80753,6 +81324,7 @@ ${ESTIMATE_HINT}`,
       e(
         "div",
         {
+          className: "comm-paperdoll-vs-grid",
           style: {
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
@@ -80881,6 +81453,7 @@ ${ESTIMATE_HINT}`,
           gap: "6px",
           fontSize: TYPE.secondary,
           lineHeight: "16px",
+          ...props.accent ? { "--stat-accent": props.accent } : {},
           ...PIXEL_TEXT
         }
       },
@@ -80940,7 +81513,6 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/ui/paperdoll/PaperdollDummy.ts
-  var DUMMY_SLOT = 46;
   var PAPERDOLL_SHELL = {
     display: "flex",
     flexDirection: "column",
@@ -80983,8 +81555,8 @@ ${ESTIMATE_HINT}`,
           e("div", {
             key: `s${r}-${c}`,
             style: {
-              width: DUMMY_SLOT,
-              height: DUMMY_SLOT,
+              width: GEAR_CELL_SIZE,
+              height: GEAR_CELL_SIZE,
               background: "#0a0a0a",
               border: "2px solid #292929",
               boxSizing: "border-box"
@@ -81141,7 +81713,7 @@ ${ESTIMATE_HINT}`,
     }
     const accent = isPlayerClass(entity.ctype) ? resolveClassColor(entity.ctype) : entity.type === "monster" ? "#c44" : "#888";
     const isPlayer = !!(entity.player || entity.type === "character");
-    const { PaperdollTitle: PaperdollTitle2, PaperdollFigure } = activeTheme();
+    const { PaperdollTitle: PaperdollTitle2, PaperdollBars: PaperdollBars2, PaperdollFigure } = activeTheme();
     const name = `${entity.name || entity.id}` + (entity.mtype ? ` (${entity.mtype})` : "");
     const title = `${name} \xB7 ${(_a = entity.level) != null ? _a : 1}` + (entity.type === "monster" ? ` #${entity.id}` : "");
     const watching = props.observing;
@@ -81251,7 +81823,10 @@ ${ESTIMATE_HINT}`,
           entity.age != null ? e("span", {}, `age ${entity.age}`) : null,
           !isPlayer && entity.mtype ? e("span", {}, entity.mtype) : null
         ),
-        e(
+        PaperdollBars2 ? (
+          // Keyed, or another unit's HP would slide in as damage.
+          e(PaperdollBars2, { key: "bars-" + entity.id, entity, maxXp })
+        ) : e(
           "div",
           { style: PAPERDOLL_VITALS },
           e(VitalsBar, {
@@ -81505,20 +82080,21 @@ ${ESTIMATE_HINT}`,
       effectsBeside = false,
       showMp = true,
       aggroLabel,
+      aggroCtype,
       aggroHot = false,
       aggroMobs = [],
       hpThresholdMarks,
       footer,
       hideInspect = false
     } = props;
-    const inBarMeta = effectsBeside && !effectsOverlay;
+    const themed = !!activeTheme().UnitVitals;
+    const isBoss = effectsBeside && !effectsOverlay;
+    const inBarMeta = isBoss && !themed;
+    const metaBelow = isBoss && themed;
     const controlStates = getControlStates(entity, aggroMobs);
     const controlTint = controlBorderTint(controlStates);
-    const themed = !!activeTheme().UnitVitals;
     const aggroStates = themed ? controlStates.filter((state3) => state3.kind === "fear") : [];
-    const nameStates = controlStates.filter(
-      (state3) => !themed || state3.kind !== "fear"
-    );
+    const nameStates = themed ? [] : controlStates;
     const boxTint = themed ? void 0 : controlTint;
     const aggroCount = aggroMobs.length;
     const dead = isActuallyDead(entity);
@@ -81546,7 +82122,7 @@ ${ESTIMATE_HINT}`,
       entity,
       aggroMobs
     });
-    const aggroChip = aggroLabel != null && aggroLabel !== "" ? e(
+    const aggroChip = !metaBelow && aggroLabel != null && aggroLabel !== "" ? e(
       "span",
       {
         className: "comm-boss-aggro",
@@ -81607,7 +82183,8 @@ ${ESTIMATE_HINT}`,
       entity,
       compact: !!effectsCompact || inBarMeta,
       inline: inBarMeta,
-      maxVisible: effectsMaxVisible,
+      // Under the plate there is room for all of them.
+      maxVisible: metaBelow ? 0 : effectsMaxVisible,
       iconSize: effectsIconSize
     }) : null;
     const hasRightMeta = !!(aggroChip || trailingEl || inBarMeta && effectsRow);
@@ -81626,15 +82203,15 @@ ${ESTIMATE_HINT}`,
       hideInspect ? null : e(InspectButton, { entity, compact: inBarMeta }),
       nameCluster,
       // TTK (or other mid label) sits just right of the name/id.
-      inBarMeta ? midEl : null,
+      isBoss ? midEl : null,
       hasRightMeta || midEl ? e("span", { style: { flex: "1 1 auto", minWidth: 4 } }) : null,
       // Right edge: buffs → aggro → HP% (flush right via trailing marginLeft auto).
       inBarMeta ? effectsRow : null,
       aggroChip,
-      !inBarMeta ? midEl : null,
+      !isBoss ? midEl : null,
       trailingEl
     );
-    const effectsSlot = effectsRow == null || inBarMeta ? null : effectsOverlay ? e(
+    const effectsSlot = effectsRow == null || isBoss ? null : effectsOverlay ? e(
       "div",
       {
         className: "comm-fx-overlay",
@@ -81692,6 +82269,9 @@ ${ESTIMATE_HINT}`,
           maxMp: entity.max_mp,
           hpColor,
           showMp,
+          isBoss,
+          target: metaBelow && aggroLabel ? { name: aggroLabel, ctype: aggroCtype } : void 0,
+          effects: metaBelow ? effectsRow : void 0,
           hpThresholdMarks,
           nameStyle: {
             fontSize: fontSize != null ? fontSize : "21px",
@@ -82254,6 +82834,10 @@ ${ESTIMATE_HINT}`,
     pointerEvents: "none"
   };
   function BossBarPanel(props) {
+    var _a;
+    const themed = !!activeTheme().UnitVitals;
+    const showMp = themed;
+    const stackStyle = themed ? { ...STACK_STYLE, boxSizing: "border-box", padding: "2px 4px 4px" } : STACK_STYLE;
     const bosses = sortBosses(
       activeBosses(props.entities),
       props.observing && props.observing.id != null ? String(props.observing.id) : void 0
@@ -82263,12 +82847,12 @@ ${ESTIMATE_HINT}`,
       if (!props.layoutEdit) return null;
       return e(
         "div",
-        { style: STACK_STYLE },
+        { style: stackStyle },
         e(FrameDummy, {
           label: "Boss",
           sampleName: "Cooperative Boss",
           hpColor: "#8a2a2a",
-          showMp: false,
+          showMp,
           showEffectsPlaceholder: true,
           showAggroInBar: true
         })
@@ -82306,7 +82890,7 @@ ${ESTIMATE_HINT}`,
             entity: boss,
             hpColor: onMe ? "#d43838" : "#c42a2a",
             fontSize: "22px",
-            showMp: false,
+            showMp,
             showEffects: true,
             // Name · TTK · … · buffs · aggro · HP% (bare icons, no under-timers).
             effectsBeside: true,
@@ -82316,6 +82900,7 @@ ${ESTIMATE_HINT}`,
             midLabel: bossTtkLabel(boss),
             trailing: getPercent(ratio, 1),
             aggroLabel,
+            aggroCtype: (_a = findEntity(props.entities, boss.target)) == null ? void 0 : _a.ctype,
             aggroHot: onMe,
             hpThresholdMarks: marks.length ? marks : void 0,
             onSelect: (id) => {
@@ -82326,7 +82911,7 @@ ${ESTIMATE_HINT}`,
         )
       );
     }
-    return e("div", { style: STACK_STYLE }, ...rows);
+    return e("div", { style: stackStyle }, ...rows);
   }
 
   // src/ui/frames/AbilityTimelinePanel.ts
@@ -84049,7 +84634,7 @@ ${ESTIMATE_HINT}`,
   var BOSS = "#c77dff";
   var TARGET_RING = "#ff9f43";
   var SELECT_RING = "#ffffff";
-  var CROSSHAIR = "rgba(255, 230, 109, 0.35)";
+  var CROSSHAIR2 = "rgba(255, 230, 109, 0.35)";
   var MAX_WALL_STROKES = 3500;
   var PAD3 = 4;
   function makeProjector(extent, width, height, pad3 = PAD3) {
@@ -84207,7 +84792,7 @@ ${ESTIMATE_HINT}`,
     }
     if (typeof opts.focusX === "number" && typeof opts.focusY === "number" && Number.isFinite(opts.focusX + opts.focusY)) {
       const c = project(opts.focusX, opts.focusY);
-      ctx.strokeStyle = CROSSHAIR;
+      ctx.strokeStyle = CROSSHAIR2;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(c.sx - 10, c.sy);
@@ -114243,6 +114828,92 @@ ${ESTIMATE_HINT}`,
   }
   var CRIT_PAIR_WINDOW_MS = 120;
 
+  // src/themes/combatText/helpers/dressFloater.ts
+  var dresses = /* @__PURE__ */ new WeakMap();
+  var dressOf = (text) => dresses.get(text);
+  var addFace = (text, { style }) => {
+    var _a, _b, _c, _d;
+    const Text = (_a = window.PIXI) == null ? void 0 : _a.Text;
+    if (!style || !Text) return void 0;
+    const face = new Text("", style);
+    (_c = (_b = face.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 0.5);
+    face.roundPixels = false;
+    (_d = text.addChild) == null ? void 0 : _d.call(text, face);
+    return face;
+  };
+  var applyStyle = (text, dress, style) => {
+    var _a;
+    dress.style = style;
+    if (dress.face) {
+      const { fillGradientStops: _gradientStops, ...rimStyle } = style;
+      dress.face.style = style;
+      text.style = {
+        ...rimStyle,
+        fill: "#ffffff",
+        stroke: "#ffffff",
+        strokeThickness: style.strokeThickness * 2
+      };
+    } else {
+      text.style = style;
+    }
+    (_a = text.updateText) == null ? void 0 : _a.call(text);
+  };
+  var dressFloater = (text, meta2) => {
+    var _a, _b, _c, _d, _e;
+    let dress = dresses.get(text);
+    if (!dress) {
+      dress = { width: 0, height: 0, shift: 0, skins: "", icons: [] };
+      if (meta2.mine) dress.face = addFace(text, meta2);
+      else dress.style = meta2.style;
+      dresses.set(text, dress);
+    }
+    if (meta2.style && meta2.style !== dress.style) applyStyle(text, dress, meta2.style);
+    const { texture, anchor, style } = text;
+    const glyphs = (texture == null ? void 0 : texture.width) ? texture : (_a = text.getLocalBounds) == null ? void 0 : _a.call(text);
+    const { width = 0, height = 0 } = glyphs != null ? glyphs : {};
+    const isFootLabel = (anchor == null ? void 0 : anchor.y) === 0;
+    const middle = isFootLabel ? height / 2 : -height / 2;
+    if (dress.face) {
+      dress.face.text = text.text;
+      (_c = (_b = dress.face).updateText) == null ? void 0 : _c.call(_b);
+      dress.face.y = middle;
+    }
+    const fontSize = Number(style == null ? void 0 : style.fontSize) || 14;
+    const iconSize = fontSize * (dress.face ? RIMMED_ICON_SIZE : ICON_SIZE);
+    const skins = skinsOf(meta2);
+    const iconSpace = skins.length * iconSize;
+    dress.width = width + iconSpace;
+    dress.height = Math.max(height, skins.length && iconSize);
+    dress.shift = iconSpace / 2;
+    const seatIcon = (icon, index) => {
+      var _a2;
+      const right = fontSize * ICON_TUCK - width / 2 - (skins.length - 1 - index) * iconSize;
+      icon.x = right - ((_a2 = icon.width) != null ? _a2 : iconSize) / 2;
+      icon.y = middle;
+    };
+    dress.seatIcon = seatIcon;
+    if (skins.join() !== dress.skins) {
+      const wanted = skins.join();
+      dress.icons.forEach((icon) => {
+        var _a2, _b2;
+        (_a2 = text.removeChild) == null ? void 0 : _a2.call(text, icon);
+        (_b2 = icon.destroy) == null ? void 0 : _b2.call(icon);
+      });
+      Object.assign(dress, { skins: wanted, icons: [] });
+      skins.forEach(
+        (skin, index) => withSkinIcon(skin, iconSize, !!dress.face, (icon) => {
+          var _a2, _b2;
+          if (!text.parent || dress.skins !== wanted) return (_a2 = icon.destroy) == null ? void 0 : _a2.call(icon);
+          dress.icons[index] = icon;
+          (_b2 = text.addChild) == null ? void 0 : _b2.call(text, icon);
+          dress.seatIcon(icon, index);
+        })
+      );
+    }
+    dress.icons.forEach(seatIcon);
+    if (isFootLabel) text.x = dress.shift * ((_e = (_d = text.scale) == null ? void 0 : _d.x) != null ? _e : 1);
+  };
+
   // src/lib/floatTextLayout.ts
   var RISE_SPEED = 0.012;
   var MAX_WAIT_MS = 400;
@@ -114436,8 +115107,8 @@ ${ESTIMATE_HINT}`,
   }
   function combatTextStylePatch2(tint, size, crit = false) {
     var _a, _b;
-    const patch = combatTextStylePatch(tint, size, crit);
-    return (_b = (_a = combatTheme()) == null ? void 0 : _a.themeStyle(patch, textQuality())) != null ? _b : patch;
+    const patch = combatTextStylePatch(tint, size, textQuality(), crit);
+    return { ...patch, fontFamily: (_b = (_a = combatTheme()) == null ? void 0 : _a.fontFamily()) != null ? _b : patch.fontFamily };
   }
   function isSeated() {
     return combatTextPrefs2().motion === "seated";
@@ -114485,18 +115156,17 @@ ${ESTIMATE_HINT}`,
     floaterSeq += 1;
     return "ecu-ft-" + floaterSeq;
   }
-  var MAX_THEMED_QUALITY = 5;
+  var MAX_TEXT_QUALITY = 5;
   var LARGEST_LABEL_SCALE = 1.5;
   function textQuality() {
     var _a;
     const w = host5();
     const stock = typeof w.text_quality === "number" && w.text_quality > 0 ? w.text_quality : 1;
-    if (!combatTheme()) return stock;
     const { map, renderer } = window;
     const zoom = (Number((_a = map == null ? void 0 : map.scale) == null ? void 0 : _a.x) || 1) * (Number(renderer == null ? void 0 : renderer.resolution) || 1);
     return Math.max(
       stock,
-      Math.min(MAX_THEMED_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE))
+      Math.min(MAX_TEXT_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE))
     );
   }
   function destroyFloater(text) {
@@ -114814,7 +115484,7 @@ ${ESTIMATE_HINT}`,
   }
   function isMe(src) {
     var _a, _b, _c;
-    const me = (_c = (_a = host5().character) == null ? void 0 : _a.id) != null ? _c : combatTheme() ? (_b = window.observing) == null ? void 0 : _b.id : void 0;
+    const me = (_c = (_a = host5().character) == null ? void 0 : _a.id) != null ? _c : (_b = window.observing) == null ? void 0 : _b.id;
     return !!src && me != null && String(src.id) === String(me);
   }
   function classDamageColor(src) {
@@ -114954,16 +115624,15 @@ ${ESTIMATE_HINT}`,
   function refreshFloaterText(text, next) {
     var _a;
     const meta2 = text.__ecuCombat;
-    const theme = meta2 && combatTheme();
     if (meta2) meta2.raw = next;
-    text.text = theme ? theme.labelOf(meta2) : next;
+    text.text = meta2 ? formatLabel(meta2, skinsOf(meta2).length > 0) : next;
     if (typeof text.updateText === "function") {
       try {
         text.updateText();
       } catch (e2) {
       }
     }
-    if (theme) theme.dressFloater(text, meta2);
+    if (meta2) dressFloater(text, meta2);
     const tag = (_a = meta2 == null ? void 0 : meta2.tag) == null ? void 0 : _a.text;
     if (!tag) return;
     const own = ownSize(text);
@@ -114994,8 +115663,8 @@ ${ESTIMATE_HINT}`,
     return { width, height };
   }
   function ownSize(text) {
-    var _a, _b;
-    return (_b = (_a = combatTheme()) == null ? void 0 : _a.sizeOf(text)) != null ? _b : { ...glyphSize(text), shift: 0 };
+    var _a;
+    return (_a = dressOf(text)) != null ? _a : { ...glyphSize(text), shift: 0 };
   }
   function floaterSize(text) {
     var _a, _b;
@@ -115015,7 +115684,6 @@ ${ESTIMATE_HINT}`,
     const Text = w.PIXI && w.PIXI.Text;
     if (typeof Text !== "function") return null;
     const prefs = combatTextPrefs2();
-    const theme = combatTheme();
     const msg = String(message != null ? message : "");
     const tint = floatTextTint(colorName);
     const q = textQuality();
@@ -115027,14 +115695,6 @@ ${ESTIMATE_HINT}`,
     if (colorName === "heal") {
       style.fill = HEAL_GRADIENT;
       style.fillGradientStops = [0.2, 0.85];
-    }
-    if ((opts == null ? void 0 : opts.mine) && !theme) {
-      style.stroke = "#ffffff";
-      style.strokeThickness = crit ? 5 : 4;
-      style.dropShadowColor = style.fill instanceof Array ? style.fill[1] : style.fill;
-      style.dropShadowBlur = 6;
-      style.dropShadowDistance = 0;
-      style.dropShadowAlpha = 1;
     }
     const text = new Text(((_a = opts == null ? void 0 : opts.icon) != null ? _a : "") + msg, style);
     text.type = "text";
@@ -115080,8 +115740,9 @@ ${ESTIMATE_HINT}`,
       raw: ((_e = opts == null ? void 0 : opts.icon) != null ? _e : "") + msg,
       style,
       startedAt: performance.now(),
-      skill: opts == null ? void 0 : opts.skill,
-      potion: opts == null ? void 0 : opts.potion,
+      // Only there to pick the icon.
+      skill: prefs.healIcons ? opts == null ? void 0 : opts.skill : void 0,
+      potion: prefs.healIcons ? opts == null ? void 0 : opts.potion : void 0,
       status: opts == null ? void 0 : opts.status,
       // Kept without its text too: it still picks the icon, and what the number merges with.
       tag: (opts == null ? void 0 : opts.tag) && {
@@ -115227,15 +115888,26 @@ ${ESTIMATE_HINT}`,
     pendingWordByEntity.delete(entity);
     return pending2 == null ? void 0 : pending2.word;
   }
+  var CALLOUT_REPEAT_MS = 1500;
+  function calloutsNearby(entity) {
+    if (isMe(entity)) return [];
+    const { x, y } = entityWorldXY(entity);
+    return [...orphanFloaters].filter(({ __ecuCombat: meta2 }) => {
+      var _a;
+      if (!meta2 || isMe((_a = meta2.anchor) == null ? void 0 : _a.entity)) return false;
+      return Math.hypot(meta2.followX - x, meta2.followY - y) <= COMBAT_TEXT_CALLOUT_MERGE_RADIUS;
+    });
+  }
   function countRepeat(entity, message) {
     var _a, _b;
-    const theme = combatTheme();
-    if (!theme || /\d/.test(message)) return false;
+    if (!isCallout(message)) return false;
+    const { mergeCallouts } = combatTextPrefs2();
     const now = performance.now();
-    for (const text of ensureEntityTexts(entity)) {
+    const callouts = [...ensureEntityTexts(entity), ...mergeCallouts ? calloutsNearby(entity) : []];
+    for (const text of callouts) {
       const meta2 = text.__ecuCombat;
       if (!meta2 || meta2.raw !== message || !orphanFloaters.has(text)) continue;
-      if (now - ((_a = meta2.startedAt) != null ? _a : 0) >= theme.repeatMs) continue;
+      if (now - ((_a = meta2.startedAt) != null ? _a : 0) >= CALLOUT_REPEAT_MS) continue;
       meta2.repeats = ((_b = meta2.repeats) != null ? _b : 0) + 1;
       meta2.bornAt = now;
       refreshFloaterText(text, message);
@@ -115386,11 +116058,13 @@ ${ESTIMATE_HINT}`,
   var feetBoxes = [];
   function clearFeet() {
     const labels = [];
-    footBurns.forEach(
-      (fb, entity) => labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total })
-    );
+    footBurns.forEach((fb, entity) => {
+      if (!fb.text._destroyed) {
+        labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total });
+      }
+    });
     effectRows.forEach((row3, entity) => {
-      if (row3.text && row3.shown) {
+      if (row3.text && !row3.text._destroyed && row3.shown) {
         labels.push({ text: row3.text, ...entityWorldXY(entity), burn: 0 });
       }
     });
@@ -115496,7 +116170,7 @@ ${ESTIMATE_HINT}`,
   }
   function dropEffectRow(entity, row3) {
     var _a, _b, _c, _d;
-    if (row3.text) {
+    if (row3.text && !row3.text._destroyed) {
       (_b = (_a = row3.text.parent) == null ? void 0 : _a.removeChild) == null ? void 0 : _b.call(_a, row3.text);
       (_d = (_c = row3.text).destroy) == null ? void 0 : _d.call(_c);
     }
@@ -115544,18 +116218,17 @@ ${ESTIMATE_HINT}`,
       if (row3.text) row3.text.visible = false;
       return;
     }
-    const theme = combatTheme();
-    const themed = theme == null ? void 0 : theme.debuffRowOf(
+    const dressed2 = debuffRowOf(
       keys,
       keys.map((k) => {
         var _a2;
         return (_a2 = EFFECT_EMOJI[k]) != null ? _a2 : EFFECT_FALLBACK;
       })
     );
-    const shown = (_a = themed == null ? void 0 : themed.raw) != null ? _a : row3.shown;
+    const shown = (_a = dressed2.raw) != null ? _a : "";
     if (row3.text) {
       refreshFloaterText(row3.text, shown);
-      if (themed) theme.dressFloater(row3.text, themed);
+      dressFloater(row3.text, dressed2);
       row3.text.visible = true;
       return;
     }
@@ -115574,10 +116247,8 @@ ${ESTIMATE_HINT}`,
     setScale(text, q > 1 ? 1 / q : 1);
     entity.addChild(text);
     row3.text = text;
-    if (themed) {
-      (_e = text.updateText) == null ? void 0 : _e.call(text);
-      theme.dressFloater(text, themed);
-    }
+    (_e = text.updateText) == null ? void 0 : _e.call(text);
+    dressFloater(text, dressed2);
   }
   var MAGIPORT_COLOR = "#3E97AA";
   function spawnOnEntity(message, entity, args) {
@@ -115624,7 +116295,7 @@ ${ESTIMATE_HINT}`,
       stashPendingCrit(entity, msg.trim(), args);
       return;
     }
-    if ((combatTheme() || prefs.skillNames) && isHitWord(msg)) {
+    if (isHitWord(msg)) {
       stashHitWord(entity, msg, args);
       return;
     }
@@ -115721,6 +116392,7 @@ ${ESTIMATE_HINT}`,
     const w = (_c = bounds == null ? void 0 : bounds.width) != null ? _c : combatTextPrefs2().baseSize * q * 2;
     const h = (_d = bounds == null ? void 0 : bounds.height) != null ? _d : combatTextPrefs2().baseSize * q;
     const style = combatTextStylePatch2(16775112, combatTextPrefs2().baseSize * q * 0.7);
+    style.dropShadow = true;
     style.dropShadowColor = "#fff3b0";
     style.dropShadowBlur = 6;
     style.dropShadowDistance = 0;
@@ -115856,21 +116528,22 @@ ${ESTIMATE_HINT}`,
     return { color, kind: "blast", scale: count > 1 ? BLAST_HEADLINE_SCALE : void 0 };
   }
   function showBlastHeadline(g, color, nowMs4, mine, critStyle) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     const count = g.targets.size;
     const liveMeta = (_a = g.text) == null ? void 0 : _a.__ecuCombat;
     if (critStyle && g.text && liveMeta && !liveMeta.critStyled && !combatTheme()) {
-      g.text.style = combatTextStylePatch2(floatTextTint(color), combatTextPrefs2().baseSize * textQuality(), true);
+      liveMeta.style = combatTextStylePatch2(floatTextTint(color), combatTextPrefs2().baseSize * textQuality(), true);
       liveMeta.critStyled = true;
+      refreshFloaterText(g.text, (_b = liveMeta.raw) != null ? _b : "");
     }
     const total = -g.total;
-    const live2 = (_b = g.text) == null ? void 0 : _b.__ecuCombat;
+    const live2 = (_c = g.text) == null ? void 0 : _c.__ecuCombat;
     if (g.text && live2 && orphanFloaters.has(g.text)) {
       if (live2.blastCount === count && live2.mergeAmount === total) return;
       const prev = shownMergeTotal(live2, nowMs4);
       live2.mergeAmount = total;
       live2.blastCount = count;
-      live2.baseScale = computeBaseScale((_c = live2.raw) != null ? _c : "", color, blastArgs(color, count), { mine });
+      live2.baseScale = computeBaseScale((_d = live2.raw) != null ? _d : "", color, blastArgs(color, count), { mine });
       startMergeTransition(live2, prev, 0, nowMs4);
       bringToFront(g.text, BLAST_Z_BOOST);
       return;
@@ -115902,7 +116575,7 @@ ${ESTIMATE_HINT}`,
     meta2.blastCount = count;
     meta2.critStyled = !!critStyle;
     meta2.critPack = g.critPack;
-    if (combatTheme()) refreshFloaterText(text, (_d = meta2.raw) != null ? _d : "");
+    refreshFloaterText(text, (_e = meta2.raw) != null ? _e : "");
     startMergeTransition(meta2, 0, 0, nowMs4);
     bringToFront(text, BLAST_Z_BOOST);
     addOrphanFloater(text, host5().map);

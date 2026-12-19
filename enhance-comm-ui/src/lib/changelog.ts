@@ -133,7 +133,13 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         label: "Cow Retro",
         detail:
-          "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons. The paperdoll shows the character itself beside its gear, its weapon glowing from +10 on.",
+          "Slanted HP / MP bars with portraits, boss bars with MP and the boss's target and effects on their own lines, round buff and debuff icons whose ring runs out smoothly, faces of humanoid monsters, portraits that turn to stone, freeze, see stars or doze off with their owner, HP and MP taking on the colour, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text where no numbers overlap. The paperdoll shows the character itself beside its gear, holding its weapon, which glows from +10 on.",
+        kind: "feature",
+      },
+      {
+        label: "Clearer combat text",
+        detail:
+          "In every theme, numbers have a dark outline and the game's icon of their skill, potion, or debuff. Those of the character you watch get a white rim, icon included. ECU draws them in a sans-serif font instead of falling back to Times.",
         kind: "feature",
       },
       {
@@ -151,6 +157,12 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
     items: [
       {
+        label: "Merge callouts",
+        detail:
+          "One FREEZE! ×7 instead of seven labels when the same word hits targets close together. On in Cow Retro, and under Settings → Drawings → Combat text for every theme.",
+        kind: "feature",
+      },
+      {
         label: "Kills per minute in the background",
         detail:
           "Also counts mobs that come and go while the hub tab is hidden or its drawing is paused.",
@@ -160,6 +172,17 @@ export const CHANGELOG: ChangelogEntry[] = [
         label: "Open menus stay on top",
         detail:
           "The server list, search suggestions, and other open menus no longer hide behind panels.",
+        kind: "fix",
+      },
+      {
+        label: "Steady paperdoll",
+        detail: "Gear slots have a gap between them, and taking an item off no longer changes the width of the grid.",
+        kind: "fix",
+      },
+      {
+        label: "Burn and debuff labels",
+        detail:
+          "The flame stays beside a growing burn total. When a burning mob with a debuff died, the labels of all others could freeze.",
         kind: "fix",
       },
       {

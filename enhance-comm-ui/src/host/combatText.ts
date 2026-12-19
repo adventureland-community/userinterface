@@ -17,6 +17,7 @@ import {
 } from "../lib/combatTextSynth";
 import {
   COMBAT_TEXT_BASE_SIZE_REF,
+  COMBAT_TEXT_CALLOUT_MERGE_RADIUS,
   COMBAT_TEXT_CLUMP_MERGE_RADIUS,
   COMBAT_TEXT_PREFS_CURRENT,
   isCombatTextSmallHit,
@@ -63,6 +64,13 @@ import {
 } from "../lib/floatTextStyle";
 import { conditionDisplayName, isConditionDebuff } from "../lib/gameIcon";
 import { activeTheme } from "../themes";
+import { dressFloater, dressOf } from "../themes/combatText/helpers/dressFloater";
+import {
+  debuffRowOf,
+  formatLabel,
+  isCallout,
+  skinsOf,
+} from "../themes/combatText/helpers/floaterLabel";
 import type { TCombatTextTheme } from "../themes/types";
 import type { TBox } from "../lib/floatTextLayout";
 import {
@@ -135,9 +143,9 @@ export type FloaterMeta = {
   mine?: boolean;
   /** Twinkling sparkle children (priest / ranger heals). */
   sparkles?: { text: FloaterText; phase: number }[];
-  /** Text before the theme rewords it. */
+  /** Text before `formatLabel` rewords it. */
   raw?: string;
-  /** Below: what a themed label is made of. */
+  /** Below: what a label is made of. */
   style?: CombatTextStylePatch;
   /** Skill key behind the number. */
   skill?: string;
@@ -188,6 +196,8 @@ export type FloaterText = {
   removeChild?: (c: FloaterText) => void;
   getLocalBounds?: () => { width: number; height: number };
   parent?: { removeChild?: (c: FloaterText) => void } | null;
+  /** PIXI: its parent may have taken it along; reading its scale then throws. */
+  _destroyed?: boolean;
   __ecuCombat?: FloaterMeta;
 };
 
@@ -328,8 +338,8 @@ function combatTextPrefs(): CombatTextPrefs {
 }
 
 function combatTextStylePatch(tint: number, size: number, crit = false): CombatTextStylePatch {
-  const patch = baseStylePatch(tint, size, crit);
-  return combatTheme()?.themeStyle(patch, textQuality()) ?? patch;
+  const patch = baseStylePatch(tint, size, textQuality(), crit);
+  return { ...patch, fontFamily: combatTheme()?.fontFamily() ?? patch.fontFamily };
 }
 
 /** Each floater on its own free spot, rather than arcing freely. */
@@ -397,8 +407,8 @@ function nextFloaterId(): string {
 }
 
 // Past this the pictures get costly, and only a very close zoom would show it.
-const MAX_THEMED_QUALITY = 5;
-/** Largest scale a themed label settles at. */
+const MAX_TEXT_QUALITY = 5;
+/** Largest scale most labels settle at. */
 const LARGEST_LABEL_SCALE = 1.5;
 
 /** Pixels drawn per map pixel; a text shown larger than it was drawn looks blurry. */
@@ -406,13 +416,11 @@ function textQuality(): number {
   const w = host();
   const stock =
     typeof w.text_quality === "number" && w.text_quality > 0 ? w.text_quality : 1;
-  // ECU's own outlines are tuned for the stock quality.
-  if (!combatTheme()) return stock;
   const { map, renderer } = window as any;
   const zoom = (Number(map?.scale?.x) || 1) * (Number(renderer?.resolution) || 1);
   return Math.max(
     stock,
-    Math.min(MAX_THEMED_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE)),
+    Math.min(MAX_TEXT_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE)),
   );
 }
 
@@ -903,8 +911,8 @@ function resolveHitSource(
 }
 
 function isMe(src: HitSourceLike | undefined): boolean {
-  // The hub has no `character`; a themed own number is the watched one's.
-  const me = host().character?.id ?? (combatTheme() ? window.observing?.id : undefined);
+  // The hub has no `character`: there the watched one is.
+  const me = host().character?.id ?? window.observing?.id;
   return !!src && me != null && String(src.id) === String(me);
 }
 
@@ -1141,9 +1149,8 @@ function headLocalY(
 
 function refreshFloaterText(text: FloaterText, next: string): void {
   const meta = text.__ecuCombat;
-  const theme = meta && combatTheme();
   if (meta) meta.raw = next;
-  text.text = theme ? theme.labelOf(meta) : next;
+  text.text = meta ? formatLabel(meta, skinsOf(meta).length > 0) : next;
   if (typeof text.updateText === "function") {
     try {
       text.updateText();
@@ -1151,7 +1158,7 @@ function refreshFloaterText(text: FloaterText, next: string): void {
       /* ignore */
     }
   }
-  if (theme) theme.dressFloater(text, meta);
+  if (meta) dressFloater(text, meta);
   const tag = meta?.tag?.text;
   if (!tag) return;
   const own = ownSize(text);
@@ -1187,7 +1194,7 @@ function glyphSize(text: FloaterText): { width: number; height: number } {
 }
 
 function ownSize(text: FloaterText): FloaterSize {
-  return combatTheme()?.sizeOf(text) ?? { ...glyphSize(text), shift: 0 };
+  return dressOf(text) ?? { ...glyphSize(text), shift: 0 };
 }
 
 function floaterSize(text: FloaterText): FloaterSize {
@@ -1218,7 +1225,6 @@ function createFloaterText(
   if (typeof Text !== "function") return null;
 
   const prefs = combatTextPrefs();
-  const theme = combatTheme();
   const msg = String(message ?? "");
   const tint = floatTextTint(colorName);
   const q = textQuality();
@@ -1230,15 +1236,6 @@ function createFloaterText(
   if (colorName === "heal") {
     style.fill = HEAL_GRADIENT;
     style.fillGradientStops = [0.2, 0.85];
-  }
-  if (opts?.mine && !theme) {
-    // Own numbers: bright rim + soft glow in the number's colour.
-    style.stroke = "#ffffff";
-    style.strokeThickness = crit ? 5 : 4;
-    style.dropShadowColor = style.fill instanceof Array ? style.fill[1]! : style.fill;
-    style.dropShadowBlur = 6;
-    style.dropShadowDistance = 0;
-    style.dropShadowAlpha = 1;
   }
   const text = new Text((opts?.icon ?? "") + msg, style) as FloaterText;
   text.type = "text";
@@ -1298,8 +1295,9 @@ function createFloaterText(
     raw: (opts?.icon ?? "") + msg,
     style,
     startedAt: performance.now(),
-    skill: opts?.skill,
-    potion: opts?.potion,
+    // Only there to pick the icon.
+    skill: prefs.healIcons ? opts?.skill : undefined,
+    potion: prefs.healIcons ? opts?.potion : undefined,
     status: opts?.status,
     // Kept without its text too: it still picks the icon, and what the number merges with.
     tag: opts?.tag && {
@@ -1512,15 +1510,29 @@ function takeHitWord(entity: EntityLike): string | undefined {
   return pending?.word;
 }
 
-/** Themed: a callout already up on this entity counts the repeat and pops again. */
+/** A callout repeated within this counts up the one on screen; later, that one has risen clear. */
+const CALLOUT_REPEAT_MS = 1500;
+
+/** Labels on others close to this entity; the watched character's are its own business. */
+function calloutsNearby(entity: EntityLike): FloaterText[] {
+  if (isMe(entity)) return [];
+  const { x, y } = entityWorldXY(entity);
+  return [...orphanFloaters].filter(({ __ecuCombat: meta }) => {
+    if (!meta || isMe(meta.anchor?.entity)) return false;
+    return Math.hypot(meta.followX - x, meta.followY - y) <= COMBAT_TEXT_CALLOUT_MERGE_RADIUS;
+  });
+}
+
+/** A callout already up on this entity, or near it if those merge, counts the repeat and pops again. */
 function countRepeat(entity: EntityLike, message: string): boolean {
-  const theme = combatTheme();
-  if (!theme || /\d/.test(message)) return false;
+  if (!isCallout(message)) return false;
+  const { mergeCallouts } = combatTextPrefs();
   const now = performance.now();
-  for (const text of ensureEntityTexts(entity)) {
+  const callouts = [...ensureEntityTexts(entity), ...(mergeCallouts ? calloutsNearby(entity) : [])];
+  for (const text of callouts) {
     const meta = text.__ecuCombat;
     if (!meta || meta.raw !== message || !orphanFloaters.has(text)) continue;
-    if (now - (meta.startedAt ?? 0) >= theme.repeatMs) continue;
+    if (now - (meta.startedAt ?? 0) >= CALLOUT_REPEAT_MS) continue;
     meta.repeats = (meta.repeats ?? 0) + 1;
     meta.bornAt = now;
     refreshFloaterText(text, message);
@@ -1728,11 +1740,14 @@ let feetBoxes: TBox[] = [];
 
 function clearFeet(): void {
   const labels: FootLabel[] = [];
-  footBurns.forEach((fb, entity) =>
-    labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total }),
-  );
+  // An error here would end the caller's loop, and freeze every label.
+  footBurns.forEach((fb, entity) => {
+    if (!fb.text._destroyed) {
+      labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total });
+    }
+  });
   effectRows.forEach((row, entity) => {
-    if (row.text && row.shown) {
+    if (row.text && !row.text._destroyed && row.shown) {
       labels.push({ text: row.text, ...entityWorldXY(entity), burn: 0 });
     }
   });
@@ -1857,7 +1872,7 @@ function watchEffects(entity: EntityLike): void {
 }
 
 function dropEffectRow(entity: EntityLike, row: EffectRow): void {
-  if (row.text) {
+  if (row.text && !row.text._destroyed) {
     row.text.parent?.removeChild?.(row.text);
     row.text.destroy?.();
   }
@@ -1904,15 +1919,14 @@ function drawEffectRow(entity: EntityLike, row: EffectRow, keys: string[]): void
     if (row.text) row.text.visible = false;
     return;
   }
-  const theme = combatTheme();
-  const themed = theme?.debuffRowOf(
+  const dressed = debuffRowOf(
     keys,
     keys.map((k) => EFFECT_EMOJI[k] ?? EFFECT_FALLBACK),
   );
-  const shown = themed?.raw ?? row.shown;
+  const shown = dressed.raw ?? "";
   if (row.text) {
     refreshFloaterText(row.text, shown);
-    if (themed) theme!.dressFloater(row.text, themed as FloaterMeta);
+    dressFloater(row.text, dressed as FloaterMeta);
     row.text.visible = true;
     return;
   }
@@ -1931,10 +1945,8 @@ function drawEffectRow(entity: EntityLike, row: EffectRow, keys: string[]): void
   setScale(text, q > 1 ? 1 / q : 1);
   entity.addChild(text);
   row.text = text;
-  if (themed) {
-    text.updateText?.();
-    theme!.dressFloater(text, themed as FloaterMeta);
-  }
+  text.updateText?.();
+  dressFloater(text, dressed as FloaterMeta);
 }
 
 /** Color of the client's one letter `M` over whoever is ported. */
@@ -2004,8 +2016,7 @@ function spawnOnEntity(
     return;
   }
 
-  // ECU has no skill icons: without names, STAB! stays the callout it is in the client.
-  if ((combatTheme() || prefs.skillNames) && isHitWord(msg)) {
+  if (isHitWord(msg)) {
     stashHitWord(entity, msg, args);
     return;
   }
@@ -2125,6 +2136,7 @@ function attachSparkles(number: FloaterText): void {
   const h = bounds?.height ?? combatTextPrefs().baseSize * q;
   const style = combatTextStylePatch(0xfff7c8, combatTextPrefs().baseSize * q * 0.7);
   // Soft glow so each star flashes rather than just blinking.
+  style.dropShadow = true;
   style.dropShadowColor = "#fff3b0";
   style.dropShadowBlur = 6;
   style.dropShadowDistance = 0;
@@ -2303,8 +2315,9 @@ function showBlastHeadline(
   const liveMeta = g.text?.__ecuCombat;
   if (critStyle && g.text && liveMeta && !liveMeta.critStyled && !combatTheme()) {
     // Total already up without crit chrome (e.g. a non-crit hit drew first): swap it in.
-    g.text.style = combatTextStylePatch(floatTextTint(color), combatTextPrefs().baseSize * textQuality(), true);
+    liveMeta.style = combatTextStylePatch(floatTextTint(color), combatTextPrefs().baseSize * textQuality(), true);
     liveMeta.critStyled = true;
+    refreshFloaterText(g.text, liveMeta.raw ?? "");
   }
   const total = -g.total;
   const live = g.text?.__ecuCombat;
@@ -2346,8 +2359,8 @@ function showBlastHeadline(
   meta.blastCount = count;
   meta.critStyled = !!critStyle;
   meta.critPack = g.critPack;
-  // A themed label needs the count and crit it only now has.
-  if (combatTheme()) refreshFloaterText(text, meta.raw ?? "");
+  // The label needs the count and crit it only now has.
+  refreshFloaterText(text, meta.raw ?? "");
   // Count up from zero as it lands.
   startMergeTransition(meta, 0, 0, nowMs);
   bringToFront(text, BLAST_Z_BOOST);

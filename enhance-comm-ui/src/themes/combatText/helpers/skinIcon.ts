@@ -1,13 +1,15 @@
-import { getG } from '../../../../host/al';
-import type { FloaterText } from '../../../../host/combatText';
-import { positionsForSkin } from '../../../../lib/gameIcon';
-import { OUTLINE } from '../const';
+import { getG } from '../../../host/al';
+import type { FloaterText } from '../../../host/combatText';
+import { OUTLINE } from '../../../lib/floatTextStyle';
+import { positionsForSkin } from '../../../lib/gameIcon';
 
 /** Names the coin stack of the client's gold animation; its `gold` icon is a bar */
 export const COINS = 'coins';
 
 // skill art sits on near-black
 const BACKDROP_MAX = 40;
+// of the art's pixels: about as wide as the rim of the number beside it
+const RIM_WIDTH = 2;
 
 type TSheetCell = { file: string; size: number; column: number; row: number };
 type TIcon = { texture: unknown; width: number; height: number };
@@ -21,7 +23,7 @@ const images = new Map<string, Promise<HTMLImageElement>>();
 const icons = new Map<string, Promise<TIcon>>();
 const iconUrls = new Map<string, Promise<string>>();
 
-const sheetCellOf = (skin: string): TSheetCell | undefined => {
+export const sheetCellOf = (skin: string): TSheetCell | undefined => {
   const G = getG() as any;
   if (skin === COINS) {
     const file = G?.animations?.gold?.file;
@@ -35,7 +37,7 @@ const sheetCellOf = (skin: string): TSheetCell | undefined => {
 
 export const hasSkin = (skin: string | undefined): skin is string => !!skin && !!sheetCellOf(skin);
 
-const loadImage = (file: string) => {
+export const loadImage = (file: string) => {
   if (!images.has(file)) {
     const loading = new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
@@ -67,6 +69,25 @@ const clearBackdrop = ({ data }: ImageData, size: number) => {
   }
 };
 
+/** The picture with a line around it, `width` of its pixels wide */
+const withEdge = (picture: HTMLCanvasElement, color: string, width: number) => {
+  const edged = document.createElement('canvas');
+  edged.width = picture.width + 2 * width;
+  edged.height = picture.height + 2 * width;
+  const context = edged.getContext('2d')!;
+  for (let dx = -width; dx <= width; dx++) {
+    for (let dy = -width; dy <= width; dy++) {
+      if (Math.hypot(dx, dy) <= width) context.drawImage(picture, width + dx, width + dy);
+    }
+  }
+  context.globalCompositeOperation = 'source-in';
+  context.fillStyle = color;
+  context.fillRect(0, 0, edged.width, edged.height);
+  context.globalCompositeOperation = 'source-over';
+  context.drawImage(picture, width, width);
+  return edged;
+};
+
 /** The icon without its black backdrop, cropped to the art and edged in the outline colour */
 const cutIcon = (image: HTMLImageElement, { size, column, row }: TSheetCell) => {
   const art = document.createElement('canvas');
@@ -83,23 +104,11 @@ const cutIcon = (image: HTMLImageElement, { size, column, row }: TSheetCell) => 
   const left = Math.min(...xs);
   const top = Math.min(...ys);
 
-  const icon = document.createElement('canvas');
-  icon.width = Math.max(...xs) - left + 3;
-  icon.height = Math.max(...ys) - top + 3;
-  const iconContext = icon.getContext('2d')!;
-  const edges = [
-    [0, 1],
-    [2, 1],
-    [1, 0],
-    [1, 2],
-  ];
-  for (const [dx, dy] of edges) iconContext.drawImage(art, dx - left, dy - top);
-  iconContext.globalCompositeOperation = 'source-in';
-  iconContext.fillStyle = OUTLINE;
-  iconContext.fillRect(0, 0, icon.width, icon.height);
-  iconContext.globalCompositeOperation = 'source-over';
-  iconContext.drawImage(art, 1 - left, 1 - top);
-  return icon;
+  const cropped = document.createElement('canvas');
+  cropped.width = Math.max(...xs) - left + 1;
+  cropped.height = Math.max(...ys) - top + 1;
+  cropped.getContext('2d')!.drawImage(art, -left, -top);
+  return withEdge(cropped, OUTLINE, 1);
 };
 
 /** The cut out icon as an image address, for HTML */
@@ -115,29 +124,32 @@ export const cutIconUrl = (skin: string): Promise<string> => {
   return iconUrls.get(skin)!;
 };
 
-const loadIcon = (skin: string, cell: TSheetCell, PIXI: TPixi) => {
-  if (!icons.has(skin)) {
+const loadIcon = (skin: string, hasRim: boolean, cell: TSheetCell, PIXI: TPixi) => {
+  const key = `${skin}|${hasRim}`;
+  if (!icons.has(key)) {
     const loading = loadImage(cell.file).then((image) => {
-      const canvas = cutIcon(image, cell);
+      const cut = cutIcon(image, cell);
+      const canvas = hasRim ? withEdge(cut, '#ffffff', RIM_WIDTH) : cut;
       const texture = PIXI.Texture.from(canvas);
       texture.baseTexture.scaleMode = PIXI.SCALE_MODES.NEAREST;
       return { texture, width: canvas.width, height: canvas.height };
     });
-    icons.set(skin, loading);
+    icons.set(key, loading);
   }
-  return icons.get(skin)!;
+  return icons.get(key)!;
 };
 
-/** Hands over a sprite of the icon, fitted to `size`; a sheet that fails to load gives none */
+/** Hands over a sprite of the icon, fitted to `size` with its rim; a sheet that fails to load gives none */
 export const withSkinIcon = (
   skin: string,
   size: number,
+  hasRim: boolean,
   iconHandler: (icon: FloaterText) => void,
 ) => {
   const PIXI = window.PIXI as unknown as TPixi | undefined;
   const cell = sheetCellOf(skin);
   if (!cell || !PIXI?.Texture?.from) return;
-  loadIcon(skin, cell, PIXI)
+  loadIcon(skin, hasRim, cell, PIXI)
     .then(({ texture, width, height }) => {
       const sprite = new PIXI.Sprite(texture);
       const scale = size / Math.max(width, height);

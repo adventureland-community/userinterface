@@ -1,6 +1,7 @@
 import { getReact, e } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
 import { TYPE } from "../../lib/typeScale";
+import { useLeavingEffects } from "../hooks/useLeavingEffects";
 import { EffectIcon } from "./EffectIcon";
 import { EffectsOverflow } from "./EffectsOverflow";
 import {
@@ -61,8 +62,6 @@ export function EffectsRow(props: EffectsRowProps): any {
     }
   }
 
-  if (!effects.length) return null;
-
   const entityId = String(props.entity.id);
   const iconSize =
     typeof props.iconSize === "number" && props.iconSize > 0
@@ -86,7 +85,10 @@ export function EffectsRow(props: EffectsRowProps): any {
     maxVisible > 0 && effects.length > maxVisible
       ? effects.length - maxVisible
       : 0;
-  const shown = overflow > 0 ? effects.slice(0, maxVisible) : effects;
+  const shown = useLeavingEffects(
+    overflow > 0 ? effects.slice(0, maxVisible) : effects,
+  );
+  if (!shown.length) return null;
   const hidden = overflow > 0 ? effects.slice(maxVisible) : [];
   const overflowTitle = hidden
     .map((ef) => {
@@ -126,7 +128,7 @@ export function EffectsRow(props: EffectsRowProps): any {
           inline || (compact && maxVisible > 0) ? "hidden" : "visible",
       },
     },
-    ...shown.map((ef) => {
+    ...shown.map(({ effect: ef, leftAt }) => {
       const hostClass = `comm-fx-${entityId}-${ef.id}`.replace(
         /[^a-zA-Z0-9_\-]/g,
         "_",
@@ -139,17 +141,16 @@ export function EffectsRow(props: EffectsRowProps): any {
         iconSize,
         hideRemainLabel: inline,
         bareIcon: inline,
+        isLeaving: leftAt != null,
       });
     }),
-    overflow > 0
-      ? e(EffectsOverflow, {
-          key: `${entityId}-overflow`,
-          tipKey: `fx-more:${entityId}`,
-          title: overflowTitle,
-          hidden: hidden.map((ef) => ({ ...ef, entity: props.entity })),
-          iconSize,
-          fontSize: compact ? TYPE.badge : TYPE.secondary,
-        })
-      : null,
+    e(EffectsOverflow, {
+      key: `${entityId}-overflow`,
+      title: overflowTitle,
+      hiddenCount: overflow,
+      effects: effects.map((ef) => ({ ...ef, entity: props.entity })),
+      iconSize,
+      fontSize: compact ? TYPE.badge : TYPE.secondary,
+    }),
   );
 }

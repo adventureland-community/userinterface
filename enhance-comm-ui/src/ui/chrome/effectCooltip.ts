@@ -7,7 +7,7 @@ import {
   monsterIconHtml,
   skillIconHtml,
 } from "../../lib/gameIcon";
-import { formatDurationCompact, formatTime } from "../../lib/format";
+import { formatTime } from "../../lib/format";
 import {
   COOLTIP_ICON,
   COOLTIP_MONSTER_ICON,
@@ -38,23 +38,6 @@ function effectIconHtml(effect: BuiltEffect, id: string, name: string): string {
     skin: effect.skin,
     title: name,
   });
-}
-
-/** What a +N chip hides, one line per effect. */
-export function effectListCooltipHtml(
-  effects: (BuiltEffect & { entity: EntityLike })[],
-  showOwner = false,
-): string {
-  const lines = effects.map((effect) => {
-    const m = buildEffectTipModel(effect, effect.entity, effect.ms);
-    const facts = [
-      m.kind,
-      showOwner && String(effect.entity.name || effect.entity.id),
-      formatDurationCompact((effect.ms || 0) / 1000),
-    ].filter(Boolean) as string[];
-    return `<div class="line"><span class="ecu-cooltip-mob-label">${effectIconHtml(effect, m.id, m.name)} ${escapeCooltipHtml(m.name)}</span><b>${escapeCooltipHtml(facts.join(" · "))}</b></div>`;
-  });
-  return `<h4>${effects.length} more</h4>` + lines.join("");
 }
 
 export function effectCooltipHtml(args: EffectCooltipArgs): string {

@@ -144,9 +144,8 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
   const aggroStates = themed
     ? controlStates.filter((state) => state.kind === "fear")
     : [];
-  const nameStates = controlStates.filter(
-    (state) => !themed || state.kind !== "fear",
-  );
+  // Crowd control shows on a themed portrait.
+  const nameStates = themed ? [] : controlStates;
   const nameCluster = [
     e(InspectButton, { key: "inspect", entity: player, compact: true }),
     e(NameWithControl, {

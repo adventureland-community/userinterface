@@ -4,11 +4,15 @@ import { SLIDE_MS } from '../../helpers/barSlide';
 export const PLATE_BAR_STYLES = `
 .cow-plate-bar {
   position: relative;
-  background: #47484c;
+  background: var(--track);
+  --track: #47484c;
   border-radius: 3px;
+  /* a slide has square corners */
+  overflow: hidden;
 }
 .cow-plate-bar.is-hp { --fill: var(--cow-hp-fill); }
 .cow-plate-bar.is-mp { --fill: var(--cow-mp-fill); }
+.cow-plate-bar.is-xp { --fill: var(--cow-xp-fill); }
 .cow-plate-bar.is-monster { --fill: var(--cow-monster); }
 .cow-plate-bar__fill {
   position: absolute;
@@ -18,7 +22,7 @@ export const PLATE_BAR_STYLES = `
   /* not width: that would lay out the page on every hit */
   transform-origin: 0 0;
 }
-/* what a hit took, in white, or a heal gave, as a fill still faded */
+/* what a hit took, in white; over a gain the empty track draws back, so the fill grows */
 .cow-plate-bar__slide {
   position: absolute;
   top: 0;
@@ -28,7 +32,8 @@ export const PLATE_BAR_STYLES = `
   animation: cow-bar-slide ${SLIDE_MS}ms steps(12);
 }
 .cow-plate-bar__slide.is-loss { --gone: inset(0 100% 0 0); background: #fff; }
-.cow-plate-bar__slide.is-gain { --gone: inset(0 0 0 100%); background: rgb(71 72 76 / 0.5); }
+/* a pixel wider, or the fill's blurred end shows behind it */
+.cow-plate-bar__slide.is-gain { --gone: inset(0 0 0 100%); padding-right: 1px; box-sizing: content-box; background: var(--track); }
 @keyframes cow-bar-slide { from { clip-path: inset(0); } to { clip-path: var(--gone); } }
 
 /* damage and heals still in the air */

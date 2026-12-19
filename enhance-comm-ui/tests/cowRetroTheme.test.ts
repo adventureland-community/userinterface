@@ -8,19 +8,24 @@ import {
   normalizeThemeFont,
   normalizeThemeId,
 } from "../src/themes/const/theme";
-import { formatLabel } from "../src/themes/cow-retro/combatText/helpers/floaterLabel";
+import { formatLabel } from "../src/themes/combatText/helpers/floaterLabel";
 import { fontSizeAt } from "../src/themes/cow-retro/nameplate";
-import { weaponGlow } from "../src/themes/cow-retro/helpers/weaponHtml";
+import { weaponPose } from "../src/themes/cow-retro/helpers/weaponPose";
+import { ringFrames } from "../src/ui/chrome/effectRing";
+import { PROMOTED_HARD_CC_IDS } from "../src/lib/controlState";
+import { PLATE_FACE_STYLES } from "../src/themes/cow-retro/components/PlateFace/styles";
+import { isHumanoid } from "../src/themes/cow-retro/helpers/portraitHtml";
+import {
+  glowPixels,
+  weaponGlow,
+} from "../src/themes/cow-retro/helpers/weaponGlow";
 import { nextBarSlide, SLIDE_MS } from "../src/themes/cow-retro/helpers/barSlide";
 import {
   createTextLayout,
   keepClear,
   type TLabel,
 } from "../src/lib/floatTextLayout";
-import {
-  brighten,
-  themePrefs,
-} from "../src/themes/cow-retro/combatText/helpers/themeStyle";
+import { themePrefs } from "../src/themes/cow-retro/combatText";
 
 const label = (w: number, important = true): TLabel => ({
   key: {},
@@ -96,12 +101,81 @@ describe("cow retro name tags", () => {
   });
 });
 
+describe("cow retro portraits", () => {
+  it("have a look for every crowd control, as no badge names it", () => {
+    const missing = PROMOTED_HARD_CC_IDS.filter(
+      (id) =>
+        // the portrait, and the bars beside it
+        !PLATE_FACE_STYLES.includes(`.cow-plate-face.is-${id} .cow-portrait`) ||
+        !PLATE_FACE_STYLES.includes(`.cow-plate-face.is-${id} ~ *`),
+    );
+    assert.deepEqual(missing, []);
+  });
+
+  it("shows the face of humanoid monsters, flagged by the game or not", () => {
+    const scope = globalThis as any;
+    const before = scope.window;
+    scope.window = { G: { monsters: { franky: { humanoid: true }, goo: {} } } };
+    try {
+      assert.deepEqual(
+        ["franky", "mummy", "goo", "gone"].map(isHumanoid),
+        [true, true, false, false],
+      );
+    } finally {
+      scope.window = before;
+    }
+  });
+});
+
 describe("cow retro weapon glow", () => {
   it("starts at +10 with the base grade counted in, and stops growing at +13", () => {
     assert.equal(weaponGlow(9, 0), undefined);
-    assert.equal(weaponGlow(10, 0), 11);
-    assert.equal(weaponGlow(9, 1), 9.5);
-    assert.equal(weaponGlow(13, 0), weaponGlow(15, 0));
+    assert.deepEqual(weaponGlow(10, 0), { distance: 11, strength: 7 });
+    assert.deepEqual(weaponGlow(9, 1), { distance: 9.5, strength: 5.5 });
+    assert.deepEqual(weaponGlow(13, 0), weaponGlow(15, 0));
+  });
+
+  it("burns a dull gold into yellow next to the weapon, and fades outwards", () => {
+    const size = 21;
+    const alpha = new Uint8ClampedArray(size * size);
+    for (let y = 0; y < size; y++) alpha.fill(255, y * size, y * size + 5);
+    const pixels = glowPixels(alpha, size, weaponGlow(13, 0)!, [157, 123, 27]);
+    const at = (x: number) => [...pixels.slice((10 * size + x) * 4, (10 * size + x) * 4 + 4)];
+    const [red, green, blue, solid] = at(5);
+    assert.deepEqual([red, solid], [255, 255]);
+    assert.ok(green > 200 && blue < 100, `not yellow: ${at(5)}`);
+    assert.deepEqual(at(20).slice(0, 3), [157, 123, 27]);
+    assert.ok(at(20)[3] < 255 && at(20)[3] < at(12)[3] + 1);
+  });
+});
+
+describe("cow retro weapon poses", () => {
+  it("show a second weapon from the front, and one from the side", () => {
+    assert.equal(weaponPose({ wtype: "mace" }).isSideways, true);
+    assert.equal(weaponPose({ wtype: "mace", isDual: true }).isSideways, undefined);
+    assert.equal(weaponPose({}).isSideways, undefined);
+  });
+
+  it("tell apart staffs: the broom is ridden, a burning one held further out", () => {
+    const staff = weaponPose({ wtype: "staff" });
+    assert.equal(weaponPose({ name: "broom", wtype: "staff" }).isFlying, true);
+    assert.notDeepEqual(weaponPose({ wtype: "staff", isBurning: true }), staff);
+  });
+});
+
+describe("effect ring", () => {
+  const left = (frame: Keyframe) => frame["--fx-left"];
+
+  it("runs evenly to zero from what is left", () => {
+    const frames = ringFrames(0.5, 5000, 10000);
+    assert.deepEqual(frames.map(left), [0.5, 0]);
+    assert.deepEqual(frames.map(({ offset }) => offset), [0, 1]);
+  });
+
+  it("refills quickly after a refresh, then meets the timer again", () => {
+    const frames = ringFrames(0.2, 10000, 10000);
+    assert.deepEqual(frames.map(left), [0.2, 0.98, 0]);
+    assert.deepEqual(frames.map(({ offset }) => offset), [0, 0.02, 1]);
   });
 });
 
@@ -165,12 +239,6 @@ describe("cow retro wording", () => {
 });
 
 describe("cow retro style", () => {
-  it("brightens only dark fills", () => {
-    assert.equal(brighten("#ffffff"), "#ffffff");
-    assert.equal(brighten("gold"), "gold");
-    assert.notEqual(brighten("#317188"), "#317188");
-  });
-
   it("uses its own defaults but keeps what the user changed", () => {
     assert.equal(themePrefs(COMBAT_TEXT_PREFS_CURRENT).critBackdropAlpha, 0);
     assert.equal(themePrefs(COMBAT_TEXT_PREFS_CURRENT).motion, "seated");

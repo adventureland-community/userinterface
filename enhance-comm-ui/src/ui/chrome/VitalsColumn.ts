@@ -23,6 +23,11 @@ export type VitalsColumnProps = {
   /** Below: only themes with their own `UnitVitals` draw these. */
   entity?: EntityLike;
   isCompact?: boolean;
+  isBoss?: boolean;
+  /** Whom a boss is after. */
+  target?: { name: string; ctype?: string };
+  /** A boss's row of effects, to share a line with its target. */
+  effects?: any;
   /** The watched character. */
   isFocused?: boolean;
   /** Aggro / fear / selected tint. */

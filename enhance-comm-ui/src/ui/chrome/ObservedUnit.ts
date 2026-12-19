@@ -44,6 +44,7 @@ export type ObservedUnitProps = {
    * Boss bars: keep EffectsRow / aggro / HP% inside the HP track (right side),
    * buffs left of aggro growing into the spacer — fixed bar width, no outer
    * meta strip that shrinks/grows the stack. Ignored when `effectsOverlay` is on.
+   * Themed bars get both as props and put them under the plate.
    */
   effectsBeside?: boolean;
   showMp?: boolean;
@@ -53,6 +54,8 @@ export type ObservedUnitProps = {
    * Pass a full label like `Aggro · Tank`; omit to hide.
    */
   aggroLabel?: string;
+  /** Class of the unit in `aggroLabel`: themed bars colour it. */
+  aggroCtype?: string;
   /** Highlight in-bar aggro when this boss is on the player-frame entity. */
   aggroHot?: boolean;
   /**
@@ -85,25 +88,27 @@ export function ObservedUnit(props: ObservedUnitProps): any {
     effectsBeside = false,
     showMp = true,
     aggroLabel,
+    aggroCtype,
     aggroHot = false,
     aggroMobs = [],
     hpThresholdMarks,
     footer,
     hideInspect = false,
   } = props;
+  const themed = !!activeTheme().UnitVitals;
+  const isBoss = effectsBeside && !effectsOverlay;
   // In-bar right meta (buffs → aggro → %) — not an outer flex sibling.
-  const inBarMeta = effectsBeside && !effectsOverlay;
+  const inBarMeta = isBoss && !themed;
+  const metaBelow = isBoss && themed;
 
   const controlStates = getControlStates(entity, aggroMobs);
   const controlTint = controlBorderTint(controlStates);
-  const themed = !!activeTheme().UnitVitals;
   // Fear comes from the mobs on this unit: a themed aggro count shows it.
   const aggroStates = themed
     ? controlStates.filter((state) => state.kind === "fear")
     : [];
-  const nameStates = controlStates.filter(
-    (state) => !themed || state.kind !== "fear",
-  );
+  // Crowd control shows on a themed portrait.
+  const nameStates = themed ? [] : controlStates;
   const boxTint = themed ? undefined : controlTint;
   const aggroCount = aggroMobs.length;
   const dead = isActuallyDead(entity);
@@ -135,7 +140,7 @@ export function ObservedUnit(props: ObservedUnitProps): any {
   });
 
   const aggroChip =
-    aggroLabel != null && aggroLabel !== ""
+    !metaBelow && aggroLabel != null && aggroLabel !== ""
       ? e(
           "span",
           {
@@ -216,7 +221,8 @@ export function ObservedUnit(props: ObservedUnitProps): any {
         entity,
         compact: !!effectsCompact || inBarMeta,
         inline: inBarMeta,
-        maxVisible: effectsMaxVisible,
+        // Under the plate there is room for all of them.
+        maxVisible: metaBelow ? 0 : effectsMaxVisible,
         iconSize: effectsIconSize,
       })
     : null;
@@ -238,19 +244,19 @@ export function ObservedUnit(props: ObservedUnitProps): any {
     hideInspect ? null : e(InspectButton, { entity, compact: inBarMeta }),
     nameCluster,
     // TTK (or other mid label) sits just right of the name/id.
-    inBarMeta ? midEl : null,
+    isBoss ? midEl : null,
     hasRightMeta || midEl
       ? e("span", { style: { flex: "1 1 auto", minWidth: 4 } })
       : null,
     // Right edge: buffs → aggro → HP% (flush right via trailing marginLeft auto).
     inBarMeta ? effectsRow : null,
     aggroChip,
-    !inBarMeta ? midEl : null,
+    !isBoss ? midEl : null,
     trailingEl,
   );
 
   const effectsSlot =
-    effectsRow == null || inBarMeta
+    effectsRow == null || isBoss
       ? null
       : effectsOverlay
         ? e(
@@ -321,6 +327,12 @@ export function ObservedUnit(props: ObservedUnitProps): any {
         maxMp: entity.max_mp,
         hpColor,
         showMp,
+        isBoss,
+        target:
+          metaBelow && aggroLabel
+            ? { name: aggroLabel, ctype: aggroCtype }
+            : undefined,
+        effects: metaBelow ? effectsRow : undefined,
         hpThresholdMarks,
         nameStyle: {
           fontSize: fontSize != null ? fontSize : "21px",
