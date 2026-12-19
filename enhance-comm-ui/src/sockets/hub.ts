@@ -125,7 +125,7 @@ const gameResponseCh = createChannel<GameResponseEvent>();
 const lootCh = createChannel<LootEvent>();
 const uiCh = createChannel<UiEvent>();
 
-let lastSocketId: string | null = null;
+let lastSocket: unknown = null;
 let hubStarted = false;
 let pollTimer: number | null = null;
 
@@ -345,8 +345,9 @@ function onPartym(data: any): void {
 function maybeResubscribe(): void {
   const socket = getSocket();
   if (!socket || !socket.id) return;
-  if (socket.id === lastSocketId) return;
-  lastSocketId = socket.id;
+  // socket.io reconnect keeps the object (and our listeners) but changes id — key on the object.
+  if (socket === lastSocket) return;
+  lastSocket = socket;
   socket.on("death", onDeath);
   socket.on("hit", onHit);
   socket.on("action", onAction);
@@ -383,6 +384,6 @@ export function startSocketHub(): () => void {
       pollTimer = null;
     }
     hubStarted = false;
-    lastSocketId = null;
+    lastSocket = null;
   };
 }

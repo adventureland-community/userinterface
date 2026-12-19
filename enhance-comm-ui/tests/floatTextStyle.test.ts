@@ -8,7 +8,7 @@ import {
 
 describe("floatTextTint", () => {
   it("maps AL named colors and hex", () => {
-    assert.equal(floatTextTint("damage"), 0xc80000);
+    assert.equal(floatTextTint("damage"), 0xf4f4f4);
     assert.equal(floatTextTint("red"), 0xc80000);
     assert.equal(floatTextTint("heal"), 0x00aa00);
     assert.equal(floatTextTint("crit"), 0xd32d51);
@@ -33,5 +33,15 @@ describe("combatTextStylePatch", () => {
     assert.equal(style.fontWeight, "bold");
     assert.equal(style.strokeThickness, 3);
     assert.equal(style.dropShadow, true);
+    assert.equal(style.lineJoin, "round");
+    // Border is the fill a little dimmed, not near-black.
+    assert.equal(style.stroke, "#820000");
+  });
+
+  it("gives crits a sharper, thicker border and gradient fill", () => {
+    const style = combatTextStylePatch(0xd32d51, 28, true);
+    assert.equal(style.lineJoin, "miter");
+    assert.ok(style.strokeThickness > 3);
+    assert.ok(Array.isArray(style.fill));
   });
 });
