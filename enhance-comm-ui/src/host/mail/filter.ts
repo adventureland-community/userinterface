@@ -31,14 +31,30 @@ export function mailSentMs(m: MailRow): number {
 
 /** Newest first (flat and stacked both consume this order). */
 export function sortMailsNewestFirst(mails: MailRow[]): MailRow[] {
-  const out = mails.slice();
-  out.sort((a, b) => {
-    const d = mailSentMs(b) - mailSentMs(a);
+  if (mails.length <= 1) return mails.slice();
+  const keyed = mails.map((m) => ({ m, ms: mailSentMs(m) }));
+  keyed.sort((a, b) => {
+    const d = b.ms - a.ms;
     if (d !== 0) return d;
     // Stable tie-break so identical timestamps don’t shuffle.
-    return String(b.id).localeCompare(String(a.id));
+    return String(b.m.id).localeCompare(String(a.m.id));
   });
+  const out: MailRow[] = new Array(keyed.length);
+  for (let i = 0; i < keyed.length; i++) out[i] = keyed[i].m;
   return out;
+}
+
+export function isPartialMailStack(m: MailRow): boolean {
+  if (!m.item || m.taken) return false;
+  const gItems =
+    typeof window !== "undefined"
+      ? (window as unknown as { G?: { items?: Record<string, { s?: number }> } })
+          .G?.items
+      : undefined;
+  const maxStack = gItems?.[m.item.name]?.s;
+  if (typeof maxStack !== "number" || maxStack <= 1) return false;
+  const q = typeof m.item.q === "number" ? m.item.q : 1;
+  return q < maxStack;
 }
 
 export function filterMails(
@@ -53,6 +69,7 @@ export function filterMails(
     const m = mails[i];
     if (pill === "unread" && m.read !== false) continue;
     if (pill === "item" && !(m.item && !m.taken)) continue;
+    if (pill === "partial" && !isPartialMailStack(m)) continue;
     // Roster missing → do not hide the whole inbox behind To me / From me / From others.
     if (pill === "tome" && self.size > 0) {
       if (!self.has(String(m.to || "").toLowerCase())) continue;
@@ -64,7 +81,7 @@ export function filterMails(
       if (!self.has(String(m.to || "").toLowerCase())) continue;
       if (self.has(String(m.fro || "").toLowerCase())) continue;
     }
-    if (!mailMatchesSearch(m, parsed)) continue;
+    if (!mailMatchesSearch(m, parsed, self)) continue;
     out.push(m);
   }
   return sortMailsNewestFirst(out);

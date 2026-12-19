@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.21.1
+// @version      0.21.2
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -20,125 +20,6 @@ var EnhanceCommUI = (() => {
 
   // <define:__ECU_DEV_INSTALL_URLS__>
   var define_ECU_DEV_INSTALL_URLS_default = [];
-
-  // src/host/react.ts
-  function getReact() {
-    const React = window.React;
-    if (!React) {
-      throw new Error("window.React is not available");
-    }
-    return React;
-  }
-  function getReactDOM() {
-    const ReactDOM = window.ReactDOM;
-    if (!ReactDOM) {
-      throw new Error("window.ReactDOM is not available");
-    }
-    return ReactDOM;
-  }
-  function e(type, props, ...children) {
-    const React = getReact();
-    return React.createElement(type, props, ...children);
-  }
-
-  // src/host/ensureReact.ts
-  var REACT_URLS = [
-    "https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js",
-    "https://unpkg.com/react@18.3.1/umd/react.production.min.js",
-    "https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"
-  ];
-  var REACT_DOM_URLS = [
-    "https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js",
-    "https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js",
-    "https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"
-  ];
-  var SCRIPT_TIMEOUT_MS = 12e3;
-  function loadScript(id, src) {
-    return new Promise((resolve, reject) => {
-      const existing = document.querySelector("#" + id);
-      if (existing) {
-        if (existing.dataset.ecuLoaded === "1") {
-          resolve();
-          return;
-        }
-        const onLoad2 = () => {
-          existing.dataset.ecuLoaded = "1";
-          resolve();
-        };
-        const onErr = () => reject(new Error("script error: " + src));
-        existing.addEventListener("load", onLoad2);
-        existing.addEventListener("error", onErr);
-        return;
-      }
-      const script = document.createElement("script");
-      script.id = id;
-      script.src = src;
-      script.crossOrigin = "anonymous";
-      script.async = true;
-      let settled = false;
-      const timer = window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        script.remove();
-        reject(new Error("timeout: " + src));
-      }, SCRIPT_TIMEOUT_MS);
-      script.addEventListener("load", () => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        script.dataset.ecuLoaded = "1";
-        resolve();
-      });
-      script.addEventListener("error", () => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        script.remove();
-        reject(new Error("script error: " + src));
-      });
-      (document.head || document.documentElement).append(script);
-    });
-  }
-  async function loadFirstAvailable(id, urls) {
-    let lastErr = null;
-    for (let i = 0; i < urls.length; i++) {
-      const src = urls[i];
-      try {
-        const attemptId = i === 0 ? id : id + "-r" + i;
-        await loadScript(attemptId, src);
-        return src;
-      } catch (err) {
-        lastErr = err;
-        console.warn("[ecu] React CDN failed, trying next", src, err);
-      }
-    }
-    throw lastErr || new Error("all React CDNs failed for " + id);
-  }
-  function ensureReact(onReady) {
-    if (window.React && window.ReactDOM) {
-      onReady();
-      return;
-    }
-    void (async () => {
-      try {
-        if (!window.React) {
-          await loadFirstAvailable("ecu-react", REACT_URLS);
-        }
-        if (!window.ReactDOM) {
-          await loadFirstAvailable("ecu-react-dom", REACT_DOM_URLS);
-        }
-        if (!window.React || !window.ReactDOM) {
-          throw new Error("React globals missing after CDN load");
-        }
-        onReady();
-      } catch (err) {
-        console.error(
-          "[ecu] Could not load React \u2014 Comm UI will not mount. Check CDN / network.",
-          err
-        );
-      }
-    })();
-  }
 
   // src/host/observerCommandPending.ts
   var pendingCount = 0;
@@ -393,6 +274,125 @@ var EnhanceCommUI = (() => {
       return window.calculate_difficulty(monster);
     }
     return 0;
+  }
+
+  // src/host/react.ts
+  function getReact() {
+    const React = window.React;
+    if (!React) {
+      throw new Error("window.React is not available");
+    }
+    return React;
+  }
+  function getReactDOM() {
+    const ReactDOM = window.ReactDOM;
+    if (!ReactDOM) {
+      throw new Error("window.ReactDOM is not available");
+    }
+    return ReactDOM;
+  }
+  function e(type, props, ...children) {
+    const React = getReact();
+    return React.createElement(type, props, ...children);
+  }
+
+  // src/host/ensureReact.ts
+  var REACT_URLS = [
+    "https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js",
+    "https://unpkg.com/react@18.3.1/umd/react.production.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"
+  ];
+  var REACT_DOM_URLS = [
+    "https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js",
+    "https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"
+  ];
+  var SCRIPT_TIMEOUT_MS = 12e3;
+  function loadScript(id, src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector("#" + id);
+      if (existing) {
+        if (existing.dataset.ecuLoaded === "1") {
+          resolve();
+          return;
+        }
+        const onLoad2 = () => {
+          existing.dataset.ecuLoaded = "1";
+          resolve();
+        };
+        const onErr = () => reject(new Error("script error: " + src));
+        existing.addEventListener("load", onLoad2);
+        existing.addEventListener("error", onErr);
+        return;
+      }
+      const script = document.createElement("script");
+      script.id = id;
+      script.src = src;
+      script.crossOrigin = "anonymous";
+      script.async = true;
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        script.remove();
+        reject(new Error("timeout: " + src));
+      }, SCRIPT_TIMEOUT_MS);
+      script.addEventListener("load", () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        script.dataset.ecuLoaded = "1";
+        resolve();
+      });
+      script.addEventListener("error", () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        script.remove();
+        reject(new Error("script error: " + src));
+      });
+      (document.head || document.documentElement).append(script);
+    });
+  }
+  async function loadFirstAvailable(id, urls) {
+    let lastErr = null;
+    for (let i = 0; i < urls.length; i++) {
+      const src = urls[i];
+      try {
+        const attemptId = i === 0 ? id : id + "-r" + i;
+        await loadScript(attemptId, src);
+        return src;
+      } catch (err) {
+        lastErr = err;
+        console.warn("[ecu] React CDN failed, trying next", src, err);
+      }
+    }
+    throw lastErr || new Error("all React CDNs failed for " + id);
+  }
+  function ensureReact(onReady) {
+    if (window.React && window.ReactDOM) {
+      onReady();
+      return;
+    }
+    void (async () => {
+      try {
+        if (!window.React) {
+          await loadFirstAvailable("ecu-react", REACT_URLS);
+        }
+        if (!window.ReactDOM) {
+          await loadFirstAvailable("ecu-react-dom", REACT_DOM_URLS);
+        }
+        if (!window.React || !window.ReactDOM) {
+          throw new Error("React globals missing after CDN load");
+        }
+        onReady();
+      } catch (err) {
+        console.error(
+          "[ecu] Could not load React \u2014 Comm UI will not mount. Check CDN / network.",
+          err
+        );
+      }
+    })();
   }
 
   // src/tick.ts
@@ -9677,9 +9677,9 @@ ${fightHoverTip(src)}`
   ];
   var CHANGELOG = [
     {
-      id: "0.21.1",
-      title: "0.21.1",
-      date: "2026-12-19",
+      id: "0.21.2",
+      title: "0.21.2",
+      date: "2026-12-20",
       summary: "Combat text polish \u2014 class-colored digs, true AoE compact packs, heals that sit above the spray.",
       highlights: [
         {
@@ -9703,6 +9703,56 @@ ${fightHoverTip(src)}`
           label: "Crit & burn",
           detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
           kind: "improve"
+        }
+      ]
+    },
+    {
+      id: "0.21.1",
+      title: "0.21.1",
+      date: "2026-12-19",
+      summary: "Mail undo for any batch size, stop buttons on delete/refresh, faster full refresh and inbox responsiveness, custom date ranges, partial-stack filtering, and more reliable item takes.",
+      highlights: [
+        {
+          label: "Undo for any batch delete size",
+          detail: "Deleting any number of mails now gives a 5-second Undo window that restores rows back into their original positions.",
+          kind: "improve"
+        },
+        {
+          label: "Stop button & smarter batch delete",
+          detail: "Stop an in-flight batch delete (restoring remaining mails) or cache refresh at any time. Mixed selections now skip untaken attachments instead of blocking the whole delete.",
+          kind: "feature"
+        },
+        {
+          label: "Faster mail refresh & snappier inbox",
+          detail: "Full cache refresh pulls pages through a parallel worker pool and stops early once the inbox ends. Large inboxes stay responsive when checking boxes or filtering.",
+          kind: "improve"
+        }
+      ],
+      items: [
+        {
+          label: "Partial stacks filter",
+          detail: "New Partial scope pill and is:partial search operator to find untaken stackable items below their max stack size.",
+          kind: "feature"
+        },
+        {
+          label: "Custom date range & account search",
+          detail: "Pick custom After / Before dates in the mail search form, and use from:me or to:me to match any character on your account.",
+          kind: "feature"
+        },
+        {
+          label: "Shift-click range select",
+          detail: "Hold Shift while clicking mail checkboxes to select or clear a whole range at once.",
+          kind: "improve"
+        },
+        {
+          label: "More reliable mail item takes",
+          detail: "Taking an attachment now verifies that inventory updated and automatically retries once if the first attempt didn't land.",
+          kind: "fix"
+        },
+        {
+          label: "Background tab tracking",
+          detail: "Kills/min, gold/min, loot attribution, DPS meters, and timeline context now keep updating while the /hub tab is in the background.",
+          kind: "fix"
         }
       ]
     },
@@ -22234,9 +22284,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var MAIL_PREFETCH_GAP_STEP_MS = 350;
   var MAIL_PREFETCH_GAP_MAX_MS = 5e3;
   var MAIL_COMMAND_HEAD_DELAY_MS = 1500;
-  var MAIL_REFRESH_CONCURRENCY = 4;
+  var MAIL_REFRESH_CONCURRENCY = 6;
   var MAIL_REFRESH_BATCH_GAP_MS = 40;
-  var MAIL_DELETE_UNDO_MAX = 25;
   var MAIL_DELETE_UNDO_MS = 5e3;
   var MAIL_DELETE_GAP_MS = 280;
   var MAIL_DELETE_GAP_STEP_MS = 4;
@@ -22253,14 +22302,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const out = [null];
     for (let p = 1; p < pages; p++) {
       out.push(String(p * pageSize));
-    }
-    return out;
-  }
-  function chunkRefreshCursors(cursors, concurrency = MAIL_REFRESH_CONCURRENCY) {
-    const n = concurrency > 0 ? concurrency : 1;
-    const out = [];
-    for (let i = 0; i < cursors.length; i += n) {
-      out.push(cursors.slice(i, i + n));
     }
     return out;
   }
@@ -22722,16 +22763,21 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     if (!res.ok || !res.data) return null;
     return res.data;
   }
-  function applyFetchedPages(pages, seenIds2) {
-    if (!pages.length) return;
+  function applyFetchedPages(pages, seenIds2, progress) {
+    if (!pages.length) {
+      if (progress !== void 0) commitRefreshProgress(progress);
+      return;
+    }
     if (seenIds2) addMailPageIdsToSeen(pages, seenIds2);
     const mails = getMails();
     const prevIds = /* @__PURE__ */ new Set();
     for (let i = 0; i < mails.length; i++) prevIds.add(mails[i].id);
-    let next = mails;
+    const incoming = [];
     for (let i = 0; i < pages.length; i++) {
-      next = patchMailsById(next, pages[i].mail);
+      const rows = pages[i].mail;
+      for (let j = 0; j < rows.length; j++) incoming.push(rows[j]);
     }
+    const next = patchMailsById(mails, incoming);
     const assigned = assignLocalReadFlags(
       next,
       prevIds,
@@ -22739,8 +22785,16 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       0,
       getLocallyReadIds()
     );
-    commit({ mails: assigned.rows });
-    schedulePersistMailCache();
+    if (progress !== void 0) {
+      commit({
+        mails: assigned.rows,
+        refreshProgress: progress,
+        status: progress ? formatRefreshProgressLabel(progress) : "",
+        statusKind: progress ? "warn" : ""
+      });
+    } else {
+      commit({ mails: assigned.rows });
+    }
   }
   async function requestMailCacheRefresh() {
     if (getRefreshProgress()) return;
@@ -22766,7 +22820,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     addMailPageIdsToSeen([headPage], seenIds2);
     if (mailPagesExhaustInbox([headPage])) inboxExhausted = true;
     let done = 1;
-    total = Math.max(done, refreshPageCount(getMails().length));
+    total = inboxExhausted ? 1 : Math.max(done, refreshPageCount(getMails().length));
     commitRefreshProgress({
       done,
       total,
@@ -22774,74 +22828,72 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       ratePerSec: refreshRatePerSec({ done, startedAt })
     });
     const deep = [];
-    const planned = refreshPageCursors(getMails().length);
-    for (let i = 0; i < planned.length; i++) {
-      const c = planned[i];
-      if (c != null) deep.push(c);
-    }
-    const batches = chunkRefreshCursors(deep, MAIL_REFRESH_CONCURRENCY);
-    let concurrency = MAIL_REFRESH_CONCURRENCY;
-    for (let b = 0; b < batches.length; b++) {
-      if (seq2 !== refreshSeq) return;
-      if (b > 0) await sleepMs(MAIL_REFRESH_BATCH_GAP_MS);
-      if (seq2 !== refreshSeq) return;
-      const batch = batches[b];
-      const pages = await Promise.all(
-        batch.map((cursor2) => fetchMailPage(cursor2))
-      );
-      if (seq2 !== refreshSeq) return;
-      let failed = false;
-      for (let i = 0; i < pages.length; i++) {
-        if (!pages[i]) {
-          failed = true;
-          break;
-        }
+    if (!inboxExhausted) {
+      const planned = refreshPageCursors(getMails().length);
+      for (let i = 0; i < planned.length; i++) {
+        const c = planned[i];
+        if (c != null) deep.push(c);
       }
-      if (failed && concurrency > 1) {
-        concurrency = Math.max(1, Math.floor(concurrency / 2));
-        const retryBatches = chunkRefreshCursors(batch, concurrency);
-        const recovered = [];
-        for (let r = 0; r < retryBatches.length; r++) {
-          if (seq2 !== refreshSeq) return;
-          const retryPages = await Promise.all(
-            retryBatches[r].map((cursor2) => fetchMailPage(cursor2))
-          );
-          if (seq2 !== refreshSeq) return;
-          for (let i = 0; i < retryPages.length; i++) {
-            if (!retryPages[i]) {
-              commitRefreshProgress(null);
-              setStatus("Cache refresh stopped \u2014 pull failed", "err");
-              if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
+    }
+    let nextIdx = 0;
+    let aborted = false;
+    let pendingPages = [];
+    let lastFlushAt2 = Date.now();
+    const flushPending = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastFlushAt2 < 150) return;
+      lastFlushAt2 = now;
+      const batch = pendingPages;
+      pendingPages = [];
+      const currentTotal = inboxExhausted ? done : Math.max(done, total);
+      applyFetchedPages(batch, seenIds2, {
+        done,
+        total: currentTotal,
+        etaMs: estimateRefreshEtaMs({ done, total: currentTotal, startedAt, now }),
+        ratePerSec: refreshRatePerSec({ done, startedAt, now })
+      });
+    };
+    const workerCount = Math.min(MAIL_REFRESH_CONCURRENCY, deep.length);
+    const workers = [];
+    for (let w = 0; w < workerCount; w++) {
+      workers.push(
+        (async () => {
+          while (!aborted && seq2 === refreshSeq) {
+            if (inboxExhausted) return;
+            const idx = nextIdx++;
+            if (idx >= deep.length) return;
+            const cursor2 = deep[idx];
+            let page = await fetchMailPage(cursor2);
+            if (seq2 !== refreshSeq || aborted) return;
+            if (!page) {
+              await sleepMs(MAIL_REFRESH_BATCH_GAP_MS);
+              if (seq2 !== refreshSeq || aborted) return;
+              page = await fetchMailPage(cursor2);
+              if (seq2 !== refreshSeq || aborted) return;
+            }
+            if (!page) {
+              aborted = true;
               return;
             }
-            recovered.push(retryPages[i]);
+            if (mailPagesExhaustInbox([page])) inboxExhausted = true;
+            pendingPages.push(page);
+            done += 1;
+            flushPending(false);
           }
-          if (r + 1 < retryBatches.length) {
-            await sleepMs(MAIL_REFRESH_BATCH_GAP_MS);
-          }
-        }
-        if (mailPagesExhaustInbox(recovered)) inboxExhausted = true;
-        applyFetchedPages(recovered, seenIds2);
-        done += batch.length;
-      } else if (failed) {
-        commitRefreshProgress(null);
-        setStatus("Cache refresh stopped \u2014 pull failed", "err");
-        if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
-        return;
-      } else {
-        const okPages = [];
-        for (let i = 0; i < pages.length; i++) okPages.push(pages[i]);
-        if (mailPagesExhaustInbox(okPages)) inboxExhausted = true;
-        applyFetchedPages(okPages, seenIds2);
-        done += batch.length;
-      }
-      total = Math.max(done, total);
-      commitRefreshProgress({
-        done,
-        total,
-        etaMs: estimateRefreshEtaMs({ done, total, startedAt }),
-        ratePerSec: refreshRatePerSec({ done, startedAt })
-      });
+        })()
+      );
+    }
+    await Promise.all(workers);
+    if (seq2 !== refreshSeq) return;
+    if (aborted) {
+      if (pendingPages.length) applyFetchedPages(pendingPages, seenIds2);
+      commitRefreshProgress(null);
+      setStatus("Cache refresh stopped \u2014 pull failed", "err");
+      if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
+      return;
+    }
+    if (pendingPages.length) {
+      flushPending(true);
     }
     if (seq2 !== refreshSeq) return;
     if (inboxExhausted || !getHasMore()) {
@@ -22866,6 +22918,17 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     });
     schedulePersistMailCache();
     clearWarmThrash();
+    if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
+  }
+  function cancelMailCacheRefresh() {
+    if (!getRefreshProgress()) return;
+    refreshSeq += 1;
+    commit({
+      refreshProgress: null,
+      status: "Cache refresh stopped",
+      statusKind: ""
+    });
+    schedulePersistMailCache();
     if (getPanelOpen()) schedulePrefetch({ forceRestart: true });
   }
   async function refreshMailIds(ids) {
@@ -23904,10 +23967,27 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return Math.max(0, Math.ceil((endsAt - now) / 1e3));
   }
   var undoTimer = 0;
-  var undoRows = [];
+  var undoEntries = [];
   var pendingFinalizeIds = [];
+  var activeFinalizeEntries = [];
   var finalizeInFlight = false;
+  var cancelDeleteRequested = false;
   var pagehideArmed = false;
+  function restoreEntriesInOrder(base, entries) {
+    if (!entries.length) return base;
+    const sorted = entries.slice().sort((a, b) => a.index - b.index);
+    const next = base.slice();
+    const existing = /* @__PURE__ */ new Set();
+    for (let i = 0; i < next.length; i++) existing.add(next[i].id);
+    for (let i = 0; i < sorted.length; i++) {
+      const entry = sorted[i];
+      if (existing.has(entry.row.id)) continue;
+      existing.add(entry.row.id);
+      const pos = Math.max(0, Math.min(entry.index, next.length));
+      next.splice(pos, 0, entry.row);
+    }
+    return next;
+  }
   function sleep(ms) {
     return new Promise((resolve) => {
       window.setTimeout(resolve, ms);
@@ -23920,45 +24000,47 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       void flushPendingMailDeletes();
     });
   }
-  function takePendingFinalizeIds() {
+  function takePendingFinalize() {
     if (undoTimer) {
       window.clearTimeout(undoTimer);
       undoTimer = 0;
     }
     const ids = pendingFinalizeIds.slice();
+    const entries = undoEntries.slice();
     pendingFinalizeIds = [];
-    undoRows = [];
+    undoEntries = [];
     commit({ undoCount: 0, undoEndsAt: 0 }, { silent: true });
-    return ids;
+    return { ids, entries };
   }
   async function flushPendingMailDeletes() {
-    const ids = takePendingFinalizeIds();
+    const { ids, entries } = takePendingFinalize();
     if (!ids.length) return;
-    await finalizeDeletes(ids);
+    await finalizeDeletes(ids, entries);
   }
-  function buildRemoveIdsPatch(unique, seen) {
+  function cancelMailDelete() {
+    if (!finalizeInFlight) return;
+    cancelDeleteRequested = true;
+  }
+  function buildRemoveIdsPatch(seen) {
     const mails = getMails();
-    const batch = [];
-    for (let i = 0; i < unique.length; i++) {
-      for (let j = 0; j < mails.length; j++) {
-        if (mails[j].id === unique[i]) {
-          batch.push({ ...mails[j] });
-          break;
-        }
-      }
-    }
+    const entries = [];
     const nextMails = [];
     for (let i = 0; i < mails.length; i++) {
-      if (!seen.has(mails[i].id)) nextMails.push(mails[i]);
+      if (seen.has(mails[i].id)) {
+        entries.push({ index: i, row: { ...mails[i] } });
+      } else {
+        nextMails.push(mails[i]);
+      }
     }
     const patch = { mails: nextMails };
     const view = getView();
     if (view.kind === "read" && seen.has(view.id)) {
       patch.view = { kind: "list" };
     }
-    return { batch, patch };
+    return { entries, patch };
   }
   async function deleteMailRows(ids, _opts) {
+    var _a;
     void _opts;
     if (finalizeInFlight) {
       setStatus("Delete already in progress\u2026", "warn");
@@ -23973,68 +24055,74 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     }
     if (!unique.length) return "ok";
     const mails = getMails();
+    const byId = /* @__PURE__ */ new Map();
+    for (let j = 0; j < mails.length; j++) byId.set(mails[j].id, mails[j]);
+    const deletableSeen = /* @__PURE__ */ new Set();
+    let skippedUntaken = 0;
     for (let i = 0; i < unique.length; i++) {
-      let m = null;
-      for (let j = 0; j < mails.length; j++) {
-        if (mails[j].id === unique[i]) {
-          m = mails[j];
-          break;
-        }
-      }
+      const id = unique[i];
+      const m = (_a = byId.get(id)) != null ? _a : null;
       if (m && mailBlocksHardDelete(m)) {
+        skippedUntaken += 1;
+        continue;
+      }
+      deletableSeen.add(id);
+    }
+    if (deletableSeen.size === 0) {
+      if (skippedUntaken > 0) {
         setStatus("Take the attachment before deleting received mail", "warn");
         return "blocked-untaken";
       }
+      return "ok";
     }
-    const priorIds = takePendingFinalizeIds();
-    if (priorIds.length) {
-      await finalizeDeletes(priorIds);
+    const prior = takePendingFinalize();
+    if (prior.ids.length) {
+      await finalizeDeletes(prior.ids, prior.entries);
     }
-    const { batch, patch } = buildRemoveIdsPatch(unique, seen);
+    const { entries, patch } = buildRemoveIdsPatch(deletableSeen);
     const finalizeIds = [];
-    for (let i = 0; i < batch.length; i++) finalizeIds.push(batch[i].id);
-    const allowUndo = batch.length > 0 && batch.length <= MAIL_DELETE_UNDO_MAX;
-    if (allowUndo) {
+    for (let i = 0; i < entries.length; i++) finalizeIds.push(entries[i].row.id);
+    if (entries.length > 0) {
       armPagehideFlush();
-      undoRows = batch;
+      undoEntries = entries;
       pendingFinalizeIds = finalizeIds.slice();
       const undoEndsAt = Date.now() + MAIL_DELETE_UNDO_MS;
       commit({
         ...patch,
-        undoCount: batch.length,
-        undoEndsAt
+        undoCount: entries.length,
+        undoEndsAt,
+        ...skippedUntaken > 0 ? {
+          status: "Deleted " + entries.length + " \xB7 skipped " + skippedUntaken + " untaken",
+          statusKind: "warn"
+        } : {}
       });
       if (undoTimer) window.clearTimeout(undoTimer);
       undoTimer = window.setTimeout(() => {
         undoTimer = 0;
-        undoRows = [];
+        const entriesToFinalize = undoEntries.slice();
+        undoEntries = [];
         const idsToFinalize = pendingFinalizeIds.slice();
         pendingFinalizeIds = [];
         commit({ undoCount: 0, undoEndsAt: 0 });
-        void finalizeDeletes(idsToFinalize);
+        void finalizeDeletes(idsToFinalize, entriesToFinalize);
       }, MAIL_DELETE_UNDO_MS);
       return "ok";
     }
-    undoRows = [];
-    pendingFinalizeIds = [];
-    commit({
-      ...patch,
-      undoCount: 0,
-      undoEndsAt: 0
-    });
-    await finalizeDeletes(finalizeIds);
     return "ok";
   }
-  async function finalizeDeletes(ids) {
+  async function finalizeDeletes(ids, entries = []) {
     if (!ids.length) return;
     if (finalizeInFlight) return;
     finalizeInFlight = true;
-    undoRows = [];
+    cancelDeleteRequested = false;
+    activeFinalizeEntries = entries.slice();
+    undoEntries = [];
     pendingFinalizeIds = [];
     commit({ undoCount: 0, undoEndsAt: 0 });
     const total = ids.length;
     let failed = 0;
     let done = 0;
+    let cancelled = false;
     let lastNotify = 0;
     let avgApiMs = MAIL_DELETE_API_DEFAULT_MS;
     const startedAt = Date.now();
@@ -24057,8 +24145,16 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     let lastFailReason = "";
     try {
       for (let i = 0; i < ids.length; i++) {
+        if (cancelDeleteRequested) {
+          cancelled = true;
+          break;
+        }
         const gap = deleteGapMs(i);
         if (gap > 0) await sleep(gap);
+        if (cancelDeleteRequested) {
+          cancelled = true;
+          break;
+        }
         const t0 = Date.now();
         const res = await deleteMail(ids[i]);
         const sample = Date.now() - t0;
@@ -24073,12 +24169,30 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         paint();
       }
     } finally {
+      const keptEntries = cancelled ? activeFinalizeEntries.slice(done) : [];
       finalizeInFlight = false;
-      commit({ deleteProgress: null });
+      cancelDeleteRequested = false;
+      activeFinalizeEntries = [];
+      if (keptEntries.length) {
+        commit({
+          mails: restoreEntriesInOrder(getMails(), keptEntries),
+          deleteProgress: null
+        });
+      } else {
+        commit({ deleteProgress: null });
+      }
     }
     schedulePersistMailCache();
-    if (getPanelOpen()) {
+    if (getPanelOpen() && done > 0) {
       void requestMailHead("Refresh", { force: true });
+    }
+    if (cancelled) {
+      const kept = total - done;
+      setStatus(
+        "Delete stopped \xB7 " + done + " deleted \xB7 " + kept + " kept",
+        "warn"
+      );
+      return;
     }
     if (failed) {
       const hint = lastFailReason === "mail_item_untaken" ? " \xB7 take attachment first" : lastFailReason ? " \xB7 " + lastFailReason : "";
@@ -24091,13 +24205,13 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     setStatus(total === 1 ? "Mail deleted." : total + " mails deleted.");
   }
   function undoDeleteMail() {
-    if (!undoRows.length || finalizeInFlight) return;
+    if (!undoEntries.length || finalizeInFlight) return;
     if (undoTimer) {
       window.clearTimeout(undoTimer);
       undoTimer = 0;
     }
-    const next = undoRows.concat(getMails());
-    undoRows = [];
+    const next = restoreEntriesInOrder(getMails(), undoEntries);
+    undoEntries = [];
     pendingFinalizeIds = [];
     commit({
       mails: next,
@@ -24251,7 +24365,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     if (!ids.length) {
       return wrapCommandScript(`game_log("Mail take aborted \u2014 no ids");`);
     }
-    const parts = [];
+    const invFpHelper = `var __invFp=function(){var a=character.items||[],s="";for(var k=0;k<a.length;k++){var it=a[k];s+=(it?(it.name+":"+(it.q||1)+":"+(it.level||0)):"")+"|";}return s;};`;
+    const parts = [invFpHelper];
     for (let i = 0; i < ids.length; i++) {
       const id = lit(ids[i]);
       const n = i + 1;
@@ -24261,10 +24376,14 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       );
       parts.push(
         `if(character.esize<1){game_log(${spaceMsg});return;}`,
-        `parent.socket.emit("mail_take_item",{id:${id}});`
+        `var __before=__invFp();`,
+        `parent.socket.emit("mail_take_item",{id:${id}});`,
+        `var __landed=false;`,
+        `for(var __tw=0;__tw<12;__tw++){${sleepJs(80)}if(__invFp()!==__before){__landed=true;break;}}`,
+        `if(!__landed&&character.esize>=1){parent.socket.emit("mail_take_item",{id:${id}});${sleepJs(250)}}`
       );
       if (i < ids.length - 1) {
-        parts.push(sleepJs(500));
+        parts.push(sleepJs(350));
       }
     }
     return wrapCommandScript(parts.join(""));
@@ -32292,7 +32411,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
           }
         } else if (key === "is") {
           const iv = val.toLowerCase();
-          if (iv === "unread" || iv === "read" || iv === "taken" || iv === "untaken") {
+          if (iv === "unread" || iv === "read" || iv === "taken" || iv === "untaken" || iv === "partial") {
             clauses.push({ kind: "is", value: iv, negate });
           }
         } else if (key === "after") {
@@ -32317,14 +32436,23 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     }
     return { clauses, structured };
   }
-  function matchClause(m, c) {
+  function isPartialStackItem(m) {
+    var _a, _b;
+    if (!m.item || m.taken) return false;
+    const gItems2 = typeof window !== "undefined" ? (_a = window.G) == null ? void 0 : _a.items : void 0;
+    const maxStack = (_b = gItems2 == null ? void 0 : gItems2[m.item.name]) == null ? void 0 : _b.s;
+    if (typeof maxStack !== "number" || maxStack <= 1) return false;
+    const q = typeof m.item.q === "number" ? m.item.q : 1;
+    return q < maxStack;
+  }
+  function matchClause(m, c, self) {
     switch (c.kind) {
       case "from": {
-        const ok = includesLoose(String(m.fro || ""), c.value);
+        const ok = (c.value === "me" || c.value === "account") && self && self.size > 0 ? self.has(String(m.fro || "").toLowerCase()) : includesLoose(String(m.fro || ""), c.value);
         return c.negate ? !ok : ok;
       }
       case "to": {
-        const ok = includesLoose(String(m.to || ""), c.value);
+        const ok = (c.value === "me" || c.value === "account") && self && self.size > 0 ? self.has(String(m.to || "").toLowerCase()) : includesLoose(String(m.to || ""), c.value);
         return c.negate ? !ok : ok;
       }
       case "subject": {
@@ -32352,6 +32480,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         if (c.value === "unread") ok = m.read === false;
         else if (c.value === "read") ok = m.read !== false;
         else if (c.value === "taken") ok = !!(m.item && m.taken);
+        else if (c.value === "partial") ok = isPartialStackItem(m);
         else ok = !!(m.item && !m.taken);
         return c.negate ? !ok : ok;
       }
@@ -32372,10 +32501,10 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       }
     }
   }
-  function mailMatchesSearch(m, parsed) {
+  function mailMatchesSearch(m, parsed, self) {
     if (!parsed.clauses.length) return true;
     for (let i = 0; i < parsed.clauses.length; i++) {
-      if (!matchClause(m, parsed.clauses[i])) return false;
+      if (!matchClause(m, parsed.clauses[i], self)) return false;
     }
     return true;
   }
@@ -32398,13 +32527,25 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     return 0;
   }
   function sortMailsNewestFirst(mails) {
-    const out = mails.slice();
-    out.sort((a, b) => {
-      const d = mailSentMs(b) - mailSentMs(a);
+    if (mails.length <= 1) return mails.slice();
+    const keyed = mails.map((m) => ({ m, ms: mailSentMs(m) }));
+    keyed.sort((a, b) => {
+      const d = b.ms - a.ms;
       if (d !== 0) return d;
-      return String(b.id).localeCompare(String(a.id));
+      return String(b.m.id).localeCompare(String(a.m.id));
     });
+    const out = new Array(keyed.length);
+    for (let i = 0; i < keyed.length; i++) out[i] = keyed[i].m;
     return out;
+  }
+  function isPartialMailStack(m) {
+    var _a, _b;
+    if (!m.item || m.taken) return false;
+    const gItems2 = typeof window !== "undefined" ? (_a = window.G) == null ? void 0 : _a.items : void 0;
+    const maxStack = (_b = gItems2 == null ? void 0 : gItems2[m.item.name]) == null ? void 0 : _b.s;
+    if (typeof maxStack !== "number" || maxStack <= 1) return false;
+    const q = typeof m.item.q === "number" ? m.item.q : 1;
+    return q < maxStack;
   }
   function filterMails(mails, opts) {
     const self = selfSet(opts.selfNames);
@@ -32415,6 +32556,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       const m = mails[i];
       if (pill === "unread" && m.read !== false) continue;
       if (pill === "item" && !(m.item && !m.taken)) continue;
+      if (pill === "partial" && !isPartialMailStack(m)) continue;
       if (pill === "tome" && self.size > 0) {
         if (!self.has(String(m.to || "").toLowerCase())) continue;
       }
@@ -32425,7 +32567,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         if (!self.has(String(m.to || "").toLowerCase())) continue;
         if (self.has(String(m.fro || "").toLowerCase())) continue;
       }
-      if (!mailMatchesSearch(m, parsed)) continue;
+      if (!mailMatchesSearch(m, parsed, self)) continue;
       out.push(m);
     }
     return sortMailsNewestFirst(out);
@@ -32443,12 +32585,15 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     untakenOnly: false,
     takenOnly: false,
     newerThan: "",
+    afterDate: "",
+    beforeDate: "",
     scope: "all"
   };
   var MAIL_SEARCH_SCOPES = [
     { id: "all", label: "All mail", short: "All" },
     { id: "unread", label: "Unread" },
     { id: "item", label: "Has item", short: "Item" },
+    { id: "partial", label: "Partial stacks", short: "Partial" },
     { id: "tome", label: "To me" },
     { id: "fromme", label: "From me" },
     {
@@ -32476,7 +32621,14 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     if (form.hasAttachment) parts.push("has:attachment");
     if (form.untakenOnly) parts.push("has:untaken");
     if (form.takenOnly) parts.push("is:taken");
-    if (form.newerThan) parts.push("newer_than:" + form.newerThan);
+    if (form.newerThan === "custom") {
+      const after = String(form.afterDate || "").trim().replace(/-/g, "/");
+      const before = String(form.beforeDate || "").trim().replace(/-/g, "/");
+      if (after) parts.push("after:" + after);
+      if (before) parts.push("before:" + before);
+    } else if (form.newerThan) {
+      parts.push("newer_than:" + form.newerThan);
+    }
     const hasWords = String(form.hasWords || "").trim();
     if (hasWords) {
       const toks = tokenizeMailQuery(hasWords);
@@ -32515,12 +32667,12 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     }
     return s;
   }
-  function formatDateToken(ms) {
+  function formatDateInput(ms) {
     const d = new Date(ms);
     const y = d.getUTCFullYear();
     const m = String(d.getUTCMonth() + 1).padStart(2, "0");
     const day = String(d.getUTCDate()).padStart(2, "0");
-    return y + "/" + m + "/" + day;
+    return y + "-" + m + "-" + day;
   }
   function queryToMailSearchForm(query, scope = "all", now = Date.now()) {
     const form = {
@@ -32551,13 +32703,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       } else if (c.kind === "is" && c.value === "unread" && !c.negate) {
         if (form.scope === "all") form.scope = "unread";
       } else if (c.kind === "after" && !c.negate) {
-        const age = now - c.ms;
-        const day = 864e5;
-        if (age <= 1.5 * day) form.newerThan = "1d";
-        else if (age <= 10 * day) form.newerThan = "7d";
-        else if (age <= 45 * day) form.newerThan = "30d";
-        else if (age <= 400 * day) form.newerThan = "1y";
-        else hasWords.push("after:" + formatDateToken(c.ms));
+        form.newerThan = "custom";
+        form.afterDate = formatDateInput(c.ms);
+      } else if (c.kind === "before" && !c.negate) {
+        form.newerThan = "custom";
+        form.beforeDate = formatDateInput(c.ms);
       } else if (c.kind === "text") {
         const q = quoteToken(c.value);
         if (!q) continue;
@@ -32566,7 +32716,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       } else {
         if (c.kind === "before") {
           hasWords.push(
-            (c.negate ? "-" : "") + "before:" + formatDateToken(c.ms)
+            (c.negate ? "-" : "") + "before:" + formatDateInput(c.ms).replace(/-/g, "/")
+          );
+        } else if (c.kind === "after") {
+          hasWords.push(
+            (c.negate ? "-" : "") + "after:" + formatDateInput(c.ms).replace(/-/g, "/")
           );
         } else if (c.kind === "is") {
           if (c.value === "taken" || c.value === "untaken") {
@@ -35571,8 +35725,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.21.1" : "unknown";
-    const builtAt = true ? "2026-12-19T20:57:50.409Z" : "unknown";
+    const version = true ? "0.21.2" : "unknown";
+    const builtAt = true ? "2026-12-19T21:21:35.917Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -105345,6 +105499,20 @@ ${ESTIMATE_HINT}`,
               }
             },
             undoSec > 0 ? "Undo " + undoSec + "s" : "Undo"
+          ) : null,
+          progressBar && (snap.deleteProgress || snap.refreshProgress) ? e(
+            "button",
+            {
+              type: "button",
+              className: "comm-mail__btn comm-mail__btn--undo",
+              title: snap.deleteProgress ? "Stop deleting remaining mails" : "Stop cache refresh",
+              onClick: (ev) => {
+                ev.stopPropagation();
+                if (snap.deleteProgress) cancelMailDelete();
+                else cancelMailCacheRefresh();
+              }
+            },
+            "Stop"
           ) : null
         ),
         progressBar ? e(
@@ -106569,8 +106737,15 @@ ${ESTIMATE_HINT}`,
           className: "comm-mail__check",
           type: "checkbox",
           checked,
-          onClick: (ev) => ev.stopPropagation(),
-          onChange: (ev) => toggleCheck(m.id, !!ev.target.checked)
+          onClick: (ev) => {
+            ev.stopPropagation();
+            ev.currentTarget.__ecuShift = !!ev.shiftKey;
+          },
+          onChange: (ev) => {
+            const shift = !!ev.currentTarget.__ecuShift;
+            ev.currentTarget.__ecuShift = false;
+            toggleCheck(m.id, !!ev.target.checked, shift);
+          }
         }),
         e("div", { className: "comm-mail__dot" })
       ),
@@ -107200,9 +107375,28 @@ ${ESTIMATE_HINT}`,
             e("option", { value: "1d" }, "1 day"),
             e("option", { value: "7d" }, "1 week"),
             e("option", { value: "30d" }, "1 month"),
-            e("option", { value: "1y" }, "1 year")
+            e("option", { value: "1y" }, "1 year"),
+            e("option", { value: "custom" }, "Custom range\u2026")
           )
         ),
+        form.newerThan === "custom" ? fieldRow(
+          "After",
+          e("input", {
+            type: "date",
+            className: "comm-mail__opts-input",
+            value: form.afterDate,
+            onChange: (ev) => patchForm({ afterDate: String(ev.target.value || "") })
+          })
+        ) : null,
+        form.newerThan === "custom" ? fieldRow(
+          "Before",
+          e("input", {
+            type: "date",
+            className: "comm-mail__opts-input",
+            value: form.beforeDate,
+            onChange: (ev) => patchForm({ beforeDate: String(ev.target.value || "") })
+          })
+        ) : null,
         fieldRow(
           "Search",
           e(
@@ -107580,6 +107774,7 @@ ${ESTIMATE_HINT}`,
     const rootRef = React.useRef(null);
     const headRef = React.useRef(null);
     const bodyRef = React.useRef(null);
+    const lastCheckedIdRef = React.useRef(null);
     React.useEffect(() => {
       if (!phoneUi) setExpanded(false);
       else setExpanded(true);
@@ -107601,6 +107796,7 @@ ${ESTIMATE_HINT}`,
           "all",
           "unread",
           "item",
+          "partial",
           "tome",
           "fromme",
           "fromothers"
@@ -107700,7 +107896,11 @@ ${ESTIMATE_HINT}`,
         return next;
       });
     };
-    const filtered = filterMails(snap.mails, { pill, query, selfNames });
+    const selfNamesKey = selfNames.join("\0");
+    const filtered = React.useMemo(
+      () => filterMails(snap.mails, { pill, query, selfNames }),
+      [snap.mails, pill, query, selfNamesKey]
+    );
     React.useEffect(() => {
       return subscribeMailItemsCue((cue) => {
         setBrowseMode("items");
@@ -107784,19 +107984,12 @@ ${ESTIMATE_HINT}`,
       });
     }, [wide, expanded]);
     const checkedIds = [];
-    for (let i = 0; i < filtered.length; i++) {
-      if (selectedIds[filtered[i].id]) checkedIds.push(filtered[i].id);
-    }
     const takeableCheckedIds = [];
-    for (let i = 0; i < checkedIds.length; i++) {
-      let row3 = null;
-      for (let j = 0; j < snap.mails.length; j++) {
-        if (snap.mails[j].id === checkedIds[i]) {
-          row3 = snap.mails[j];
-          break;
-        }
-      }
-      if (row3 && row3.item && !row3.taken && row3.canTake !== false) {
+    for (let i = 0; i < filtered.length; i++) {
+      const row3 = filtered[i];
+      if (!selectedIds[row3.id]) continue;
+      checkedIds.push(row3.id);
+      if (row3.item && !row3.taken && row3.canTake !== false) {
         takeableCheckedIds.push(row3.id);
       }
     }
@@ -107821,7 +108014,30 @@ ${ESTIMATE_HINT}`,
       return rebuilt[0] || null;
     })();
     const className = "comm-mail" + (wide ? "" : " is-narrow") + (phoneUi ? " is-phone" : "") + (filtersScreenOpen ? " is-filters-screen" : "") + (expanded ? " is-expanded" : "") + (isReading ? " is-reading" : "") + (isCompose ? " is-compose" : "") + (itemsMode ? " is-items" : "");
-    const toggleCheck = (id, on) => {
+    const toggleCheck = (id, on, shiftKey) => {
+      const anchor = lastCheckedIdRef.current;
+      lastCheckedIdRef.current = id;
+      if (shiftKey && anchor && anchor !== id) {
+        let a = -1;
+        let b = -1;
+        for (let i = 0; i < filtered.length; i++) {
+          if (filtered[i].id === anchor) a = i;
+          if (filtered[i].id === id) b = i;
+        }
+        if (a >= 0 && b >= 0) {
+          const lo = Math.min(a, b);
+          const hi = Math.max(a, b);
+          setSelectedIds((prev) => {
+            const next = { ...prev };
+            for (let i = lo; i <= hi; i++) {
+              if (on) next[filtered[i].id] = true;
+              else delete next[filtered[i].id];
+            }
+            return next;
+          });
+          return;
+        }
+      }
       setSelectedIds((prev) => {
         const next = { ...prev };
         if (on) next[id] = true;
@@ -113485,7 +113701,16 @@ progress.comm-ui-mp-bar::-webkit-progress-value {
         lastKey = key;
         setSnap(s);
       });
-      return () => stopTick();
+      const bgId = window.setInterval(() => {
+        if (typeof document === "undefined" || !document.hidden) return;
+        const ents = getEntitiesList();
+        updateMeterContext(ents);
+        updateFarmContext(ents);
+      }, 1e3);
+      return () => {
+        stopTick();
+        window.clearInterval(bgId);
+      };
     }, []);
     if (!snap) return null;
     return e(CommUI, { snap });

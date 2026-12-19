@@ -22,7 +22,7 @@ export type MailSearchClause =
   | { kind: "has"; value: "attachment" | "untaken"; negate: boolean }
   | {
       kind: "is";
-      value: "unread" | "read" | "taken" | "untaken";
+      value: "unread" | "read" | "taken" | "untaken" | "partial";
       negate: boolean;
     }
   | { kind: "after"; ms: number; negate: boolean }
@@ -192,7 +192,8 @@ export function parseMailSearch(
           iv === "unread" ||
           iv === "read" ||
           iv === "taken" ||
-          iv === "untaken"
+          iv === "untaken" ||
+          iv === "partial"
         ) {
           clauses.push({ kind: "is", value: iv, negate });
         }
@@ -222,14 +223,37 @@ export function parseMailSearch(
   return { clauses, structured };
 }
 
-function matchClause(m: MailRow, c: MailSearchClause): boolean {
+function isPartialStackItem(m: MailRow): boolean {
+  if (!m.item || m.taken) return false;
+  const gItems =
+    typeof window !== "undefined"
+      ? (window as unknown as { G?: { items?: Record<string, { s?: number }> } })
+          .G?.items
+      : undefined;
+  const maxStack = gItems?.[m.item.name]?.s;
+  if (typeof maxStack !== "number" || maxStack <= 1) return false;
+  const q = typeof m.item.q === "number" ? m.item.q : 1;
+  return q < maxStack;
+}
+
+function matchClause(
+  m: MailRow,
+  c: MailSearchClause,
+  self?: Set<string>,
+): boolean {
   switch (c.kind) {
     case "from": {
-      const ok = includesLoose(String(m.fro || ""), c.value);
+      const ok =
+        (c.value === "me" || c.value === "account") && self && self.size > 0
+          ? self.has(String(m.fro || "").toLowerCase())
+          : includesLoose(String(m.fro || ""), c.value);
       return c.negate ? !ok : ok;
     }
     case "to": {
-      const ok = includesLoose(String(m.to || ""), c.value);
+      const ok =
+        (c.value === "me" || c.value === "account") && self && self.size > 0
+          ? self.has(String(m.to || "").toLowerCase())
+          : includesLoose(String(m.to || ""), c.value);
       return c.negate ? !ok : ok;
     }
     case "subject": {
@@ -259,6 +283,7 @@ function matchClause(m: MailRow, c: MailSearchClause): boolean {
       if (c.value === "unread") ok = m.read === false;
       else if (c.value === "read") ok = m.read !== false;
       else if (c.value === "taken") ok = !!(m.item && m.taken);
+      else if (c.value === "partial") ok = isPartialStackItem(m);
       else ok = !!(m.item && !m.taken);
       return c.negate ? !ok : ok;
     }
@@ -284,13 +309,14 @@ function matchClause(m: MailRow, c: MailSearchClause): boolean {
 export function mailMatchesSearch(
   m: MailRow,
   parsed: ParsedMailSearch,
+  self?: Set<string>,
 ): boolean {
   if (!parsed.clauses.length) return true;
   for (let i = 0; i < parsed.clauses.length; i++) {
-    if (!matchClause(m, parsed.clauses[i])) return false;
+    if (!matchClause(m, parsed.clauses[i], self)) return false;
   }
   return true;
 }
 
 export const MAIL_SEARCH_HINT =
-  'from: to: subject: item: has:attachment is:unread is:taken after: newer_than:2d "phrase" -word';
+  'from:me to:me subject: item: has:attachment is:unread is:taken is:partial after: newer_than:2d "phrase" -word';

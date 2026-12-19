@@ -89,6 +89,7 @@ export function MailPanel(props: MailPanelProps = {}): any {
   const rootRef = React.useRef(null as HTMLDivElement | null);
   const headRef = React.useRef(null as HTMLDivElement | null);
   const bodyRef = React.useRef(null as HTMLDivElement | null);
+  const lastCheckedIdRef = React.useRef(null as string | null);
 
   React.useEffect(() => {
     if (!phoneUi) setExpanded(false);
@@ -113,6 +114,7 @@ export function MailPanel(props: MailPanelProps = {}): any {
         "all",
         "unread",
         "item",
+        "partial",
         "tome",
         "fromme",
         "fromothers",
@@ -230,7 +232,11 @@ export function MailPanel(props: MailPanelProps = {}): any {
       return next;
     });
   };
-  const filtered = filterMails(snap.mails, { pill, query, selfNames });
+  const selfNamesKey = selfNames.join("\0");
+  const filtered: MailRow[] = React.useMemo(
+    () => filterMails(snap.mails, { pill, query, selfNames }),
+    [snap.mails, pill, query, selfNamesKey],
+  );
 
   React.useEffect(() => {
     return subscribeMailItemsCue((cue) => {
@@ -325,19 +331,12 @@ export function MailPanel(props: MailPanelProps = {}): any {
   }, [wide, expanded]);
 
   const checkedIds: string[] = [];
-  for (let i = 0; i < filtered.length; i++) {
-    if (selectedIds[filtered[i].id]) checkedIds.push(filtered[i].id);
-  }
   const takeableCheckedIds: string[] = [];
-  for (let i = 0; i < checkedIds.length; i++) {
-    let row: MailRow | null = null;
-    for (let j = 0; j < snap.mails.length; j++) {
-      if (snap.mails[j].id === checkedIds[i]) {
-        row = snap.mails[j];
-        break;
-      }
-    }
-    if (row && row.item && !row.taken && row.canTake !== false) {
+  for (let i = 0; i < filtered.length; i++) {
+    const row = filtered[i];
+    if (!selectedIds[row.id]) continue;
+    checkedIds.push(row.id);
+    if (row.item && !row.taken && row.canTake !== false) {
       takeableCheckedIds.push(row.id);
     }
   }
@@ -374,7 +373,30 @@ export function MailPanel(props: MailPanelProps = {}): any {
     (isCompose ? " is-compose" : "") +
     (itemsMode ? " is-items" : "");
 
-  const toggleCheck = (id: string, on: boolean) => {
+  const toggleCheck = (id: string, on: boolean, shiftKey?: boolean) => {
+    const anchor = lastCheckedIdRef.current;
+    lastCheckedIdRef.current = id;
+    if (shiftKey && anchor && anchor !== id) {
+      let a = -1;
+      let b = -1;
+      for (let i = 0; i < filtered.length; i++) {
+        if (filtered[i].id === anchor) a = i;
+        if (filtered[i].id === id) b = i;
+      }
+      if (a >= 0 && b >= 0) {
+        const lo = Math.min(a, b);
+        const hi = Math.max(a, b);
+        setSelectedIds((prev: Record<string, boolean>) => {
+          const next = { ...prev };
+          for (let i = lo; i <= hi; i++) {
+            if (on) next[filtered[i].id] = true;
+            else delete next[filtered[i].id];
+          }
+          return next;
+        });
+        return;
+      }
+    }
     setSelectedIds((prev: Record<string, boolean>) => {
       const next = { ...prev };
       if (on) next[id] = true;

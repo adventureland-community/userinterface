@@ -204,13 +204,16 @@ export function buildSendScript(opts: BuildSendOpts): string {
   return wrapCommandScript(parts.join(""));
 }
 
-/** One or many takes in a single awaited script (esize check + pause between). */
+/** One or many takes in a single awaited script (esize check + retry if bag unchanged). */
 export function buildTakeScript(mailIds: string | string[]): string {
   const ids = Array.isArray(mailIds) ? mailIds : [mailIds];
   if (!ids.length) {
     return wrapCommandScript(`game_log("Mail take aborted — no ids");`);
   }
-  const parts: string[] = [];
+  const invFpHelper =
+    `var __invFp=function(){var a=character.items||[],s="";` +
+    `for(var k=0;k<a.length;k++){var it=a[k];s+=(it?(it.name+":"+(it.q||1)+":"+(it.level||0)):"")+"|";}return s;};`;
+  const parts: string[] = [invFpHelper];
   for (let i = 0; i < ids.length; i++) {
     const id = lit(ids[i]);
     const n = i + 1;
@@ -222,10 +225,14 @@ export function buildTakeScript(mailIds: string | string[]): string {
     );
     parts.push(
       `if(character.esize<1){game_log(${spaceMsg});return;}`,
+      `var __before=__invFp();`,
       `parent.socket.emit("mail_take_item",{id:${id}});`,
+      `var __landed=false;`,
+      `for(var __tw=0;__tw<12;__tw++){${sleepJs(80)}if(__invFp()!==__before){__landed=true;break;}}`,
+      `if(!__landed&&character.esize>=1){parent.socket.emit("mail_take_item",{id:${id}});${sleepJs(250)}}`,
     );
     if (i < ids.length - 1) {
-      parts.push(sleepJs(500));
+      parts.push(sleepJs(350));
     }
   }
   return wrapCommandScript(parts.join(""));

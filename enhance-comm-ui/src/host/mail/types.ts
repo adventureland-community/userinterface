@@ -92,6 +92,7 @@ export type MailPill =
   | "all"
   | "unread"
   | "item"
+  | "partial"
   | "tome"
   | "fromme"
   /** Addressed to an owned character, sender is not owned (player / NPC mail). */
@@ -114,14 +115,13 @@ export const MAIL_PREFETCH_GAP_STEP_MS = 350;
 export const MAIL_PREFETCH_GAP_MAX_MS = 5000;
 export const MAIL_COMMAND_HEAD_DELAY_MS = 1500;
 /**
- * Explicit cache Refresh: fetch this many skip-cursor pages at once, then
- * patch. Higher = faster; keep modest to avoid hammering /api/pull_mail.
+ * Explicit cache Refresh: max in-flight skip-cursor page pulls in the worker
+ * pool. Higher = faster; backs off automatically if a pull fails.
  */
-export const MAIL_REFRESH_CONCURRENCY = 4;
-/** Tiny pause between parallel batches (not per page). */
+export const MAIL_REFRESH_CONCURRENCY = 6;
+/** Pause before retrying a failed Refresh cursor after backing off. */
 export const MAIL_REFRESH_BATCH_GAP_MS = 40;
-/** Soft-delete undo only for small batches; larger deletes finalize immediately. */
-export const MAIL_DELETE_UNDO_MAX = 25;
+/** Soft-delete undo window duration before server delete_mail runs. */
 export const MAIL_DELETE_UNDO_MS = 5000;
 /** Pause between server delete_mail calls (be kind to AL). */
 export const MAIL_DELETE_GAP_MS = 280;
