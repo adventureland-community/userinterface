@@ -97,6 +97,13 @@ export function ObservedUnit(props: ObservedUnitProps): any {
   const controlStates = getControlStates(entity, aggroMobs);
   const controlTint = controlBorderTint(controlStates);
   const themed = !!activeTheme().UnitVitals;
+  // Fear comes from the mobs on this unit: a themed aggro count shows it.
+  const aggroStates = themed
+    ? controlStates.filter((state) => state.kind === "fear")
+    : [];
+  const nameStates = controlStates.filter(
+    (state) => !themed || state.kind !== "fear",
+  );
   const boxTint = themed ? undefined : controlTint;
   const aggroCount = aggroMobs.length;
   const dead = isActuallyDead(entity);
@@ -118,7 +125,7 @@ export function ObservedUnit(props: ObservedUnitProps): any {
 
   const nameCluster = e(NameWithControl, {
     name,
-    states: controlStates,
+    states: nameStates,
     compact: false,
     // Keep fear/CC icons inside the fixed HP track so overlay buff timers
     // do not jump under neighboring panels when control appears.
@@ -358,6 +365,7 @@ export function ObservedUnit(props: ObservedUnitProps): any {
       owner: entity,
       ownerId: String(entity.id),
       ownerName: String(entity.name || entity.id),
+      states: aggroStates,
     }),
     vitals,
     effectsSlot,

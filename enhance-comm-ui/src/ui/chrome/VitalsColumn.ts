@@ -75,7 +75,8 @@ function hpBarHeightPx(nameStyle?: Record<string, any>): number {
 
 export function VitalsColumn(props: VitalsColumnProps): any {
   const themed = activeTheme().UnitVitals;
-  if (themed) return e(themed, props);
+  // Keyed, or another target's HP would slide in as damage.
+  if (themed) return e(themed, { ...props, key: props.entityId });
   const {
     hp,
     maxHp,

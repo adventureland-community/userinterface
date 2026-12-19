@@ -19,6 +19,7 @@ type TPixi = {
 
 const images = new Map<string, Promise<HTMLImageElement>>();
 const icons = new Map<string, Promise<TIcon>>();
+const iconUrls = new Map<string, Promise<string>>();
 
 const sheetCellOf = (skin: string): TSheetCell | undefined => {
   const G = getG() as any;
@@ -99,6 +100,19 @@ const cutIcon = (image: HTMLImageElement, { size, column, row }: TSheetCell) => 
   iconContext.globalCompositeOperation = 'source-over';
   iconContext.drawImage(art, 1 - left, 1 - top);
   return icon;
+};
+
+/** The cut out icon as an image address, for HTML */
+export const cutIconUrl = (skin: string): Promise<string> => {
+  const cell = sheetCellOf(skin);
+  if (!cell) return Promise.reject(new Error(`no icon for ${skin}`));
+  if (!iconUrls.has(skin)) {
+    iconUrls.set(
+      skin,
+      loadImage(cell.file).then((image) => cutIcon(image, cell).toDataURL()),
+    );
+  }
+  return iconUrls.get(skin)!;
 };
 
 const loadIcon = (skin: string, cell: TSheetCell, PIXI: TPixi) => {

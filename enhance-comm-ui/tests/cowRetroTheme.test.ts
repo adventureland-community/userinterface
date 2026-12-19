@@ -9,6 +9,7 @@ import {
   normalizeThemeId,
 } from "../src/themes/const/theme";
 import { formatLabel } from "../src/themes/cow-retro/combatText/helpers/floaterLabel";
+import { nextBarSlide, SLIDE_MS } from "../src/themes/cow-retro/helpers/barSlide";
 import {
   createTextLayout,
   keepClear,
@@ -52,6 +53,35 @@ describe("theme settings", () => {
       "x  body  color: red",
     );
     assert.equal(normalizeThemeFont(null), "");
+  });
+});
+
+describe("cow retro bar slide", () => {
+  const full = nextBarSlide(null, 1000, 1000, 0);
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+
+  it("spans what a hit took and a heal gave", () => {
+    assert.equal(full.from, full.ratio);
+    const hit = nextBarSlide(full, 700, 1000, 100);
+    assert.deepEqual([hit.from, hit.ratio], [1, 0.7]);
+    const heal = nextBarSlide(hit, 900, 1000, 200);
+    assert.deepEqual([heal.from, heal.ratio], [0.7, 0.9]);
+    assert.equal(nextBarSlide(heal, 900, 1000, 300), heal);
+  });
+
+  it("adds a quick hit to what the last one still shows", () => {
+    const hit = nextBarSlide(full, 800, 1000, 0);
+    near(nextBarSlide(hit, 700, 1000, SLIDE_MS / 2).from, 0.9);
+    near(nextBarSlide(hit, 700, 1000, SLIDE_MS).from, 0.8);
+  });
+
+  it("ignores regeneration ticks and a changed maximum", () => {
+    const hit = nextBarSlide(full, 500, 1000, 0);
+    near(nextBarSlide(hit, 502, 1000, SLIDE_MS / 2).from, 0.75);
+    const tick = nextBarSlide(hit, 502, 1000, SLIDE_MS);
+    assert.equal(tick.from, tick.ratio);
+    const geared = nextBarSlide(full, 1000, 2000, 100);
+    assert.equal(geared.from, geared.ratio);
   });
 });
 

@@ -45,8 +45,8 @@ export const CharacterHud = ({
           color={resolveClassColor(character.ctype)}
         />
         <div className="cow-character-hud__bars">
-          {entity && <PlateBar kind="hp" value={entity.hp} max={entity.max_hp} hasTrail />}
-          {entity && <PlateBar kind="mp" value={entity.mp} max={entity.max_mp} hasTrail />}
+          {entity && <PlateBar kind="hp" value={entity.hp} max={entity.max_hp} />}
+          {entity && <PlateBar kind="mp" value={entity.mp} max={entity.max_mp} />}
           {/* out of sight: empty bars or a grey face would look dead */}
           {!entity && <div className="cow-character-hud__missing">Missing</div>}
           {isFocused && entity && (

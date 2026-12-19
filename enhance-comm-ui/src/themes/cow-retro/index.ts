@@ -1,6 +1,7 @@
 import type { TTheme } from '../types';
 
 import { combatText } from './combatText';
+import { cutIconUrl } from './combatText/helpers/skinIcon';
 import { CharacterHud } from './components/CharacterHud';
 import { UnitVitals } from './components/UnitVitals';
 import { nameplate } from './nameplate';
@@ -14,6 +15,7 @@ export const cowRetro: TTheme = {
   styles: STYLES,
   UnitVitals,
   CharacterHud,
+  cutIconUrl,
   combatText,
   nameplate,
 };

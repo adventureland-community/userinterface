@@ -90,7 +90,6 @@ ${THEME} .ecu-btn.is-on { background: var(--cow-accent); color: var(--cow-ink); 
 const PANELS = `
 ${THEME} .ecu-map-info,
 ${THEME} .ecu-roster-party-name,
-${THEME} .comm-pos-serverInfo button,
 ${THEME} .comm-pos-toggles button,
 ${THEME} .comm-pos-threat,
 ${THEME} .comm-bag-panel,

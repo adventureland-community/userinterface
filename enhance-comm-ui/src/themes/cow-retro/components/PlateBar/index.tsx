@@ -1,38 +1,36 @@
 import { e } from '../../../../host/react';
-import { useBarRatio } from '../../hooks/useBarRatio';
+import { useBarSlide } from '../../hooks/useBarSlide';
 
 export type TPlateBarProps = {
   kind: 'hp' | 'mp' | 'monster';
   value?: number;
   max?: number;
   hasLabel?: boolean;
-  hasTrail?: boolean;
   /** drawn over the fill */
   children?: any;
 };
 
 /**
- * A bar on a slanted plate, which gives it its lean. With `hasTrail` a twin trails it: a drop snaps
- * the bar and drains a white twin, a gain snaps a faded twin and fills the bar. Only a few bars at
- * a time may have one: a fight moves them all the time, and each costs frames while it moves.
+ * A bar on a slanted plate, which gives it its lean. The fill snaps; a sliver as wide as the loss
+ * or gain then shrinks over it. Only that sliver moves, so every bar in a fight can have one.
  */
-export const PlateBar = ({
-  kind,
-  value,
-  max,
-  hasLabel,
-  hasTrail,
-  children,
-}: TPlateBarProps) => {
-  const { ratio, isRising } = useBarRatio(value, max);
-  // rounded, so a change too small to see touches nothing
-  const style = { transform: `scaleX(${ratio.toFixed(3)})` };
+export const PlateBar = ({ kind, value, max, hasLabel, children }: TPlateBarProps) => {
+  const { ratio, from, startedAt } = useBarSlide(value, max);
   return (
-    <div
-      className={`cow-plate-bar is-${kind} ${hasTrail ? 'has-trail' : ''} ${isRising ? 'is-rising' : ''}`}
-    >
-      {hasTrail && <div className="cow-plate-bar__twin" style={style} />}
-      <div className="cow-plate-bar__fill" style={style} />
+    <div className={`cow-plate-bar is-${kind}`}>
+      {/* rounded, so a change too small to see touches nothing */}
+      <div className="cow-plate-bar__fill" style={{ transform: `scaleX(${ratio.toFixed(3)})` }} />
+      {from !== ratio && (
+        <div
+          // a new element starts the animation over
+          key={startedAt}
+          className={`cow-plate-bar__slide is-${from > ratio ? 'loss' : 'gain'}`}
+          style={{
+            left: `${Math.min(from, ratio) * 100}%`,
+            width: `${Math.abs(from - ratio) * 100}%`,
+          }}
+        />
+      )}
       {children}
       {hasLabel && !!max && (
         <div className="cow-plate-bar__label">

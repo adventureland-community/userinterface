@@ -20,6 +20,8 @@ export type TTheme = {
   UnitVitals?: (props: VitalsColumnProps) => any;
   /** inside of a character's button in the bottom strip */
   CharacterHud?: (props: TCharacterHudProps) => any;
+  /** image address of a skin's icon without its black backdrop; rejects when there is none */
+  cutIconUrl?: (skin: string) => Promise<string>;
   combatText?: TCombatTextTheme;
   nameplate?: TNameplateTheme;
 };

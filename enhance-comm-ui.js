@@ -9532,14 +9532,14 @@ ${fightHoverTip(src)}`
       }
     }
   }
-  function underChipBuffMaxVisible(mode) {
+  function underChipBuffMaxVisible(mode, fullMax = PARTY_BUFF_DEFAULT_MAX) {
     switch (mode) {
       case "compact":
         return PARTY_BUFF_COMPACT_MAX;
       case "all":
       case "auto":
       case "observed":
-        return PARTY_BUFF_DEFAULT_MAX;
+        return fullMax;
       case "shared":
       case "off":
         return 0;
@@ -31681,6 +31681,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var BACKDROP_MAX = 40;
   var images = /* @__PURE__ */ new Map();
   var icons = /* @__PURE__ */ new Map();
+  var iconUrls = /* @__PURE__ */ new Map();
   var sheetCellOf = (skin) => {
     var _a, _b;
     const G = getG();
@@ -31751,6 +31752,17 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     iconContext.globalCompositeOperation = "source-over";
     iconContext.drawImage(art, 1 - left, 1 - top);
     return icon;
+  };
+  var cutIconUrl = (skin) => {
+    const cell = sheetCellOf(skin);
+    if (!cell) return Promise.reject(new Error(`no icon for ${skin}`));
+    if (!iconUrls.has(skin)) {
+      iconUrls.set(
+        skin,
+        loadImage(cell.file).then((image) => cutIcon(image, cell).toDataURL())
+      );
+    }
+    return iconUrls.get(skin);
   };
   var loadIcon = (skin, cell, PIXI) => {
     if (!icons.has(skin)) {
@@ -32206,38 +32218,43 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     placeFloaters
   };
 
-  // src/themes/cow-retro/hooks/useBarRatio.ts
-  var useBarRatio = (value = 0, max = 0) => {
-    const React = getReact();
+  // src/themes/cow-retro/helpers/barSlide.ts
+  var SLIDE_MS = 600;
+  var MIN_SLIDE = 0.01;
+  var nextBarSlide = (last, value, max, now) => {
+    if (last && last.value === value && last.max === max) return last;
     const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
-    const last = React.useRef({ ratio, isRising: false });
-    if (ratio !== last.current.ratio) {
-      last.current = { ratio, isRising: ratio > last.current.ratio };
-    }
+    if (!last || last.max !== max) return { value, max, ratio, from: ratio, startedAt: now };
+    const left = Math.max(0, 1 - (now - last.startedAt) / SLIDE_MS);
+    const shown = last.ratio + (last.from - last.ratio) * left;
+    const isTurning = (ratio - last.ratio) * (last.ratio - last.from) < 0;
+    const isNewStart = isTurning && Math.abs(ratio - last.ratio) >= MIN_SLIDE;
+    const start = isNewStart ? last.ratio : shown;
+    const from = Math.abs(start - ratio) < MIN_SLIDE ? ratio : start;
+    return { value, max, ratio, from, startedAt: now };
+  };
+
+  // src/themes/cow-retro/hooks/useBarSlide.ts
+  var useBarSlide = (value = 0, max = 0) => {
+    const last = getReact().useRef(null);
+    last.current = nextBarSlide(last.current, value, max, Date.now());
     return last.current;
   };
 
   // src/themes/cow-retro/components/PlateBar/index.tsx
-  var PlateBar = ({
-    kind,
-    value,
-    max,
-    hasLabel,
-    hasTrail,
-    children
-  }) => {
-    const { ratio, isRising } = useBarRatio(value, max);
-    const style = { transform: `scaleX(${ratio.toFixed(3)})` };
-    return /* @__PURE__ */ e(
+  var PlateBar = ({ kind, value, max, hasLabel, children }) => {
+    const { ratio, from, startedAt } = useBarSlide(value, max);
+    return /* @__PURE__ */ e("div", { className: `cow-plate-bar is-${kind}` }, /* @__PURE__ */ e("div", { className: "cow-plate-bar__fill", style: { transform: `scaleX(${ratio.toFixed(3)})` } }), from !== ratio && /* @__PURE__ */ e(
       "div",
       {
-        className: `cow-plate-bar is-${kind} ${hasTrail ? "has-trail" : ""} ${isRising ? "is-rising" : ""}`
-      },
-      hasTrail && /* @__PURE__ */ e("div", { className: "cow-plate-bar__twin", style }),
-      /* @__PURE__ */ e("div", { className: "cow-plate-bar__fill", style }),
-      children,
-      hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, Math.max(0, Math.round(value != null ? value : 0)), "/", max)
-    );
+        key: startedAt,
+        className: `cow-plate-bar__slide is-${from > ratio ? "loss" : "gain"}`,
+        style: {
+          left: `${Math.min(from, ratio) * 100}%`,
+          width: `${Math.abs(from - ratio) * 100}%`
+        }
+      }
+    ), children, hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, Math.max(0, Math.round(value != null ? value : 0)), "/", max));
   };
 
   // src/themes/cow-retro/helpers/portraitHtml.ts
@@ -32323,7 +32340,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         size: PORTRAIT_SIZE[isFocused ? "focused" : "idle"],
         color: resolveClassColor(character.ctype)
       }
-    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp, hasTrail: true }), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp, hasTrail: true }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_a = entity.hp) != null ? _a : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_c = (_b = entity == null ? void 0 : entity.level) != null ? _b : character.level) != null ? _c : "?"), /* @__PURE__ */ e(
+    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp }), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_a = entity.hp) != null ? _a : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_c = (_b = entity == null ? void 0 : entity.level) != null ? _b : character.level) != null ? _c : "?"), /* @__PURE__ */ e(
       "span",
       {
         className: `cow-character-hud__server ${character.isOnOtherServer ? "is-other" : ""}`
@@ -32510,7 +32527,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   }
   function VitalsColumn(props) {
     const themed = activeTheme().UnitVitals;
-    if (themed) return e(themed, props);
+    if (themed) return e(themed, { ...props, key: props.entityId });
     const {
       hp,
       maxHp,
@@ -33499,24 +33516,32 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var PLATE_BAR_STYLES = `
 .cow-plate-bar {
   position: relative;
-  overflow: hidden;
   background: #47484c;
   border-radius: 3px;
 }
 .cow-plate-bar.is-hp { --fill: var(--cow-hp-fill); }
 .cow-plate-bar.is-mp { --fill: var(--cow-mp-fill); }
 .cow-plate-bar.is-monster { --fill: var(--cow-monster); }
-.cow-plate-bar__twin, .cow-plate-bar__fill {
+.cow-plate-bar__fill {
   position: absolute;
   inset: 0;
-  /* not width: that would lay out and repaint the page in every frame of every bar */
+  background: var(--fill);
+  border-radius: inherit;
+  /* not width: that would lay out the page on every hit */
   transform-origin: 0 0;
 }
-.cow-plate-bar__twin { background: #fff; transition: transform 600ms ease-out; }
-/* a drop snaps; only a gain fills slowly */
-.cow-plate-bar__fill { background: var(--fill); }
-.is-rising > .cow-plate-bar__twin { background: var(--fill); opacity: 0.5; transition: none; }
-.has-trail.is-rising > .cow-plate-bar__fill { transition: transform 600ms ease-out; }
+/* what a hit took, in white, or a heal gave, as a fill still faded */
+.cow-plate-bar__slide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* clipped in steps, not a smooth transform: that gives every moving bar its own GPU layer */
+  clip-path: var(--gone);
+  animation: cow-bar-slide ${SLIDE_MS}ms steps(12);
+}
+.cow-plate-bar__slide.is-loss { --gone: inset(0 100% 0 0); background: #fff; }
+.cow-plate-bar__slide.is-gain { --gone: inset(0 0 0 100%); background: rgb(71 72 76 / 0.5); }
+@keyframes cow-bar-slide { from { clip-path: inset(0); } to { clip-path: var(--gone); } }
 
 /* damage and heals still in the air */
 .cow-plate-bar__ghost { position: absolute; top: 0; bottom: 0; }
@@ -33535,7 +33560,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   ${TEXT_OUTLINE}
 }
 @media (prefers-reduced-motion: reduce) {
-  .cow-plate-bar > .cow-plate-bar__twin, .cow-plate-bar > .cow-plate-bar__fill { transition: none; }
+  .cow-plate-bar__slide { animation: none; }
 }
 `;
 
@@ -33663,24 +33688,76 @@ ${THEME} #comm-ui:not([data-viewport="phone"]) .comm-pos-targetFrame {
 ${THEME} .comm-pos-players { max-width: min(648px, 100vw) !important; }
 `;
   var EFFECTS = `
-${THEME} .comm-fx-icon:not(.is-dense) > div:first-child > div {
-  background-color: #000 !important;
-  border-color: #000 !important;
-  border-radius: 3px;
-}
-${THEME} .comm-fx-icon.is-debuff:not(.is-dense) > div:first-child > div {
-  border-color: var(--cow-monster) !important;
-}
-${THEME} .comm-fx-icon [class*="skidloader"] { background-color: var(--cow-accent) !important; }
+/*
+ * An effect is a round tile in a ring that runs out, with an arrow up for a buff and down for a
+ * debuff. 32px wide around a 22px icon: THEMED_FX_PITCH in Players.ts counts on it.
+ */
+${THEME} .comm-fx-row { min-height: 0 !important; overflow: visible !important; }
+${THEME} .comm-fx-icon { padding-right: 2px; overflow: visible !important; }
+/* the tooltip has the exact time */
 ${THEME} .comm-fx-ms,
-${THEME} .comm-fx-overflow {
-  background: #000 !important;
-  border-color: transparent !important;
-  border-radius: 3px;
+${THEME} .comm-fx-icon [class*="skidloader"] { display: none !important; }
+${THEME} .comm-fx-icon img { opacity: 1 !important; }
+${THEME} .comm-fx-icon > div:first-child > div {
+  border: 1px solid transparent !important;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, #000 calc(100% - 3px), transparent calc(100% - 2.5px)) border-box,
+    conic-gradient(#ff9d1e calc(var(--fx-left, 1) * 1turn), #47484c 0) border-box !important;
 }
-${THEME} .comm-fx-overflow { color: var(--cow-accent) !important; }
+/* the client's own box in it, and the icon in that */
+${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] {
+  inset: 0 !important;
+  display: grid;
+  place-items: center;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+}
+${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] > div { clip-path: circle(55%); }
+/* in a boss bar there is no room around the icon, so it shrinks into its ring */
+${THEME} .comm-fx-icon.is-dense > div:first-child > div { border: 0 !important; }
+${THEME} .comm-fx-icon.is-dense > div:first-child > div > div[style*="overflow"] > div { scale: 0.72; }
+${THEME} .comm-fx-icon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 8px;
+  background: #35e04a;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+${THEME} .comm-fx-icon.is-debuff::after {
+  background: var(--cow-monster);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+/* stacks or burn damage: centered, as a wide font makes it wider than its icon */
+${THEME} .comm-fx-icon .iqui.is-compact {
+  right: auto;
+  bottom: -2px;
+  left: 50%;
+  padding: 0 1px;
+  background: #000;
+  border: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  transform: translateX(-50%);
+}
+/* as tall and as round as the icons beside it */
+${THEME} .comm-fx-overflow {
+  min-width: 30px !important;
+  height: 30px !important;
+  padding: 0 3px;
+  background: #000 !important;
+  border: 0 !important;
+  border-radius: 15px;
+  color: var(--cow-accent) !important;
+  font-size: 12px !important;
+}
+${THEME} .comm-fx-row.is-inline .comm-fx-overflow { min-width: 26px !important; height: 26px !important; }
 /* the stripe keeps the colour that tells how bad it is */
-${THEME} .comm-ctrl-badge {
+${THEME} .comm-ctrl-badge:not(.is-bare) {
   background: #000 !important;
   border-width: 0 0 0 4px !important;
   border-radius: 3px;
@@ -34370,7 +34447,6 @@ ${THEME3} .ecu-btn.is-on { background: var(--cow-accent); color: var(--cow-ink);
   var PANELS = `
 ${THEME3} .ecu-map-info,
 ${THEME3} .ecu-roster-party-name,
-${THEME3} .comm-pos-serverInfo button,
 ${THEME3} .comm-pos-toggles button,
 ${THEME3} .comm-pos-threat,
 ${THEME3} .comm-bag-panel,
@@ -34449,6 +34525,7 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
     styles: STYLES,
     UnitVitals,
     CharacterHud,
+    cutIconUrl,
     combatText,
     nameplate
   };
@@ -39145,7 +39222,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-19T15:50:02.885Z" : "unknown";
+    const builtAt = true ? "2026-12-19T16:19:20.840Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -73899,15 +73976,30 @@ html.ecu-phone-dock-on body {
   function ControlIcon(props) {
     const React = getReact();
     const ref = React.useRef(null);
-    const { state: state3, iconSize } = props;
+    const { state: state3, iconSize, bare } = props;
     React.useEffect(() => {
       const el = ref.current;
       if (!el) return;
-      paintItemContainerIcon(el, state3.skin, iconSize);
-      return () => {
-        if (el) el.innerHTML = "";
+      let alive = true;
+      const paintStock = () => {
+        if (alive) paintItemContainerIcon(el, state3.skin, iconSize, { bare });
       };
-    }, [state3.skin, state3.label, iconSize]);
+      const cut = bare ? activeTheme().cutIconUrl : void 0;
+      if (cut) {
+        cut(state3.skin).then((url) => {
+          if (!alive) return;
+          const img = document.createElement("img");
+          img.src = url;
+          img.alt = state3.label;
+          img.style.cssText = `display:block;width:${iconSize}px;height:${iconSize}px;object-fit:contain;image-rendering:pixelated`;
+          el.replaceChildren(img);
+        }).catch(paintStock);
+      } else paintStock();
+      return () => {
+        alive = false;
+        el.innerHTML = "";
+      };
+    }, [state3.skin, state3.label, iconSize, bare]);
     return e("div", {
       ref,
       className: "comm-ctrl-icon",
@@ -73926,6 +74018,7 @@ html.ecu-phone-dock-on body {
     const {
       states,
       compact = false,
+      bare = false,
       entity = null,
       aggroMobs = []
     } = props;
@@ -73964,7 +74057,7 @@ html.ecu-phone-dock-on body {
           "div",
           {
             key,
-            className: "comm-ctrl-badge" + (state3.kind === "fear" ? ` is-fear is-${state3.level}` : ` is-hardcc is-${state3.id}`),
+            className: "comm-ctrl-badge" + (state3.kind === "fear" ? ` is-fear is-${state3.level}` : ` is-hardcc is-${state3.id}`) + (bare ? " is-bare" : ""),
             onMouseEnter: tipHandlers.onMouseEnter,
             onMouseMove: tipHandlers.onMouseMove,
             onMouseLeave: tipHandlers.onMouseLeave,
@@ -73973,10 +74066,10 @@ html.ecu-phone-dock-on body {
               alignItems: "center",
               gap: tight ? "3px" : "5px",
               flex: "0 0 auto",
-              padding: tight ? "1px 4px 1px 2px" : "2px 8px 2px 3px",
+              padding: bare ? 0 : tight ? "1px 4px 1px 2px" : "2px 8px 2px 3px",
               boxSizing: "border-box",
-              background: state3.background,
-              border: `${tight ? 1 : 2}px solid ${state3.border}`,
+              background: bare ? "none" : state3.background,
+              border: bare ? 0 : `${tight ? 1 : 2}px solid ${state3.border}`,
               color: state3.color,
               fontSize: tight ? TYPE.micro : TYPE.badge,
               lineHeight: 1,
@@ -73986,8 +74079,8 @@ html.ecu-phone-dock-on body {
               maxHeight: "100%"
             }
           },
-          e(ControlIcon, { state: state3, iconSize }),
-          e(
+          e(ControlIcon, { state: state3, iconSize, bare }),
+          bare ? null : e(
             "span",
             {
               style: {
@@ -74147,7 +74240,7 @@ html.ecu-phone-dock-on body {
   // src/ui/chrome/AggroSpark.ts
   function AggroSpark(props) {
     const React = getReact();
-    const { count, className, mobs = [], owner, ownerId, ownerName } = props;
+    const { count, className, mobs = [], owner, ownerId, ownerName, states = [] } = props;
     if (!(count > 0)) return null;
     const tipKey = aggroCooltipKey(ownerId != null ? String(ownerId) : "anon");
     const tipHandlers = aggroCooltipHandlers(
@@ -74185,6 +74278,7 @@ html.ecu-phone-dock-on body {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          gap: "3px",
           background: "#8a1e1e",
           border: "1px solid #e05555",
           color: "#ffd0d0",
@@ -74195,7 +74289,14 @@ html.ecu-phone-dock-on body {
           pointerEvents: "auto"
         }
       },
-      String(count)
+      String(count),
+      states.length ? e(ControlBadge, {
+        states,
+        compact: true,
+        bare: true,
+        entity: owner,
+        aggroMobs: mobs
+      }) : null
     );
   }
 
@@ -74513,17 +74614,30 @@ html.ecu-phone-dock-on body {
   function effectCooltipKey(entityId, effectId) {
     return `fx:${entityId}::${effectId}`;
   }
+  function effectIconHtml(effect, id, name) {
+    if (effect.type === "skill") return skillIconHtml(id, COOLTIP_ICON);
+    return gameIconHtml(id, {
+      kind: "condition",
+      size: COOLTIP_ICON,
+      skin: effect.skin,
+      title: name
+    });
+  }
+  function effectListCooltipHtml(effects, showOwner = false) {
+    const lines = effects.map((effect) => {
+      const m = buildEffectTipModel(effect, effect.entity, effect.ms);
+      const facts = [
+        m.kind,
+        showOwner && String(effect.entity.name || effect.entity.id),
+        formatDurationCompact((effect.ms || 0) / 1e3)
+      ].filter(Boolean);
+      return `<div class="line"><span class="ecu-cooltip-mob-label">${effectIconHtml(effect, m.id, m.name)} ${escapeCooltipHtml(m.name)}</span><b>${escapeCooltipHtml(facts.join(" \xB7 "))}</b></div>`;
+    });
+    return `<h4>${effects.length} more</h4>` + lines.join("");
+  }
   function effectCooltipHtml(args) {
     const m = buildEffectTipModel(args.effect, args.entity, args.remainingMs);
-    const icon = args.effect.type === "skill" ? skillIconHtml(m.id, COOLTIP_ICON) : (
-      // Citizen auras have no G.conditions entry — use live/BuiltEffect skin.
-      gameIconHtml(m.id, {
-        kind: "condition",
-        size: COOLTIP_ICON,
-        skin: args.effect.skin,
-        title: m.name
-      })
-    );
+    const icon = effectIconHtml(args.effect, m.id, m.name);
     const huntIcon = m.target ? monsterIconHtml(m.target.mtype, COOLTIP_MONSTER_ICON, m.target.name) : "";
     const lines = [
       `<h4>${icon}${huntIcon ? ` ${huntIcon}` : ""} ${escapeCooltipHtml(m.name)} <span style="color:#9aa8bc;font-size:0.9em">(${escapeCooltipHtml(m.kind)})</span></h4>`
@@ -74762,6 +74876,7 @@ html.ecu-phone-dock-on body {
             id: condition,
             skin: def.skin,
             ms: actual.ms,
+            duration: def.duration,
             stacks: typeof actual.s === "number" ? actual.s : void 0,
             intensity: typeof actual.intensity === "number" ? actual.intensity : void 0,
             charges: typeof actual.c === "number" ? actual.c : void 0,
@@ -74785,6 +74900,7 @@ html.ecu-phone-dock-on body {
         id: condition,
         skin,
         ms: actual.ms,
+        duration: prop == null ? void 0 : prop.duration,
         stacks: typeof actual.s === "number" ? actual.s : void 0,
         intensity: typeof actual.intensity === "number" ? actual.intensity : void 0,
         charges: typeof actual.c === "number" ? actual.c : void 0,
@@ -75039,7 +75155,8 @@ html.ecu-phone-dock-on body {
     const paintedRef = React.useRef({
       text: "",
       color: "",
-      show: false
+      show: false,
+      left: ""
     });
     const {
       effect,
@@ -75092,6 +75209,12 @@ html.ecu-phone-dock-on body {
       const text = show && remaining > 0 ? formatDurationCompact(remaining / 1e3) : "";
       const color = remaining <= 5e3 ? "#ffcc66" : "#e8e8e8";
       const painted = paintedRef.current;
+      const full = Math.max(ef.duration || 0, peakRemainRef.current, remaining);
+      const left = ends > 0 ? (remaining / full).toFixed(2) : "1";
+      if (wrapRef.current && painted.left !== left) {
+        painted.left = left;
+        wrapRef.current.style.setProperty("--fx-left", left);
+      }
       const label = labelRef.current;
       if (label) {
         if (painted.text !== text) {
@@ -75112,11 +75235,18 @@ html.ecu-phone-dock-on body {
       refreshEffectCooltip(cooltipKey);
     };
     const paintIcon = () => {
+      var _a, _b;
       const el = iconRef.current;
       if (!el) return;
       paintItemContainerIcon(el, effect.skin, iconSize, {
         bare: bareIcon
       });
+      const img = el.querySelector("img");
+      if (!img) return;
+      (_b = (_a = activeTheme()).cutIconUrl) == null ? void 0 : _b.call(_a, effect.skin).then((url) => {
+        img.style.cssText = "display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated";
+        img.src = url;
+      }).catch(() => void 0);
     };
     const hideTint = () => {
       const el = iconRef.current;
@@ -75356,6 +75486,51 @@ html.ecu-phone-dock-on body {
     );
   }
 
+  // src/ui/chrome/EffectsOverflow.ts
+  function EffectsOverflow(props) {
+    const React = getReact();
+    const themed = !!activeTheme().UnitVitals;
+    const { tipKey, title, hidden, iconSize, fontSize } = props;
+    const propsRef = React.useRef(props);
+    propsRef.current = props;
+    React.useEffect(() => refreshCooltip(tipKey));
+    React.useEffect(() => () => dismissCooltip(tipKey), [tipKey]);
+    return e(
+      "div",
+      {
+        className: "comm-fx-overflow",
+        ...themed ? {
+          "aria-label": title,
+          ...cooltipHandlers(
+            tipKey,
+            () => effectListCooltipHtml(
+              propsRef.current.hidden,
+              propsRef.current.showOwner
+            )
+          )
+        } : { title },
+        style: {
+          flex: "0 0 auto",
+          minWidth: `${Math.max(22, iconSize - 4)}px`,
+          height: `${iconSize}px`,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "rgba(20,20,20,0.9)",
+          border: "1px solid #555",
+          color: "#ccc",
+          fontSize,
+          lineHeight: 1,
+          ...PIXEL_TEXT,
+          cursor: themed ? "help" : "default",
+          boxSizing: "border-box",
+          pointerEvents: "auto"
+        }
+      },
+      `+${hidden.length}`
+    );
+  }
+
   // src/ui/chrome/EffectsRow.ts
   var ICON_SIZE2 = 22;
   function EffectsRow(props) {
@@ -75436,32 +75611,14 @@ html.ecu-phone-dock-on body {
           bareIcon: inline
         });
       }),
-      overflow > 0 ? e(
-        "div",
-        {
-          key: `${entityId}-overflow`,
-          className: "comm-fx-overflow",
-          title: overflowTitle,
-          style: {
-            flex: "0 0 auto",
-            minWidth: `${Math.max(22, iconSize - 4)}px`,
-            height: `${iconSize}px`,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(20,20,20,0.9)",
-            border: "1px solid #555",
-            color: "#ccc",
-            fontSize: compact ? TYPE.badge : TYPE.secondary,
-            lineHeight: 1,
-            ...PIXEL_TEXT,
-            cursor: "default",
-            boxSizing: "border-box",
-            pointerEvents: "auto"
-          }
-        },
-        `+${overflow}`
-      ) : null
+      overflow > 0 ? e(EffectsOverflow, {
+        key: `${entityId}-overflow`,
+        tipKey: `fx-more:${entityId}`,
+        title: overflowTitle,
+        hidden: hidden.map((ef) => ({ ...ef, entity: props.entity })),
+        iconSize,
+        fontSize: compact ? TYPE.badge : TYPE.secondary
+      }) : null
     );
   }
 
@@ -75536,31 +75693,14 @@ html.ecu-phone-dock-on body {
           iconSize
         });
       }),
-      overflow > 0 ? e(
-        "div",
-        {
-          className: "comm-fx-overflow",
-          title: overflowTitle,
-          style: {
-            flex: "0 0 auto",
-            minWidth: `${Math.max(22, iconSize - 4)}px`,
-            height: `${iconSize}px`,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(20,20,20,0.9)",
-            border: "1px solid #555",
-            color: "#ccc",
-            fontSize: TYPE.countBadge,
-            lineHeight: 1,
-            ...PIXEL_TEXT,
-            cursor: "default",
-            boxSizing: "border-box",
-            pointerEvents: "auto"
-          }
-        },
-        `+${overflow}`
-      ) : null
+      overflow > 0 ? e(EffectsOverflow, {
+        tipKey: `fx-more:shared:${String(props.members[0].id)}`,
+        title: overflowTitle,
+        hidden,
+        iconSize,
+        fontSize: TYPE.countBadge,
+        showOwner: true
+      }) : null
     );
   }
 
@@ -75699,6 +75839,7 @@ html.ecu-phone-dock-on body {
   // src/ui/frames/Players.ts
   var THEMED_CHIP_WIDTH = 210;
   var THEMED_MAX_COLS = 3;
+  var THEMED_FX_PITCH = 35;
   var PHONE_CHIP_WIDTH = 152;
   var PHONE_MAX_COLS = 2;
   function chipRowMaxWidth(chipW, cols) {
@@ -75747,13 +75888,17 @@ html.ecu-phone-dock-on body {
     const outlineState = { hasAggro, controlTint, observed, selected };
     const outline = chipOutline(outlineState);
     const themed = !!activeTheme().UnitVitals;
+    const aggroStates = themed ? controlStates.filter((state3) => state3.kind === "fear") : [];
+    const nameStates = controlStates.filter(
+      (state3) => !themed || state3.kind !== "fear"
+    );
     const nameCluster = [
       e(InspectButton, { key: "inspect", entity: player, compact: true }),
       e(NameWithControl, {
         key: "name",
         className: "ecu-chip-namecluster",
         name: themed ? String(player.id) : `${(_a = player.level) != null ? _a : ""} ${player.id}`,
-        states: controlStates,
+        states: nameStates,
         compact: true,
         iconSize: 16,
         entity: player,
@@ -75765,7 +75910,10 @@ html.ecu-phone-dock-on body {
       ctx.visibleChipCount,
       observed
     );
-    const maxVisible = underChipBuffMaxVisible(ctx.buffMode);
+    const maxVisible = underChipBuffMaxVisible(
+      ctx.buffMode,
+      themed ? Math.floor(ctx.chipWidth / THEMED_FX_PITCH) - 1 : void 0
+    );
     const tipKey = unitCooltipKey(pid);
     const tipHandlers = unitCooltipHandlers(
       tipKey,
@@ -75881,7 +76029,8 @@ html.ecu-phone-dock-on body {
           mobs: aggroMobs,
           owner: player,
           ownerId: pid,
-          ownerName: String(player.name || player.id)
+          ownerName: String(player.name || player.id),
+          states: aggroStates
         }),
         themed ? null : e(
           "div",
@@ -77921,7 +78070,8 @@ html.ecu-phone-dock-on body {
           return e(
             "div",
             {
-              key: group.key,
+              // Not group.key: it changes with the HP, and a new row forgets what its bar was showing.
+              key: focus.id,
               title: target ? `${mobName} \u2192 ${target}` : void 0,
               style: {
                 position: "relative",
@@ -81035,6 +81185,10 @@ ${ESTIMATE_HINT}`,
     const controlStates = getControlStates(entity, aggroMobs);
     const controlTint = controlBorderTint(controlStates);
     const themed = !!activeTheme().UnitVitals;
+    const aggroStates = themed ? controlStates.filter((state3) => state3.kind === "fear") : [];
+    const nameStates = controlStates.filter(
+      (state3) => !themed || state3.kind !== "fear"
+    );
     const boxTint = themed ? void 0 : controlTint;
     const aggroCount = aggroMobs.length;
     const dead = isActuallyDead(entity);
@@ -81054,7 +81208,7 @@ ${ESTIMATE_HINT}`,
     );
     const nameCluster = e(NameWithControl, {
       name,
-      states: controlStates,
+      states: nameStates,
       compact: false,
       // Keep fear/CC icons inside the fixed HP track so overlay buff timers
       // do not jump under neighboring panels when control appears.
@@ -81245,7 +81399,8 @@ ${ESTIMATE_HINT}`,
         mobs: aggroMobs,
         owner: entity,
         ownerId: String(entity.id),
-        ownerName: String(entity.name || entity.id)
+        ownerName: String(entity.name || entity.id),
+        states: aggroStates
       }),
       vitals,
       effectsSlot,

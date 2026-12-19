@@ -51,6 +51,8 @@ import { detectViewportProfile } from "../../lib/viewport";
 /** Themed chips carry a portrait; a theme's CSS must let the panel grow to three of them. */
 const THEMED_CHIP_WIDTH = 210;
 const THEMED_MAX_COLS = 3;
+/** A round effect icon with its arrow, and the gap behind it (cow-retro hudStyles). */
+const THEMED_FX_PITCH = 35;
 /** Phone roster — two narrower columns so the world stays visible. */
 const PHONE_CHIP_WIDTH = 152;
 const PHONE_MAX_COLS = 2;
@@ -138,13 +140,20 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
   const outlineState = { hasAggro, controlTint, observed, selected };
   const outline = chipOutline(outlineState);
   const themed = !!activeTheme().UnitVitals;
+  // Fear comes from the mobs on this unit: a themed aggro count shows it.
+  const aggroStates = themed
+    ? controlStates.filter((state) => state.kind === "fear")
+    : [];
+  const nameStates = controlStates.filter(
+    (state) => !themed || state.kind !== "fear",
+  );
   const nameCluster = [
     e(InspectButton, { key: "inspect", entity: player, compact: true }),
     e(NameWithControl, {
       key: "name",
       className: "ecu-chip-namecluster",
       name: themed ? String(player.id) : `${player.level ?? ""} ${player.id}`,
-      states: controlStates,
+      states: nameStates,
       compact: true,
       iconSize: 16,
       entity: player,
@@ -157,7 +166,11 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
     ctx.visibleChipCount,
     observed,
   );
-  const maxVisible = underChipBuffMaxVisible(ctx.buffMode);
+  // As many as fit beside the +N: 5 on a desktop chip, 3 on a phone's.
+  const maxVisible = underChipBuffMaxVisible(
+    ctx.buffMode,
+    themed ? Math.floor(ctx.chipWidth / THEMED_FX_PITCH) - 1 : undefined,
+  );
 
   // Cooltip on HP/MP only — never on the chip root (that stole buff hover).
   const tipKey = unitCooltipKey(pid);
@@ -288,6 +301,7 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
         owner: player,
         ownerId: pid,
         ownerName: String(player.name || player.id),
+        states: aggroStates,
       }),
       themed
         ? null

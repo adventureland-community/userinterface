@@ -1,26 +1,35 @@
 import { TEXT_OUTLINE } from '../../const/styles';
+import { SLIDE_MS } from '../../helpers/barSlide';
 
 export const PLATE_BAR_STYLES = `
 .cow-plate-bar {
   position: relative;
-  overflow: hidden;
   background: #47484c;
   border-radius: 3px;
 }
 .cow-plate-bar.is-hp { --fill: var(--cow-hp-fill); }
 .cow-plate-bar.is-mp { --fill: var(--cow-mp-fill); }
 .cow-plate-bar.is-monster { --fill: var(--cow-monster); }
-.cow-plate-bar__twin, .cow-plate-bar__fill {
+.cow-plate-bar__fill {
   position: absolute;
   inset: 0;
-  /* not width: that would lay out and repaint the page in every frame of every bar */
+  background: var(--fill);
+  border-radius: inherit;
+  /* not width: that would lay out the page on every hit */
   transform-origin: 0 0;
 }
-.cow-plate-bar__twin { background: #fff; transition: transform 600ms ease-out; }
-/* a drop snaps; only a gain fills slowly */
-.cow-plate-bar__fill { background: var(--fill); }
-.is-rising > .cow-plate-bar__twin { background: var(--fill); opacity: 0.5; transition: none; }
-.has-trail.is-rising > .cow-plate-bar__fill { transition: transform 600ms ease-out; }
+/* what a hit took, in white, or a heal gave, as a fill still faded */
+.cow-plate-bar__slide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* clipped in steps, not a smooth transform: that gives every moving bar its own GPU layer */
+  clip-path: var(--gone);
+  animation: cow-bar-slide ${SLIDE_MS}ms steps(12);
+}
+.cow-plate-bar__slide.is-loss { --gone: inset(0 100% 0 0); background: #fff; }
+.cow-plate-bar__slide.is-gain { --gone: inset(0 0 0 100%); background: rgb(71 72 76 / 0.5); }
+@keyframes cow-bar-slide { from { clip-path: inset(0); } to { clip-path: var(--gone); } }
 
 /* damage and heals still in the air */
 .cow-plate-bar__ghost { position: absolute; top: 0; bottom: 0; }
@@ -39,6 +48,6 @@ export const PLATE_BAR_STYLES = `
   ${TEXT_OUTLINE}
 }
 @media (prefers-reduced-motion: reduce) {
-  .cow-plate-bar > .cow-plate-bar__twin, .cow-plate-bar > .cow-plate-bar__fill { transition: none; }
+  .cow-plate-bar__slide { animation: none; }
 }
 `;

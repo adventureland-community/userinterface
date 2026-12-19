@@ -1,7 +1,8 @@
 import { e, getReact } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
-import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { TYPE } from "../../lib/typeScale";
 import { EffectIcon } from "./EffectIcon";
+import { EffectsOverflow } from "./EffectsOverflow";
 import {
   buildEntityEffects,
   stabilizeEffectOrder,
@@ -102,31 +103,14 @@ export function SharedPartyEffects(props: {
       });
     }),
     overflow > 0
-      ? e(
-          "div",
-          {
-            className: "comm-fx-overflow",
-            title: overflowTitle,
-            style: {
-              flex: "0 0 auto",
-              minWidth: `${Math.max(22, iconSize - 4)}px`,
-              height: `${iconSize}px`,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background: "rgba(20,20,20,0.9)",
-              border: "1px solid #555",
-              color: "#ccc",
-              fontSize: TYPE.countBadge,
-              lineHeight: 1,
-              ...PIXEL_TEXT,
-              cursor: "default",
-              boxSizing: "border-box",
-              pointerEvents: "auto",
-            },
-          },
-          `+${overflow}`,
-        )
+      ? e(EffectsOverflow, {
+          tipKey: `fx-more:shared:${String(props.members[0].id)}`,
+          title: overflowTitle,
+          hidden,
+          iconSize,
+          fontSize: TYPE.countBadge,
+          showOwner: true,
+        })
       : null,
   );
 }

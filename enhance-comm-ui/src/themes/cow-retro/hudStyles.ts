@@ -13,24 +13,76 @@ ${THEME} .comm-pos-players { max-width: min(648px, 100vw) !important; }
 
 /** Buffs, debuffs, fear and crowd control, aggro counts */
 const EFFECTS = `
-${THEME} .comm-fx-icon:not(.is-dense) > div:first-child > div {
-  background-color: #000 !important;
-  border-color: #000 !important;
-  border-radius: 3px;
-}
-${THEME} .comm-fx-icon.is-debuff:not(.is-dense) > div:first-child > div {
-  border-color: var(--cow-monster) !important;
-}
-${THEME} .comm-fx-icon [class*="skidloader"] { background-color: var(--cow-accent) !important; }
+/*
+ * An effect is a round tile in a ring that runs out, with an arrow up for a buff and down for a
+ * debuff. 32px wide around a 22px icon: THEMED_FX_PITCH in Players.ts counts on it.
+ */
+${THEME} .comm-fx-row { min-height: 0 !important; overflow: visible !important; }
+${THEME} .comm-fx-icon { padding-right: 2px; overflow: visible !important; }
+/* the tooltip has the exact time */
 ${THEME} .comm-fx-ms,
-${THEME} .comm-fx-overflow {
-  background: #000 !important;
-  border-color: transparent !important;
-  border-radius: 3px;
+${THEME} .comm-fx-icon [class*="skidloader"] { display: none !important; }
+${THEME} .comm-fx-icon img { opacity: 1 !important; }
+${THEME} .comm-fx-icon > div:first-child > div {
+  border: 1px solid transparent !important;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, #000 calc(100% - 3px), transparent calc(100% - 2.5px)) border-box,
+    conic-gradient(#ff9d1e calc(var(--fx-left, 1) * 1turn), #47484c 0) border-box !important;
 }
-${THEME} .comm-fx-overflow { color: var(--cow-accent) !important; }
+/* the client's own box in it, and the icon in that */
+${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] {
+  inset: 0 !important;
+  display: grid;
+  place-items: center;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+}
+${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] > div { clip-path: circle(55%); }
+/* in a boss bar there is no room around the icon, so it shrinks into its ring */
+${THEME} .comm-fx-icon.is-dense > div:first-child > div { border: 0 !important; }
+${THEME} .comm-fx-icon.is-dense > div:first-child > div > div[style*="overflow"] > div { scale: 0.72; }
+${THEME} .comm-fx-icon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 8px;
+  background: #35e04a;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+${THEME} .comm-fx-icon.is-debuff::after {
+  background: var(--cow-monster);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+/* stacks or burn damage: centered, as a wide font makes it wider than its icon */
+${THEME} .comm-fx-icon .iqui.is-compact {
+  right: auto;
+  bottom: -2px;
+  left: 50%;
+  padding: 0 1px;
+  background: #000;
+  border: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  transform: translateX(-50%);
+}
+/* as tall and as round as the icons beside it */
+${THEME} .comm-fx-overflow {
+  min-width: 30px !important;
+  height: 30px !important;
+  padding: 0 3px;
+  background: #000 !important;
+  border: 0 !important;
+  border-radius: 15px;
+  color: var(--cow-accent) !important;
+  font-size: 12px !important;
+}
+${THEME} .comm-fx-row.is-inline .comm-fx-overflow { min-width: 26px !important; height: 26px !important; }
 /* the stripe keeps the colour that tells how bad it is */
-${THEME} .comm-ctrl-badge {
+${THEME} .comm-ctrl-badge:not(.is-bare) {
   background: #000 !important;
   border-width: 0 0 0 4px !important;
   border-radius: 3px;

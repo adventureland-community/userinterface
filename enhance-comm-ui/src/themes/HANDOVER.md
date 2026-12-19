@@ -42,7 +42,7 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 | What | Where |
 |---|---|
 | Colours, strip layout, restyled stock panels | `styles.ts` |
-| Bar with the white trail, and the face beside it (shared by strip and unit frames) | `components/PlateBar`, `PlateFace` |
+| Bar with the sliding loss or gain, and the face beside it (shared by strip and unit frames) | `components/PlateBar`, `PlateFace` |
 | Dialogs, mail, market, bank, command, chat, paperdoll, menus, window title bars: lists of classes by role | `panelStyles.ts` |
 | Meters, buffs and debuffs, aggro count, timeline, farm, minimap, info chips, bag, item badges | `hudStyles.ts` |
 | Chart colours and font, which a canvas cannot take from CSS | `src/ui/meter/chartSkin.ts` |
@@ -60,8 +60,9 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 - **Strip:** follows a Zenless Zone Zero screenshot. One slanted black plate, the watched character first (A B C D, watching C, becomes C D A B), MP set into the lower right of HP, HP digits in a foot. Faces look sideways, centered, with the head over the plate's top edge. The name is over the plate; level and server are under it, for the watched one in the gap beside its foot.
 - **One bar everywhere:** party, player, target, enemies, bosses and threat use the strip's slanted plate, with HP green to yellow and MP violet. A size is a handful of CSS variables in `components/UnitVitals/styles.ts`.
 - **Map names:** a slanted tag in the class's colour for own characters; outlined text for others, underlined in green while online. "Online" is the stock client's own sign: a player who is not AFK.
-- **Only the character strip's bars slide (`hasTrail`):** a fight moves every bar all the time, and sliding all of them nearly halved the frame rate. They animate `transform`, never `width`, which would also lay out the page in every frame.
-- **Aggro count** sits on the left end of the HP bar. In the corner it covered the name and its status badge.
+- **Every bar slides, by the amount lost or gained:** the fill snaps, and one sliver as wide as the change shrinks over it (`helpers/barSlide.ts`). A fight moves every bar all the time, so keep it cheap: the sliver's `clip-path` moves in 12 steps. With 60 bars moving on an Intel UHD that took 2 ms a frame, a smooth `transform` 6, the former full-width twin 10. Rows need a key that outlives a hit, or the slide is lost.
+- **Aggro count** sits on the left end of the HP bar. In the corner it covered the name and its status badge. Fear (the pumpkin) is an icon inside it, not a badge after the name.
+- **Buffs and debuffs** are art cut off its black backdrop (`cutIconUrl`), on a round tile in an orange ring that runs out (`--fx-left`, set by `EffectIcon`), with a green arrow up for a buff and a red one down for a debuff. No time under them: the tooltip has it. A party chip shows as many as fit beside the `+N` (5 on a desktop), and the `+N` lists the rest on hover.
 - **Minimap** is round, with its name on a slanted tag above it. Info chips (server, events, map, farm) have a slanted plate behind upright text.
 - **Heavy font** is for headings, buttons and short labels. Mail, market, bank and dialogs keep their own font for what is read in lines, as Arial Black is too wide for tables.
 - **Enemy rows** show whom a mob is after, not its name; the portrait says what it is.

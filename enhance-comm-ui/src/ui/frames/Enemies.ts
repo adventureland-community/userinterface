@@ -203,7 +203,8 @@ export function Enemies(props: EnemiesProps): any {
         return e(
           "div",
           {
-            key: group.key,
+            // Not group.key: it changes with the HP, and a new row forgets what its bar was showing.
+            key: focus.id,
             title: target ? `${mobName} → ${target}` : undefined,
             style: {
               position: "relative",

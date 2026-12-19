@@ -1,7 +1,8 @@
 import { getReact, e } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
-import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { TYPE } from "../../lib/typeScale";
 import { EffectIcon } from "./EffectIcon";
+import { EffectsOverflow } from "./EffectsOverflow";
 import {
   buildEntityEffects,
   stabilizeEffectOrder,
@@ -141,32 +142,14 @@ export function EffectsRow(props: EffectsRowProps): any {
       });
     }),
     overflow > 0
-      ? e(
-          "div",
-          {
-            key: `${entityId}-overflow`,
-            className: "comm-fx-overflow",
-            title: overflowTitle,
-            style: {
-              flex: "0 0 auto",
-              minWidth: `${Math.max(22, iconSize - 4)}px`,
-              height: `${iconSize}px`,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background: "rgba(20,20,20,0.9)",
-              border: "1px solid #555",
-              color: "#ccc",
-              fontSize: compact ? TYPE.badge : TYPE.secondary,
-              lineHeight: 1,
-              ...PIXEL_TEXT,
-              cursor: "default",
-              boxSizing: "border-box",
-              pointerEvents: "auto",
-            },
-          },
-          `+${overflow}`,
-        )
+      ? e(EffectsOverflow, {
+          key: `${entityId}-overflow`,
+          tipKey: `fx-more:${entityId}`,
+          title: overflowTitle,
+          hidden: hidden.map((ef) => ({ ...ef, entity: props.entity })),
+          iconSize,
+          fontSize: compact ? TYPE.badge : TYPE.secondary,
+        })
       : null,
   );
 }
