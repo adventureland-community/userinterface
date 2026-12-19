@@ -122,7 +122,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "0.22.0",
     date: "2026-12-19",
     summary:
-      "Themes, starting with Cow Retro, plus combat text polish: class-colored digs, AoE totals, and heals above the spray.",
+      "Themes, starting with Cow Retro.",
     highlights: [
       {
         label: "Themes",
@@ -136,14 +136,23 @@ export const CHANGELOG: ChangelogEntry[] = [
           "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons that never overlaps. Opacity and fade-out are under Settings → Drawings → Combat text.",
         kind: "feature",
       },
-      {
-        label: "Compact AoE packs",
-        detail:
-          "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings → Drawings → Combat text → AoE blasts.",
-        kind: "improve",
-      },
     ],
     items: [
+      {
+        label: "Watched character highlight",
+        detail:
+          "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
+    id: "0.21.1",
+    title: "0.21.1",
+    date: "2026-12-19",
+    summary:
+      "Combat text polish — class-colored digs, true AoE compact packs, heals that sit above the spray.",
+    highlights: [
       {
         label: "Class-colored hits",
         detail:
@@ -151,9 +160,9 @@ export const CHANGELOG: ChangelogEntry[] = [
         kind: "feature",
       },
       {
-        label: "Crit & burn",
+        label: "Compact AoE packs",
         detail:
-          "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
+          "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings → Drawings → Combat text → AoE blasts.",
         kind: "improve",
       },
       {
@@ -162,11 +171,13 @@ export const CHANGELOG: ChangelogEntry[] = [
           "Heal floats draw above ordinary digs so +HP is not buried under damage fountains.",
         kind: "fix",
       },
+    ],
+    items: [
       {
-        label: "Watched character highlight",
+        label: "Crit & burn",
         detail:
-          "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
-        kind: "fix",
+          "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
+        kind: "improve",
       },
     ],
   },
