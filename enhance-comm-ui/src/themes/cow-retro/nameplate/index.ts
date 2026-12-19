@@ -14,8 +14,9 @@ import { pixiFont } from '../helpers/pixiFont';
 
 // what the stock client paints beside a player's name unless they are away
 const STOCK_ONLINE = 0x6ec344;
-// stock writes names 64 px high and shows them at an eighth
-const STOCK_FONT_SIZE = 64;
+// texels per pixel: one blurs while a name moves, more than two get skipped and thin the letters
+const OVERSAMPLING = 2;
+const MAX_FONT_SIZE = 256;
 
 const INK = 0x0b0d10;
 const INK_CSS = '#0b0d10';
@@ -69,16 +70,33 @@ const removeNameBand = (plate: TGraphics) => {
   return isOnline;
 };
 
+/** Pixels a name gets per map pixel at the current zoom */
+const readZoom = (root: TextNodeLike) => {
+  const { map, renderer } = window as any;
+  const tagScale = Number((root as { scale?: { x?: number } }).scale?.x) || 1;
+  return (Number(map?.scale?.x) || 1) * (Number(renderer?.resolution) || 1) * tagScale;
+};
+
+/**
+ * The font size to draw a text of `size` map pixels with. Stock draws 64 px at any zoom and has the
+ * graphics card shrink it, which skips parts of the letters.
+ */
+export const fontSizeAt = (size: number, zoom: number) =>
+  Math.min(MAX_FONT_SIZE, Math.max(size, Math.round(size * zoom * OVERSAMPLING)));
+
 /** Restyles a text where it stands: an outline makes its box grow around the glyphs */
-const styleText = (text: TText, fill: string, outlineWidth: number) => {
+const styleText = (text: TText, fill: string, outlineWidth: number, zoom: number) => {
   const middle = text.y + textVisualHeight(text) / 2;
-  const unit = Number(text.style.fontSize) / 8 || STOCK_FONT_SIZE / 8;
+  const size = Number(text.style.fontSize) * text.scale.y;
+  const fontSize = fontSizeAt(size, zoom);
+  text.scale.x = text.scale.y = size / fontSize;
   Object.assign(text.style, {
+    fontSize,
     fontFamily: pixiFont(),
     fontWeight: themeFontWeight(),
     fill,
     stroke: INK_CSS,
-    strokeThickness: outlineWidth * unit,
+    strokeThickness: outlineWidth / text.scale.y,
     lineJoin: 'round',
     dropShadow: false,
   });
@@ -110,6 +128,9 @@ const drawTag = (tag: TGraphics, name: TText, middle: number, color: string) => 
     bottom,
     name.x - half,
     bottom,
+    // back to the start, or WebGL leaves out the left side of the outline
+    name.x - half + TAG_SLANT,
+    top,
   ];
   // the fill goes over the outline, which keeps its outer half
   for (const outlineWidth of [2, 0]) {
@@ -160,8 +181,10 @@ export const nameplate: TNameplateTheme = {
     const isOnline = removeNameBand(plate);
     const color = resolveClassColor(ctype);
     if (themeFont() === GAME_FONT) growName(name, labels);
-    labels.forEach((label) => styleText(label, '#ffffff', OUTLINE_WIDTH));
-    const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH);
+    // a zoom rebuilds every name tag, so this one never sees another
+    const zoom = readZoom(root);
+    labels.forEach((label) => styleText(label, '#ffffff', OUTLINE_WIDTH, zoom));
+    const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH, zoom);
     const backdrop = new Graphics();
     if (isOwn) drawTag(backdrop, name, middle, color);
     else if (isOnline) drawOnlineLine(backdrop, name, middle);

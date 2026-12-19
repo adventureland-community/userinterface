@@ -31,7 +31,9 @@ const skinOf = (meta: FloaterMeta) => {
   if (meta.potion) return potionSkin(meta.potion);
   // a ranger's healing arrow is a plain attack, its bow says more
   const isNamedSkill = meta.skill && meta.skill !== 'attack';
-  return isNamedSkill && (meta.icon || meta.blastCount) ? skillSkin(meta.skill!) : undefined;
+  return isNamedSkill && (meta.icon || meta.blastCount || meta.tag)
+    ? skillSkin(meta.skill!)
+    : undefined;
 };
 
 /** The game icons shown before a text, in place of the module's emoji */
@@ -48,11 +50,9 @@ export const formatLabel = (meta: Partial<FloaterMeta>, hasIcon: boolean) => {
   // "👁️ CURSED"
   if (hasIcon && meta.status) label = label.slice(label.indexOf(' ') + 1);
   return label
-    .replace(/(\d+)\u{1F47E} (\S+)/u, (_match, count: string, total: string, at: number) =>
-      [at > 0 ? ' ' : '', `×${count}`, meta.critPack ? ' crit' : '', ` ${total}`].join(''),
-    )
+    // no space after an emoji, which has its own
+    .replace(/(\d+)\u{1F47E} (\S+)/u, `×$1${meta.critPack ? ' crit' : ''} $2`)
     .replace(/ \(\+\d+\)$/, '')
     .replace(/\d{4,}/g, (digits) => Number(digits).toLocaleString('en-US'))
-    .concat(meta.word ? ` ${meta.word}` : '')
     .concat(meta.repeats ? ` ×${meta.repeats + 1}` : '');
 };

@@ -100,6 +100,13 @@ describe("aoePackKey", () => {
     assert.equal(aoePackKey({ source: "cleave" }), null);
   });
 
+  it("keys a volley by its cast, its explosions by their arrow", () => {
+    const volley = { cleave: true, splash: true, volley: true };
+    const arrow = { hid: "r", pid: "a1", source: "5shot" };
+    assert.equal(aoePackKey(arrow, volley), "r:5shot");
+    assert.equal(aoePackKey({ ...arrow, splash: true }, volley), "r:a1");
+  });
+
   it("honours the cleave / splash toggles", () => {
     const off = { cleave: false, splash: false };
     assert.equal(aoePackKey({ hid: "w", source: "cleave", pid: "c" }, off), null);

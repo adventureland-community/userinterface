@@ -7,7 +7,14 @@ export type CombatTextBlastMode = "compact" | "explicit";
 /** AoE total motion: diagonal away from attacker's facing, diagonal alternating, or classic arc. */
 export type CombatTextBlastMotion = "away" | "alternate" | "arc" | "pinned";
 
+/**
+ * How numbers move. fountain: pop up, arc aside and fall. seated: each takes a free spot near
+ * its target and rises slowly, so none overlap.
+ */
+export type CombatTextMotion = "fountain" | "seated";
+
 export type CombatTextPrefs = {
+  motion: CombatTextMotion;
   /** Base PIXI font size before text_quality (NameplateSCT formatting.size). */
   baseSize: number;
   /** Global floater alpha 0–1. */
@@ -47,6 +54,10 @@ export type CombatTextPrefs = {
   packCleave: boolean;
   /** Compact packs include explosion / blast splash (one pack per attack). */
   packSplash: boolean;
+  /** Skill names over their numbers (CLEAVE!). Off = the icon alone. */
+  skillNames: boolean;
+  /** Compact packs include volleys: 3-Shot, 5-Shot, Fan of Knives (one pack per cast). */
+  packVolley: boolean;
   /** Mobs one attack must hit before it packs. */
   packMinTargets: number;
   blastMotion: CombatTextBlastMotion;
@@ -79,6 +90,7 @@ export const COMBAT_TEXT_BASE_SIZE_REF = 14;
  * (Settings → Drawings) for true same-tile stacks.
  */
 export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
+  motion: "fountain",
   baseSize: 10,
   alpha: 0.85,
   fadeShare: 0.28,
@@ -94,6 +106,8 @@ export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
   blastMode: "compact",
   packCleave: true,
   packSplash: true,
+  packVolley: true,
+  skillNames: false,
   packMinTargets: 2,
   blastMotion: "away",
   effectIcons: true,
@@ -109,6 +123,7 @@ export const COMBAT_TEXT_PREFS_CURRENT: CombatTextPrefs = {
 
 /** Dense — smaller type, longer merge; clump merge still opt-in. */
 export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
+  motion: "fountain",
   baseSize: 9,
   alpha: 0.75,
   fadeShare: 0.28,
@@ -124,6 +139,8 @@ export const COMBAT_TEXT_PREFS_QUIET_FARM: CombatTextPrefs = {
   blastMode: "compact",
   packCleave: true,
   packSplash: true,
+  packVolley: true,
+  skillNames: false,
   packMinTargets: 2,
   blastMotion: "away",
   effectIcons: true,
@@ -161,6 +178,7 @@ export function normalizeCombatTextPrefs(
     smallHitsScale = 0.33;
   }
   return {
+    motion: o.motion === "seated" ? "seated" : "fountain",
     baseSize: clamp(Number(o.baseSize), 8, 28),
     alpha: clamp(Number(o.alpha), 0.2, 1),
     fadeShare: clamp(o.fadeShare == null ? d.fadeShare : Number(o.fadeShare), 0, 0.9),
@@ -176,6 +194,8 @@ export function normalizeCombatTextPrefs(
     blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
     packCleave: o.packCleave !== false,
     packSplash: o.packSplash !== false,
+    packVolley: o.packVolley !== false,
+    skillNames: o.skillNames === true,
     packMinTargets: Math.round(
       clamp(o.packMinTargets == null ? d.packMinTargets : Number(o.packMinTargets), 2, 5),
     ),

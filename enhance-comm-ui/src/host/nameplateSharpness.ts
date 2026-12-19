@@ -558,14 +558,16 @@ export function sharpenNameTagTextures(
   }
 
   const profile = detectViewportProfile();
-  const phonePixel = profile === "phone";
+  // A theme draws its glyphs for the zoom itself.
+  const themed = activeTheme().nameplate;
+  const phonePixel = profile === "phone" && !themed;
   const curSx =
     root.scale && typeof root.scale.x === "number" ? root.scale.x : NaN;
   // Counter-scale + bottom-pivot. Re-apply when FOV changes, phone stagger
   // needs a refresh, or the live scale no longer matches the formula (e.g.
   // desktop half-cancel dropped FOV 2 from 2×→1× without an FOV bump).
   if (
-    phonePixel ||
+    profile === "phone" ||
     root.__ecuNameplateFov !== appliedFov ||
     !(curSx === screen)
   ) {
@@ -588,7 +590,7 @@ export function sharpenNameTagTextures(
         bt.scaleMode = modes.nearest;
       }
     }
-    if (isText) {
+    if (isText && !themed) {
       if (typeof node.resolution === "number" && node.resolution !== res) {
         node.resolution = res;
       } else if (typeof node.resolution !== "number") {
@@ -612,7 +614,6 @@ export function sharpenNameTagTextures(
   };
   visit(root);
   const plateCtype = root.__ecuNameplateCtype || ctype;
-  const themed = activeTheme().nameplate;
   if (themed) {
     const owner = root.__ecuNameplateOwnerId;
     themed.dressNameplate(root as TextNodeLike, {

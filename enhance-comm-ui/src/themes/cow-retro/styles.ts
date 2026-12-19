@@ -1,3 +1,4 @@
+import { CHARACTER_DOLL_STYLES } from './components/CharacterDoll/styles';
 import { CHARACTER_HUD_STYLES } from './components/CharacterHud/styles';
 import { NAME_ROW_STYLES } from './components/NameRow/styles';
 import { PLATE_BAR_STYLES } from './components/PlateBar/styles';
@@ -18,6 +19,7 @@ ${THEME} {
   --cow-monster: #ff4f6d;
   --cow-hp-fill: linear-gradient(90deg, #00ff47, #b4f51a 60%, #f4ff00);
   --cow-mp-fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
+  --cow-xp-fill: linear-gradient(90deg, #ff9d2e, #ffe14a);
   --ecu-chart-bg: #0b0d10;
 }
 `;
@@ -154,6 +156,7 @@ export const STYLES = [
   NAME_ROW_STYLES,
   UNIT_VITALS_STYLES,
   CHARACTER_HUD_STYLES,
+  CHARACTER_DOLL_STYLES,
   CHARACTER_STRIP,
   ACTION_BAR,
   PANELS,

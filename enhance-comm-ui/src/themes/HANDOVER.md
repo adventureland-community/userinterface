@@ -2,18 +2,25 @@
 
 ECU can change its look under **Settings → Comm UI → Theme**. `ecu` is the original look and the default. `cow-retro` is the first theme, ported from caracAL's live map (`web/` in the caracAL repo).
 
-State on 2026-12-19, branch `feat/theme/retro-expansion`, version 0.22.0. The first version is commit `124f4c1`. The second round (shared plate bars, fonts, all other widgets, speed) is built into `../enhance-comm-ui.js` but **not committed**.
+State on 2026-12-20, branch `feat/theme/retro-expansion`, version 0.22.0.
+
+| Branch | PR | State |
+|---|---|---|
+| `feature/ecu/combat-text-damage-status` (0.21.1) | #3 into `feature/enhance-comm-ui` | Pushed. It takes in the base, so #3 no longer conflicts |
+| `feat/theme/retro-expansion` (0.22.0) | #4, same base | Pushed: #3 plus the theme |
+
+#3 goes in first; then #4 shows only the theme. A change to #3 is made there and merged in here. Both push to the remote `fork` without force.
+
+The third round: skill numbers kept apart from a crowd's, volley totals, "Number motion" and "Skill names" settings, MAGIPORT!, kills per minute in a hidden tab, open menus on top, the new paperdoll, sharper map names with a whole outline. All of it is built into `../enhance-comm-ui.js`.
 
 The user plays with it on https://adventure.land/hub and reports by screenshot. They confirmed that fights are smooth again and that the aggro number sits right.
 
 ## First thing to do
 
-1. Ask the user how the round minimap and the widgets under "Open" look. They were built from code and not seen.
-2. Commit the second round once the user agrees.
+1. Ask the user how the third round looks. None of it was seen in the game, above all: the paperdoll (where the weapon sits, how strong it glows), map names at several zooms, and skills in a crowded fight.
+2. Ask about the round minimap and the widgets under "Open" too.
 
 To run it, paste the built `enhance-comm-ui.js` from the repo root into Tampermonkey, or install `http://127.0.0.1:3927/dev.user.js` and run `npm run dev`. Keep only one ECU script enabled.
-
-Cow Retro's combat text is built on `feature/ecu/combat-text-damage-status` (`560e66a`), which is merged into this branch.
 
 ## How a theme plugs in
 
@@ -24,7 +31,8 @@ ECU's components ask `activeTheme()` for a part, and draw their own look when th
 | `styles` | CSS, for everything that has a class | `src/host/theme.ts` |
 | `UnitVitals` | Name row and HP / MP bars: unit frames, roster, enemies, bosses, threat | `ui/chrome/VitalsColumn.ts` |
 | `CharacterHud` | Inside of a character's button in the bottom strip | `host/commChrome/characterChips.ts` |
-| `combatText` | Wording, style, icons and position of floating numbers | `host/combatText.ts` |
+| `PaperdollTitle`, `PaperdollFigure` | Name at the top of the paperdoll, and the character beside its gear | `ui/frames/EntityInfo.ts` |
+| `combatText` | Wording, style and icons of floating numbers | `host/combatText.ts` |
 | `nameplate` | Names over the heads on the map | `host/nameplateSharpness.ts` |
 
 `src/host/theme.ts` puts the theme on the page: the `data-ecu-theme` attribute, the CSS, the font variables. It also redraws the strip and the map names when the setting changes.
@@ -49,7 +57,9 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 | Font picker in the settings | `src/ui/frames/settings/ThemeFontRow.ts`, `../helpers/installedFonts.ts` |
 | Portrait, name row, unit frames | `components/Portrait`, `NameRow`, `UnitVitals` |
 | Squad strip | `components/CharacterHud` |
-| Combat text: free spots, wording, icons, white rim | `combatText/helpers/textLayout.ts`, `floaterLabel.ts`, `skinIcon.ts`, `dressFloater.ts` |
+| Combat text: wording, icons, white rim | `combatText/helpers/floaterLabel.ts`, `skinIcon.ts`, `dressFloater.ts` |
+| Combat text, for every theme: free spots ("Own spot"), skill names | `src/host/floaterSeats.ts`, `src/lib/floatTextLayout.ts`, `src/host/hitWords.ts` |
+| Character in the paperdoll, weapon and its glow | `components/CharacterDoll`, `helpers/weaponHtml.ts` |
 | Map names | `nameplate/index.ts` |
 | When a font gets bold (shared by all themes) | `../helpers/themeFontWeight.ts` |
 
@@ -67,6 +77,11 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 - **Heavy font** is for headings, buttons and short labels. Mail, market, bank and dialogs keep their own font for what is read in lines, as Arial Black is too wide for tables.
 - **Enemy rows** show whom a mob is after, not its name; the portrait says what it is.
 - **Names over combat text:** as on caracAL, numbers pass behind the names, and the tag has caracAL's size (8px name, 10px tall). caracAL's `web/` is in `Documents/caracAL`; `E:\caracAL` is a clone without it.
+- **Skills against crowds:** the maintainer (thmsn) asked on #4 to tell real AoE skills (cleave, 5-Shot, explosion) from farming so many mobs that each number cannot pop. Skills get one total per cast and never merge with plain hits. 3-Shot, 5-Shot and Fan of Knives are part of that since 0.22.0; before, each arrow kept its own number. Crowds have the older, opt-in "Clump merge" (same tile only).
+- **Skill names** (CLEAVE!, STAB!) are a setting, off by default: the icon is enough. Off in the ECU theme, which has no skill icons, STAB! stays a callout of its own.
+- **Number motion** is a setting, not part of a theme: Fountain or Own spot. Cow Retro only changes the default.
+- **Magiport** is spelled out in every theme, instead of the client's `M`.
+- **Paperdoll:** the character stands beside its gear as on caracAL, its weapon glowing.
 - **Combat text fade:** `fadeShare` is the part of a text's life spent fading; 0 keeps it solid. `edited` lists the prefs set by hand, which a theme's defaults leave alone.
 - **Combat text outline:** one dark outline in Cow Retro. The ECU theme keeps outlines in the text's own colour; do not mix the two up.
 
@@ -74,9 +89,15 @@ Scope CSS to `html[data-ecu-theme='<id>']`, or to classes only that theme render
 
 - The roster carries no HP. A character out of sight keeps its colours and says "Missing" in place of its bars: grey looked dead.
 - The hub has no `window.character`, so "own numbers" means those of the watched character (`isMe` in `combatText.ts`).
-- Alpha, merge window and the `2X` backdrop use the theme's defaults until the user changes them (`themePrefs`). AoE motion settings do nothing in Cow Retro, and its settings page says so.
+- Motion, alpha, merge window and the `2X` backdrop use the theme's defaults until the user changes them (`themePrefs`). "AoE total motion" only exists for the Fountain motion.
+- A number's `tag` is its skill (`skillWord`, or the client's own shout like STAB!); with names off it is kept without its text, since it also picks the icon. Where an AoE shows a number per mob, only the first has the tag. Numbers merge only with the same tag.
+- **A hidden tab:** the HUD tick stops, and the client updates `entities` only every 15 s. Trackers that must go on take what they need from socket packets (`onMonsters` in `sockets/hub.ts`).
+- **Open menus:** a menu cannot leave the stacking layer of its panel or strip, so `chromeCss.ts` raises that layer while one is open. A new kind of menu goes into that `:has()` list.
+- The paperdoll's body is the client's own `sprite()` HTML; only the weapon is placed by us, for the pose facing the viewer.
 - JSX compiles to `e()` (`jsxFactory` in `tsconfig.json`), because React comes from the page. A `.tsx` file must import `e`. Fragments are not set up.
 - **Text sharpness:** a themed text is drawn at the map's zoom times 1.5 (`textQuality` in `combatText.ts`, at most 5). Shown larger than drawn, it looks blurry.
+- **Name sharpness:** map names are drawn at twice their size on screen (`fontSizeAt` in `nameplate/index.ts`) and rebuilt on every zoom. Stock draws all of them at 64 px, and shrinking that four times or more thins the letters.
+- PIXI's WebGL lines do not close a polygon: repeat its first point, or one side of the outline is missing (`drawTag`).
 - A new combat text stays hidden until the layout gives it a spot, or it flashes on the raw hit point first.
 - Panel CSS is mostly `!important`: it has to beat inline styles and the panels' own later sheets.
 - Skill icons are read back from a canvas, so their sheets must come from the page's own host.
@@ -96,11 +117,12 @@ npx tsx --test $(find tests -name '*.test.ts')   # in Git Bash
 - `npm test` finds no files on Windows with Node 20, since nothing expands its glob. Use the last command above.
 - **The user checks the look in game.** They asked for build and tests only, no screenshots.
 - **Speed:** measured with a staged fight in the overlay (12 mobs, 40 hits a second, changing HP) while switching off one part of the theme at a time by CSS. The overlay forces the slow canvas renderer; define `engine_mode` as `webgl` before the page loads. Last result: Cow Retro 17 to 29 fps, ECU 23 to 40, in a headless Chrome.
-- 1134 of 1135 tests pass. `bankCommands › builds bank_store script` already failed before this work.
+- 1148 of 1149 tests pass. `bankCommands › builds bank_store script` already failed before this work.
 - `disconnectOverlay` can fail when the computer is busy. It passes alone.
 
 ## Open
 
+- No automatic merging for big crowds that are spread out: "Clump merge" only covers mobs on about the same tile. The maintainer may want more.
 - Cow Retro is still a little slower than ECU in a heavy fight.
 - The round minimap cuts off the corners. "Recenter" fits everyone into a square, so someone in a corner can end up outside the circle.
 - The phone's bottom dock keeps ECU's look; only panels are themed there. The phone home screen loads without errors, but themed panels on a phone were not looked at.

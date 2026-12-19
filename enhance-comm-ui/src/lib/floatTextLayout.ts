@@ -1,4 +1,5 @@
-import type { TBox } from '../../../types';
+/** Centered on `x`, standing on `y` */
+export type TBox = { x: number; y: number; w: number; h: number };
 
 /**
  * `important` labels are seated first and may look further for a free spot, `column` ones

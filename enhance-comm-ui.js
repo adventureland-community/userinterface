@@ -1182,6 +1182,7 @@ var EnhanceCommUI = (() => {
   var gameResponseCh = createChannel();
   var lootCh = createChannel();
   var uiCh = createChannel();
+  var monstersCh = createChannel();
   var lastSocket = null;
   var hubStarted = false;
   var pollTimer = null;
@@ -1309,6 +1310,9 @@ var EnhanceCommUI = (() => {
       raw: data
     });
   }
+  function onEntities(data) {
+    if (Array.isArray(data == null ? void 0 : data.monsters)) monstersCh.emit(data.monsters);
+  }
   function onChatLog(data) {
     if (!data) return;
     pushAmbientChat({
@@ -1359,6 +1363,7 @@ var EnhanceCommUI = (() => {
     socket.on("game_response", onGameResponse);
     socket.on("loot", onLoot);
     socket.on("ui", onUi);
+    socket.on("entities", onEntities);
     socket.on("chat_log", onChatLog);
     socket.on("game_chat_log", onGameChatLog);
     socket.on("game_chat", onGameChat);
@@ -1372,6 +1377,7 @@ var EnhanceCommUI = (() => {
   var onGameResponseSubscribe = gameResponseCh.subscribe;
   var onLootSubscribe = lootCh.subscribe;
   var onUiSubscribe = uiCh.subscribe;
+  var onMonsters = monstersCh.subscribe;
   function startSocketHub() {
     if (hubStarted) {
       return () => {
@@ -9679,8 +9685,8 @@ ${fightHoverTip(src)}`
     {
       id: "0.22.0",
       title: "0.22.0",
-      date: "2026-12-19",
-      summary: "Themes, starting with Cow Retro, plus combat text polish: class-colored digs, AoE totals, and heals above the spray.",
+      date: "2026-12-20",
+      summary: "Themes, starting with Cow Retro, named skill totals in combat text, and a farm tracker that keeps counting in a background tab.",
       highlights: [
         {
           label: "Themes",
@@ -9689,35 +9695,70 @@ ${fightHoverTip(src)}`
         },
         {
           label: "Cow Retro",
-          detail: "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons that never overlaps. Opacity and fade-out are under Settings \u2192 Drawings \u2192 Combat text.",
+          detail: "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons. The paperdoll shows the character itself beside its gear, its weapon glowing from +10 on.",
           kind: "feature"
         },
         {
-          label: "Compact AoE packs",
-          detail: "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings \u2192 Drawings \u2192 Combat text \u2192 AoE blasts.",
-          kind: "improve"
+          label: "Skills stand out from the crowd",
+          detail: "Plain hits no longer merge into a skill's number, and 3-Shot, 5-Shot, and Fan of Knives add up to one total per cast, as Cleave does. Turn on Skill names under Settings \u2192 Drawings \u2192 Combat text to also read CLEAVE! or STAB! over them.",
+          kind: "feature"
+        },
+        {
+          label: "Number motion",
+          detail: "Choose how damage numbers move in any theme: Fountain, or Own spot, where none overlap. Opacity and fade-out are beside it, under Settings \u2192 Drawings \u2192 Combat text.",
+          kind: "feature"
         }
       ],
       items: [
+        {
+          label: "Kills per minute in the background",
+          detail: "The farm tracker keeps counting while the hub tab is hidden or its drawing is paused.",
+          kind: "fix"
+        },
+        {
+          label: "Open menus stay on top",
+          detail: "The server list, search suggestions, and other open menus no longer hide behind panels.",
+          kind: "fix"
+        },
+        {
+          label: "Magiport",
+          detail: "The single M over a ported character now reads MAGIPORT!",
+          kind: "improve"
+        },
+        {
+          label: "Watched character highlight",
+          detail: "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
+          kind: "fix"
+        }
+      ]
+    },
+    {
+      id: "0.21.1",
+      title: "0.21.1",
+      date: "2026-12-19",
+      summary: "Combat text polish \u2014 class-colored digs, true AoE compact packs, heals that sit above the spray.",
+      highlights: [
         {
           label: "Class-colored hits",
           detail: "Your party's digs use the attacker's class color; mob hits stay white so sprays stay readable.",
           kind: "feature"
         },
         {
-          label: "Crit & burn",
-          detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
+          label: "Compact AoE packs",
+          detail: "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings \u2192 Drawings \u2192 Combat text \u2192 AoE blasts.",
           kind: "improve"
         },
         {
           label: "Heal layering",
           detail: "Heal floats draw above ordinary digs so +HP is not buried under damage fountains.",
           kind: "fix"
-        },
+        }
+      ],
+      items: [
         {
-          label: "Watched character highlight",
-          detail: "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
-          kind: "fix"
+          label: "Crit & burn",
+          detail: "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
+          kind: "improve"
         }
       ]
     },
@@ -12407,6 +12448,7 @@ ${fightHoverTip(src)}`
   // src/lib/combatTextSettings.ts
   var COMBAT_TEXT_BASE_SIZE_REF = 14;
   var COMBAT_TEXT_PREFS_CURRENT = {
+    motion: "fountain",
     baseSize: 10,
     alpha: 0.85,
     fadeShare: 0.28,
@@ -12422,6 +12464,8 @@ ${fightHoverTip(src)}`
     blastMode: "compact",
     packCleave: true,
     packSplash: true,
+    packVolley: true,
+    skillNames: false,
     packMinTargets: 2,
     blastMotion: "away",
     effectIcons: true,
@@ -12435,6 +12479,7 @@ ${fightHoverTip(src)}`
     edited: []
   };
   var COMBAT_TEXT_PREFS_QUIET_FARM = {
+    motion: "fountain",
     baseSize: 9,
     alpha: 0.75,
     fadeShare: 0.28,
@@ -12450,6 +12495,8 @@ ${fightHoverTip(src)}`
     blastMode: "compact",
     packCleave: true,
     packSplash: true,
+    packVolley: true,
+    skillNames: false,
     packMinTargets: 2,
     blastMotion: "away",
     effectIcons: true,
@@ -12477,6 +12524,7 @@ ${fightHoverTip(src)}`
       smallHitsScale = 0.33;
     }
     return {
+      motion: o.motion === "seated" ? "seated" : "fountain",
       baseSize: clamp2(Number(o.baseSize), 8, 28),
       alpha: clamp2(Number(o.alpha), 0.2, 1),
       fadeShare: clamp2(o.fadeShare == null ? d.fadeShare : Number(o.fadeShare), 0, 0.9),
@@ -12492,6 +12540,8 @@ ${fightHoverTip(src)}`
       blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
       packCleave: o.packCleave !== false,
       packSplash: o.packSplash !== false,
+      packVolley: o.packVolley !== false,
+      skillNames: o.skillNames === true,
       packMinTargets: Math.round(
         clamp2(o.packMinTargets == null ? d.packMinTargets : Number(o.packMinTargets), 2, 5)
       ),
@@ -15052,6 +15102,7 @@ ${fightHoverTip(src)}`
   // src/kpi/sessionKills.ts
   var ATTRIBUTION_MS = 8e3;
   var NEAR_RANGE = 400;
+  var SEEN_MAX = 2e3;
   var mtypeCounts = {};
   var partyKillCounts = {};
   var mtypeTiming = {};
@@ -15067,6 +15118,7 @@ ${fightHoverTip(src)}`
   var playerParty = /* @__PURE__ */ new Map();
   var unsubKill2 = null;
   var unsubDmg = null;
+  var unsubMonsters = null;
   function soloKey2(id, name) {
     return `solo:${name || id}`;
   }
@@ -15191,7 +15243,30 @@ ${fightHoverTip(src)}`
     }
     return void 0;
   }
+  function noteMonsters(monsters) {
+    const now = Date.now();
+    for (const { id, type, target } of monsters) {
+      if (id == null || typeof type !== "string") continue;
+      const key = String(id);
+      const seen = lastSeen.get(key) || { mtype: type };
+      const party = target ? creditedPartyKey(String(target)) : void 0;
+      if (party) {
+        seen.nearAt = now;
+        seen.nearPartyKey = party;
+      }
+      lastSeen.set(key, seen);
+    }
+    for (const key of lastSeen.keys()) {
+      if (lastSeen.size <= SEEN_MAX) break;
+      lastSeen.delete(key);
+    }
+  }
   function handleKill2(ev) {
+    creditKill(ev);
+    blameByTarget.delete(ev.id);
+    lastSeen.delete(ev.id);
+  }
+  function creditKill(ev) {
     var _a, _b, _c;
     const scope = killScope();
     const observingId = getObservingId();
@@ -15217,8 +15292,6 @@ ${fightHoverTip(src)}`
     if (!sessionStartedAt) sessionStartedAt = ev.at;
     recentKillMtypes.push({ mtype, at: ev.at });
     while (recentKillMtypes.length > RECENT_KILL_MAX) recentKillMtypes.shift();
-    blameByTarget.delete(ev.id);
-    lastSeen.delete(ev.id);
   }
   function updateKillContext(entities) {
     const observingId = getObservingId();
@@ -15299,6 +15372,7 @@ ${fightHoverTip(src)}`
   function startSessionKills() {
     if (!unsubKill2) unsubKill2 = onKill(handleKill2);
     if (!unsubDmg) unsubDmg = onDamage(recordDamage);
+    if (!unsubMonsters) unsubMonsters = onMonsters(noteMonsters);
     return () => {
       if (unsubKill2) {
         unsubKill2();
@@ -15307,6 +15381,10 @@ ${fightHoverTip(src)}`
       if (unsubDmg) {
         unsubDmg();
         unsubDmg = null;
+      }
+      if (unsubMonsters) {
+        unsubMonsters();
+        unsubMonsters = null;
       }
     };
   }
@@ -16784,6 +16862,11 @@ ${BOTTOM_CHROME_HIT_TARGETS} {
   pointer-events: auto;
 }
 .ecu-server-dd.is-open .ecu-server-dd-menu { display: block; }
+/* An open menu cannot leave the layer of its strip or panel, so that layer comes up with it. */
+#bottom:has(.ecu-server-dd.is-open) { z-index: 270; }
+#comm-ui .comm-pos-panel:has(.ecu-qsearch-menu, .comm-mail__suggest, .comm-bag-shrine-popover, .comm-pos-wc-menu) {
+  z-index: 105 !important;
+}
 .ecu-server-dd-option {
   appearance: none;
   display: flex;
@@ -31664,6 +31747,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var ICON_GAP = 0.2;
   var REPEAT_MS = 1500;
   var THEME_PREFS = {
+    // each number on a spot of its own, as on caracAL
+    motion: "seated",
     alpha: 1,
     // the longest the module allows: fewer, larger totals
     mergeWindowMs: 500,
@@ -31817,7 +31902,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     if (meta2.icon === LIFESTEAL_EMOJI) return conditionSkin("mlifesteal");
     if (meta2.potion) return potionSkin(meta2.potion);
     const isNamedSkill = meta2.skill && meta2.skill !== "attack";
-    return isNamedSkill && (meta2.icon || meta2.blastCount) ? skillSkin(meta2.skill) : void 0;
+    return isNamedSkill && (meta2.icon || meta2.blastCount || meta2.tag) ? skillSkin(meta2.skill) : void 0;
   };
   var skinsOf = (meta2) => {
     if (meta2.skins) return meta2.skins;
@@ -31829,10 +31914,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     let label = (_a = meta2.raw) != null ? _a : "";
     if (hasIcon && meta2.icon) label = label.replace(meta2.icon, "");
     if (hasIcon && meta2.status) label = label.slice(label.indexOf(" ") + 1);
-    return label.replace(
-      /(\d+)\u{1F47E} (\S+)/u,
-      (_match, count, total, at) => [at > 0 ? " " : "", `\xD7${count}`, meta2.critPack ? " crit" : "", ` ${total}`].join("")
-    ).replace(/ \(\+\d+\)$/, "").replace(/\d{4,}/g, (digits) => Number(digits).toLocaleString("en-US")).concat(meta2.word ? ` ${meta2.word}` : "").concat(meta2.repeats ? ` \xD7${meta2.repeats + 1}` : "");
+    return label.replace(/(\d+)\u{1F47E} (\S+)/u, `\xD7$1${meta2.critPack ? " crit" : ""} $2`).replace(/ \(\+\d+\)$/, "").replace(/\d{4,}/g, (digits) => Number(digits).toLocaleString("en-US")).concat(meta2.repeats ? ` \xD7${meta2.repeats + 1}` : "");
   };
 
   // src/themes/cow-retro/combatText/helpers/dressFloater.ts
@@ -31905,99 +31987,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     }
     dress.icons.forEach(seatIcon);
     if (isFootLabel) text.x = dress.shift * ((_e = (_d = text.scale) == null ? void 0 : _d.x) != null ? _e : 1);
-  };
-
-  // src/themes/cow-retro/combatText/helpers/hitWords.ts
-  var known;
-  var readWords = (projectiles) => {
-    const { phrase } = window;
-    return Object.entries(projectiles).flatMap(([id, projectile]) => {
-      var _a, _b;
-      const word = (_a = projectile == null ? void 0 : projectile.hit_text) == null ? void 0 : _a[0];
-      if (!word) return [];
-      const local = (_b = phrase == null ? void 0 : phrase.definition) == null ? void 0 : _b.call(phrase, "projectile", id, "hit_text.0", word);
-      return [word, String(local != null ? local : word)];
-    });
-  };
-  var isHitWord = (message) => {
-    var _a;
-    const projectiles = (_a = getG()) == null ? void 0 : _a.projectiles;
-    if (!projectiles) return false;
-    if ((known == null ? void 0 : known.projectiles) !== projectiles) {
-      known = { projectiles, words: new Set(readWords(projectiles)) };
-    }
-    return known.words.has(message);
-  };
-
-  // src/themes/cow-retro/combatText/helpers/textLayout.ts
-  var RISE_SPEED = 0.012;
-  var MAX_WAIT_MS = 400;
-  var EASE = 0.25;
-  var COLUMN = 18;
-  var ROW = 7;
-  var overlaps = (a, b) => Math.abs(a.x - b.x) * 2 < a.w + b.w && a.y > b.y - b.h && b.y > a.y - a.h;
-  var spots = (columns, rows, sideCost = 1) => {
-    const list = [];
-    for (let row3 = -2; row3 <= rows; row3++)
-      for (let column = -columns; column <= columns; column++)
-        list.push([column * COLUMN, -row3 * ROW]);
-    const cost = ([x, y]) => Math.hypot(x * sideCost, y > 0 ? y * 2 : y);
-    return list.sort((a, b) => cost(a) - cost(b));
-  };
-  var NEAR = spots(2, 5);
-  var FAR = spots(5, 12);
-  var ABOVE = spots(5, 12, 4);
-  var createTextLayout = () => {
-    const slots = /* @__PURE__ */ new Map();
-    const firstSeen = /* @__PURE__ */ new Map();
-    return (labels, obstacles, now) => {
-      const live2 = new Map(labels.map((label) => [label.key, label]));
-      for (const key of [...firstSeen.keys()]) {
-        if (live2.has(key)) continue;
-        firstSeen.delete(key);
-        slots.delete(key);
-      }
-      const taken = [];
-      const seat = (label, from, blocked) => {
-        for (const [dx, dy] of label.column ? ABOVE : label.important ? FAR : NEAR) {
-          const box = { x: from.x + dx, y: from.y + dy, w: label.w, h: label.h };
-          if (!blocked.some((other) => overlaps(box, other))) return box;
-        }
-        return void 0;
-      };
-      for (const [key, slot] of [...slots]) {
-        const y = slot.y - (now - slot.at) * RISE_SPEED;
-        const box = seat(live2.get(key), { x: slot.x, y }, taken);
-        if (!box) {
-          slots.delete(key);
-          continue;
-        }
-        slot.x = box.x;
-        slot.y += box.y - y;
-        taken.push(box);
-      }
-      const waiting = labels.filter(({ key }) => !slots.has(key)).sort((a, b) => Number(b.important) - Number(a.important));
-      for (const label of waiting) {
-        if (!firstSeen.has(label.key)) firstSeen.set(label.key, now);
-        if (now - firstSeen.get(label.key) > MAX_WAIT_MS) continue;
-        const box = seat(label, label, [...taken, ...obstacles]);
-        if (!box) continue;
-        taken.push(box);
-        slots.set(label.key, { x: box.x, y: box.y, at: now, shownX: box.x, shownY: box.y });
-      }
-      const placed = /* @__PURE__ */ new Map();
-      for (const [key, slot] of slots) {
-        slot.shownX += (slot.x - slot.shownX) * EASE;
-        slot.shownY += (slot.y - slot.shownY) * EASE;
-        placed.set(key, { x: slot.shownX, y: slot.shownY - (now - slot.at) * RISE_SPEED });
-      }
-      return placed;
-    };
-  };
-  var keepClear = (boxes) => {
-    const kept = [];
-    for (const box of boxes) if (!kept.some((other) => overlaps(box, other))) kept.push(box);
-    return kept;
   };
 
   // src/lib/floatTextStyle.ts
@@ -32157,7 +32146,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   };
 
   // src/themes/cow-retro/combatText/index.ts
-  var layout = createTextLayout();
   var clampScale = (scale, message) => Math.max(MIN_SCALE, Math.min(isCallout(message) ? MAX_CALLOUT_SCALE : MAX_SCALE, scale));
   var debuffRowOf = (debuffs, emoji) => ({
     raw: emoji.filter((_, index) => !debuffSkin(debuffs[index])).join(""),
@@ -32166,56 +32154,123 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       return (_a = debuffSkin(debuff)) != null ? _a : [];
     })
   });
-  var clearFootLabels = (labels) => {
-    const boxes = labels.map(({ text, x, y, burn }) => {
-      var _a, _b, _c, _d;
-      const scale = (_b = (_a = text.scale) == null ? void 0 : _a.x) != null ? _b : 1;
-      const { width = 0, height = 0 } = (_d = (_c = text.getLocalBounds) == null ? void 0 : _c.call(text)) != null ? _d : {};
-      return { text, burn, x, y: y + text.y + height * scale, w: width * scale, h: height * scale };
-    });
-    const kept = keepClear(boxes.sort((a, b) => b.burn - a.burn));
-    boxes.forEach((box) => box.text.visible = kept.includes(box));
-    return kept;
-  };
-  var placeFloaters = (floaters, obstacles, now) => {
-    var _a, _b, _c;
-    const labels = [];
-    for (const text of floaters) {
-      const meta2 = text.__ecuCombat;
-      const dress = dressOf(text);
-      if (!meta2 || !dress || text.alpha <= 0) continue;
-      const scale = meta2.baseScale * meta2.qualityScale;
-      const column = isCallout((_a = meta2.raw) != null ? _a : "");
-      labels.push({
-        key: text,
-        x: meta2.followX,
-        y: meta2.followY,
-        w: dress.width * scale,
-        h: dress.height * scale,
-        column,
-        important: column || !!meta2.mine || meta2.blastCount != null || meta2.color === "heal"
-      });
-    }
-    const placed = layout(labels, obstacles, now);
-    for (const text of floaters) {
-      const at = placed.get(text);
-      text.visible = !!at;
-      if (!at) continue;
-      text.x = at.x + dressOf(text).shift * ((_c = (_b = text.scale) == null ? void 0 : _b.x) != null ? _c : 1);
-      text.y = at.y;
-    }
-  };
   var combatText = {
     themePrefs,
     themeStyle,
     clampScale,
     labelOf: (meta2) => formatLabel(meta2, skinsOf(meta2).length > 0),
     dressFloater,
+    sizeOf: dressOf,
     debuffRowOf,
-    isHitWord,
-    repeatMs: REPEAT_MS,
-    clearFootLabels,
-    placeFloaters
+    repeatMs: REPEAT_MS
+  };
+
+  // src/themes/cow-retro/helpers/portraitHtml.ts
+  var SHOWN_HEIGHT = 28;
+  var FULL_HEIGHT = 42;
+  var MONSTER_SCALE = 1.5;
+  var MONSTER_BASE_SIZE = 48;
+  var FACING_DOWN = 0;
+  var FACING_RIGHT = 2;
+  var characterPortraitHtml = ({ skin, cx, rip }, size) => {
+    if (!skin || typeof window.sprite !== "function") return "";
+    const scale = size / SHOWN_HEIGHT;
+    const options = {
+      // sprite() edits the cx it is given
+      cx: typeof cx === "string" ? cx : { ...cx },
+      rip,
+      scale,
+      width: size,
+      height: rip ? size : Math.round(FULL_HEIGHT * scale),
+      j: rip ? FACING_DOWN : FACING_RIGHT
+    };
+    return window.sprite(skin, options) || "";
+  };
+  var characterDollHtml = ({ skin, cx, rip }, scale) => {
+    if (!skin || typeof window.sprite !== "function") return "";
+    const options = {
+      // sprite() edits the cx it is given
+      cx: typeof cx === "string" ? cx : { ...cx },
+      rip,
+      scale,
+      // room for wings
+      width: 40 * scale,
+      height: (FULL_HEIGHT + 4) * scale,
+      j: FACING_DOWN
+    };
+    return window.sprite(skin, options) || "";
+  };
+  var monsterPortraitHtml = (mtype, size) => {
+    if (typeof window.sprite !== "function") return "";
+    const scale = MONSTER_SCALE * Math.max(1, size / MONSTER_BASE_SIZE);
+    const options = { scale, full: true, overflow: true, j: FACING_RIGHT };
+    const html = window.sprite(mtype, options) || "";
+    const box = /height: ?([\d.]+)px; width: ?([\d.]+)px/.exec(html);
+    if (!box) return html;
+    const fit = Math.min(1, size * 0.9 / Math.max(Number(box[1]), Number(box[2])));
+    return `<div style="transform: scale(${fit}); transform-origin: 50% 100%">${html}</div>`;
+  };
+
+  // src/themes/cow-retro/helpers/weaponHtml.ts
+  var ICON_SIZE2 = 20;
+  var MAP_SCALE = 2;
+  var weaponGlow = (level, grade) => {
+    if (level + grade < 10) return void 0;
+    return 8 + (Math.min(level, 13) + [1, 1.5, 2, 2, 2][grade] - 10) * 3;
+  };
+  var glowFilter = (distance2, color, scale) => {
+    const reach = distance2 * scale / MAP_SCALE;
+    return `drop-shadow(0 0 ${reach * 0.12}px ${color}) drop-shadow(0 0 ${reach * 0.35}px ${color})`;
+  };
+  var OUTLINE_FILTER = ["2px 0", "-2px 0", "0 2px", "0 -2px"].map((offset) => `drop-shadow(${offset} 0 #444)`).join(" ");
+  var weaponHtml = (item, isMainhand, scale) => {
+    var _a, _b, _c, _d, _e;
+    const def = (item == null ? void 0 : item.name) && ((_b = (_a = getG()) == null ? void 0 : _a.items) == null ? void 0 : _b[item.name]);
+    if (!def || !(def.type === "weapon" || isMainhand && def.type === "tool")) return "";
+    const icon = skinSheetHtml(def.skin_r || def.skin_c || def.skin, ICON_SIZE2 * scale, void 0, {
+      nativeTitle: false
+    });
+    if (!icon) return "";
+    const { extension, small, scale: itemScale = 1, accent = "#DBDBBF" } = (_c = def.cx) != null ? _c : {};
+    const side = isMainhand ? 1 : -1;
+    const x = extension ? side * (small ? -8 : -3) : 0;
+    let y = extension ? -5 : -6;
+    if (small) y -= 5;
+    if (itemScale <= 0.5) y -= 6;
+    else if (itemScale <= 0.75) y -= 3;
+    const grade = Math.min(4, Number((_d = window.calculate_item_grade) == null ? void 0 : _d.call(window, def)) || 0);
+    const glow = weaponGlow((_e = item.level) != null ? _e : 0, grade);
+    const style = [
+      `left: calc(50% + ${x * scale}px)`,
+      `bottom: ${-y * scale}px`,
+      `transform: translateX(-50%) rotate(${extension ? side * 90 : 0}deg) scale(${side * itemScale}, ${itemScale})`,
+      `filter: ${glow ? glowFilter(glow, accent, scale) : OUTLINE_FILTER}`
+    ].join("; ");
+    return `<div class="cow-doll__weapon" style="${style}">${icon}</div>`;
+  };
+
+  // src/themes/cow-retro/components/CharacterDoll/index.tsx
+  var SCALE = 4;
+  var CharacterDoll = ({ entity }) => {
+    const React = getReact();
+    const { skin, cx, rip, slots, ctype } = entity;
+    const { mainhand, offhand } = slots != null ? slots : {};
+    const html = React.useMemo(() => {
+      const body = characterDollHtml({ skin, cx, rip }, SCALE);
+      const isArmed = body && !rip;
+      const weapons = isArmed ? weaponHtml(mainhand, true, SCALE) + weaponHtml(offhand, false, SCALE) : "";
+      return weapons + body;
+    }, [skin, JSON.stringify(cx), rip, JSON.stringify([mainhand, offhand])]);
+    if (!html) return null;
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: "cow-doll",
+        "aria-hidden": "true",
+        style: { "--doll-color": resolveClassColor(ctype, "#888888") }
+      },
+      /* @__PURE__ */ e("div", { className: "cow-doll__figure", dangerouslySetInnerHTML: { __html: html } })
+    );
   };
 
   // src/themes/cow-retro/helpers/barSlide.ts
@@ -32255,38 +32310,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         }
       }
     ), children, hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, Math.max(0, Math.round(value != null ? value : 0)), "/", max));
-  };
-
-  // src/themes/cow-retro/helpers/portraitHtml.ts
-  var SHOWN_HEIGHT = 28;
-  var FULL_HEIGHT = 42;
-  var MONSTER_SCALE = 1.5;
-  var MONSTER_BASE_SIZE = 48;
-  var FACING_DOWN = 0;
-  var FACING_RIGHT = 2;
-  var characterPortraitHtml = ({ skin, cx, rip }, size) => {
-    if (!skin || typeof window.sprite !== "function") return "";
-    const scale = size / SHOWN_HEIGHT;
-    const options = {
-      // sprite() edits the cx it is given
-      cx: typeof cx === "string" ? cx : { ...cx },
-      rip,
-      scale,
-      width: size,
-      height: rip ? size : Math.round(FULL_HEIGHT * scale),
-      j: rip ? FACING_DOWN : FACING_RIGHT
-    };
-    return window.sprite(skin, options) || "";
-  };
-  var monsterPortraitHtml = (mtype, size) => {
-    if (typeof window.sprite !== "function") return "";
-    const scale = MONSTER_SCALE * Math.max(1, size / MONSTER_BASE_SIZE);
-    const options = { scale, full: true, overflow: true, j: FACING_RIGHT };
-    const html = window.sprite(mtype, options) || "";
-    const box = /height: ?([\d.]+)px; width: ?([\d.]+)px/.exec(html);
-    if (!box) return html;
-    const fit = Math.min(1, size * 0.9 / Math.max(Number(box[1]), Number(box[2])));
-    return `<div style="transform: scale(${fit}); transform-origin: 50% 100%">${html}</div>`;
   };
 
   // src/themes/cow-retro/components/Portrait/index.tsx
@@ -32347,6 +32370,41 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       },
       character.server
     ))));
+  };
+
+  // src/themes/cow-retro/const/classIcons.ts
+  var CLASS_ICON_PATH = {
+    warrior: "M216,32H152a8,8,0,0,0-6.34,3.12l-64,83.21L72,108.69a16,16,0,0,0-22.64,0l-8.69,8.7a16,16,0,0,0,0,22.63l22,22-32,32a16,16,0,0,0,0,22.63l8.69,8.68a16,16,0,0,0,22.62,0l32-32,22,22a16,16,0,0,0,22.64,0l8.69-8.7a16,16,0,0,0,0-22.63l-9.64-9.64,83.21-64A8,8,0,0,0,224,104V40A8,8,0,0,0,216,32Zm-8,68.06-81.74,62.88L115.32,152l50.34-50.34a8,8,0,0,0-11.32-11.31L104,140.68,93.07,129.74,155.94,48H208Z",
+    mage: "M248,152a8,8,0,0,1-8,8H224v16a8,8,0,0,1-16,0V160H192a8,8,0,0,1,0-16h16V128a8,8,0,0,1,16,0v16h16A8,8,0,0,1,248,152ZM56,72H72V88a8,8,0,0,0,16,0V72h16a8,8,0,0,0,0-16H88V40a8,8,0,0,0-16,0V56H56a8,8,0,0,0,0,16ZM184,192h-8v-8a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0v-8h8a8,8,0,0,0,0-16ZM219.31,80,80,219.31a16,16,0,0,1-22.62,0L36.68,198.63a16,16,0,0,1,0-22.63L176,36.69a16,16,0,0,1,22.63,0l20.68,20.68A16,16,0,0,1,219.31,80ZM208,68.69,187.31,48l-32,32L176,100.69Z",
+    priest: "M216,56H176V48a24,24,0,0,0-24-24H104A24,24,0,0,0,80,48v8H40A16,16,0,0,0,24,72V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V72A16,16,0,0,0,216,56Zm-64,88H136v16a8,8,0,0,1-16,0V144H104a8,8,0,0,1,0-16h16V112a8,8,0,0,1,16,0v16h16a8,8,0,0,1,0,16Zm8-88H96V48a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Z",
+    paladin: "M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-37,87.43-30.31,12.12L158.4,163.2a8,8,0,1,1-12.8,9.6L128,149.33,110.4,172.8a8,8,0,1,1-12.8-9.6l17.74-23.65L85,127.43A8,8,0,1,1,91,112.57l29,11.61V96a8,8,0,0,1,16,0v28.18l29-11.61A8,8,0,1,1,171,127.43Z",
+    ranger: "M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-32,16h7.6A80.15,80.15,0,0,1,136,207.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16Zm-32-8a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z",
+    rogue: "M236,49a25,25,0,0,0-42.63-17.66L143.16,81.54,18.34,206.4a8,8,0,0,0,3.86,13.45A160.67,160.67,0,0,0,58.4,224c32.95,0,65.91-10.2,96.94-30.23,31.76-20.5,50.19-43.82,51-44.8a8,8,0,0,0-.64-10.59L181.31,114l47.38-47.39A24.84,24.84,0,0,0,236,49ZM146.23,180.6c-34.43,22.1-69.94,30.92-105.76,26.3L146,101.34l43.09,43.1A220.09,220.09,0,0,1,146.23,180.6Z",
+    merchant: "M184,89.57V84c0-25.08-37.83-44-88-44S8,58.92,8,84v40c0,20.89,26.25,37.49,64,42.46V172c0,25.08,37.83,44,88,44s88-18.92,88-44V132C248,111.3,222.58,94.68,184,89.57ZM56,146.87C36.41,141.4,24,132.39,24,124V109.93c8.16,5.78,19.09,10.44,32,13.57Zm80-23.37c12.91-3.13,23.84-7.79,32-13.57V124c0,8.39-12.41,17.4-32,22.87Zm-16,71.37C100.41,189.4,88,180.39,88,172v-4.17c2.63.1,5.29.17,8,.17,3.88,0,7.67-.13,11.39-.35A121.92,121.92,0,0,0,120,171.41Zm0-44.62A163,163,0,0,1,96,152a163,163,0,0,1-24-1.75V126.46A183.74,183.74,0,0,0,96,128a183.74,183.74,0,0,0,24-1.54Zm64,48a165.45,165.45,0,0,1-48,0V174.4a179.48,179.48,0,0,0,24,1.6,183.74,183.74,0,0,0,24-1.54ZM232,172c0,8.39-12.41,17.4-32,22.87V171.5c12.91-3.13,23.84-7.79,32-13.57Z"
+  };
+
+  // src/themes/cow-retro/components/NameRow/index.tsx
+  var MONSTER_COLOR = "#f4f4f4";
+  var ClassIcon = ({ ctype }) => /* @__PURE__ */ e("svg", { className: "cow-name-row__class", viewBox: "0 0 256 256", "aria-hidden": "true" }, /* @__PURE__ */ e("path", { fill: "currentColor", d: CLASS_ICON_PATH[ctype] }));
+  var NameRow = ({ ctype, level, isCompact, onClick, children }) => {
+    const color = resolveClassColor(ctype, MONSTER_COLOR);
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: `cow-name-row ${isCompact ? "is-compact" : ""} ${onClick ? "is-clickable" : ""}`,
+        style: { color },
+        onClick
+      },
+      !!level && /* @__PURE__ */ e("span", { className: "cow-name-row__level", style: { background: color } }, isCompact ? level : `Lv.${level}`),
+      !isCompact && ctype && CLASS_ICON_PATH[ctype] && /* @__PURE__ */ e(ClassIcon, { ctype }),
+      children
+    );
+  };
+
+  // src/themes/cow-retro/components/PaperdollTitle/index.tsx
+  var PaperdollTitle = ({ entity, name }) => {
+    var _a;
+    return /* @__PURE__ */ e(NameRow, { ctype: entity.ctype, level: (_a = entity.level) != null ? _a : 1 }, /* @__PURE__ */ e("span", { className: "cow-paperdoll-name" }, name));
   };
 
   // src/ui/chrome/hpThresholdCooltip.ts
@@ -32666,35 +32724,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       ) : null
     );
   }
-
-  // src/themes/cow-retro/const/classIcons.ts
-  var CLASS_ICON_PATH = {
-    warrior: "M216,32H152a8,8,0,0,0-6.34,3.12l-64,83.21L72,108.69a16,16,0,0,0-22.64,0l-8.69,8.7a16,16,0,0,0,0,22.63l22,22-32,32a16,16,0,0,0,0,22.63l8.69,8.68a16,16,0,0,0,22.62,0l32-32,22,22a16,16,0,0,0,22.64,0l8.69-8.7a16,16,0,0,0,0-22.63l-9.64-9.64,83.21-64A8,8,0,0,0,224,104V40A8,8,0,0,0,216,32Zm-8,68.06-81.74,62.88L115.32,152l50.34-50.34a8,8,0,0,0-11.32-11.31L104,140.68,93.07,129.74,155.94,48H208Z",
-    mage: "M248,152a8,8,0,0,1-8,8H224v16a8,8,0,0,1-16,0V160H192a8,8,0,0,1,0-16h16V128a8,8,0,0,1,16,0v16h16A8,8,0,0,1,248,152ZM56,72H72V88a8,8,0,0,0,16,0V72h16a8,8,0,0,0,0-16H88V40a8,8,0,0,0-16,0V56H56a8,8,0,0,0,0,16ZM184,192h-8v-8a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0v-8h8a8,8,0,0,0,0-16ZM219.31,80,80,219.31a16,16,0,0,1-22.62,0L36.68,198.63a16,16,0,0,1,0-22.63L176,36.69a16,16,0,0,1,22.63,0l20.68,20.68A16,16,0,0,1,219.31,80ZM208,68.69,187.31,48l-32,32L176,100.69Z",
-    priest: "M216,56H176V48a24,24,0,0,0-24-24H104A24,24,0,0,0,80,48v8H40A16,16,0,0,0,24,72V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V72A16,16,0,0,0,216,56Zm-64,88H136v16a8,8,0,0,1-16,0V144H104a8,8,0,0,1,0-16h16V112a8,8,0,0,1,16,0v16h16a8,8,0,0,1,0,16Zm8-88H96V48a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Z",
-    paladin: "M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-37,87.43-30.31,12.12L158.4,163.2a8,8,0,1,1-12.8,9.6L128,149.33,110.4,172.8a8,8,0,1,1-12.8-9.6l17.74-23.65L85,127.43A8,8,0,1,1,91,112.57l29,11.61V96a8,8,0,0,1,16,0v28.18l29-11.61A8,8,0,1,1,171,127.43Z",
-    ranger: "M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-32,16h7.6A80.15,80.15,0,0,1,136,207.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16Zm-32-8a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z",
-    rogue: "M236,49a25,25,0,0,0-42.63-17.66L143.16,81.54,18.34,206.4a8,8,0,0,0,3.86,13.45A160.67,160.67,0,0,0,58.4,224c32.95,0,65.91-10.2,96.94-30.23,31.76-20.5,50.19-43.82,51-44.8a8,8,0,0,0-.64-10.59L181.31,114l47.38-47.39A24.84,24.84,0,0,0,236,49ZM146.23,180.6c-34.43,22.1-69.94,30.92-105.76,26.3L146,101.34l43.09,43.1A220.09,220.09,0,0,1,146.23,180.6Z",
-    merchant: "M184,89.57V84c0-25.08-37.83-44-88-44S8,58.92,8,84v40c0,20.89,26.25,37.49,64,42.46V172c0,25.08,37.83,44,88,44s88-18.92,88-44V132C248,111.3,222.58,94.68,184,89.57ZM56,146.87C36.41,141.4,24,132.39,24,124V109.93c8.16,5.78,19.09,10.44,32,13.57Zm80-23.37c12.91-3.13,23.84-7.79,32-13.57V124c0,8.39-12.41,17.4-32,22.87Zm-16,71.37C100.41,189.4,88,180.39,88,172v-4.17c2.63.1,5.29.17,8,.17,3.88,0,7.67-.13,11.39-.35A121.92,121.92,0,0,0,120,171.41Zm0-44.62A163,163,0,0,1,96,152a163,163,0,0,1-24-1.75V126.46A183.74,183.74,0,0,0,96,128a183.74,183.74,0,0,0,24-1.54Zm64,48a165.45,165.45,0,0,1-48,0V174.4a179.48,179.48,0,0,0,24,1.6,183.74,183.74,0,0,0,24-1.54ZM232,172c0,8.39-12.41,17.4-32,22.87V171.5c12.91-3.13,23.84-7.79,32-13.57Z"
-  };
-
-  // src/themes/cow-retro/components/NameRow/index.tsx
-  var MONSTER_COLOR = "#f4f4f4";
-  var ClassIcon = ({ ctype }) => /* @__PURE__ */ e("svg", { className: "cow-name-row__class", viewBox: "0 0 256 256", "aria-hidden": "true" }, /* @__PURE__ */ e("path", { fill: "currentColor", d: CLASS_ICON_PATH[ctype] }));
-  var NameRow = ({ ctype, level, isCompact, onClick, children }) => {
-    const color = resolveClassColor(ctype, MONSTER_COLOR);
-    return /* @__PURE__ */ e(
-      "div",
-      {
-        className: `cow-name-row ${isCompact ? "is-compact" : ""} ${onClick ? "is-clickable" : ""}`,
-        style: { color },
-        onClick
-      },
-      !!level && /* @__PURE__ */ e("span", { className: "cow-name-row__level", style: { background: color } }, isCompact ? level : `Lv.${level}`),
-      !isCompact && ctype && CLASS_ICON_PATH[ctype] && /* @__PURE__ */ e(ClassIcon, { ctype }),
-      children
-    );
-  };
 
   // src/themes/cow-retro/components/UnitVitals/index.tsx
   var PORTRAIT_SIZE2 = { full: 78, compact: 56, boss: 72 };
@@ -33267,7 +33296,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 
   // src/themes/cow-retro/nameplate/index.ts
   var STOCK_ONLINE = 7258948;
-  var STOCK_FONT_SIZE = 64;
+  var OVERSAMPLING = 2;
+  var MAX_FONT_SIZE = 256;
   var INK = 724240;
   var INK_CSS = "#0b0d10";
   var OUTLINE_WIDTH2 = 2;
@@ -33294,16 +33324,26 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     plate.clearDirty = ((_e = plate.clearDirty) != null ? _e : 0) + 1;
     return isOnline;
   };
-  var styleText = (text, fill, outlineWidth) => {
+  var readZoom = (root) => {
+    var _a, _b;
+    const { map, renderer } = window;
+    const tagScale = Number((_a = root.scale) == null ? void 0 : _a.x) || 1;
+    return (Number((_b = map == null ? void 0 : map.scale) == null ? void 0 : _b.x) || 1) * (Number(renderer == null ? void 0 : renderer.resolution) || 1) * tagScale;
+  };
+  var fontSizeAt = (size, zoom) => Math.min(MAX_FONT_SIZE, Math.max(size, Math.round(size * zoom * OVERSAMPLING)));
+  var styleText = (text, fill, outlineWidth, zoom) => {
     var _a;
     const middle = text.y + textVisualHeight(text) / 2;
-    const unit = Number(text.style.fontSize) / 8 || STOCK_FONT_SIZE / 8;
+    const size = Number(text.style.fontSize) * text.scale.y;
+    const fontSize = fontSizeAt(size, zoom);
+    text.scale.x = text.scale.y = size / fontSize;
     Object.assign(text.style, {
+      fontSize,
       fontFamily: pixiFont(),
       fontWeight: themeFontWeight(),
       fill,
       stroke: INK_CSS,
-      strokeThickness: outlineWidth * unit,
+      strokeThickness: outlineWidth / text.scale.y,
       lineJoin: "round",
       dropShadow: false
     });
@@ -33330,7 +33370,10 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       name.x + half - TAG_SLANT,
       bottom,
       name.x - half,
-      bottom
+      bottom,
+      // back to the start, or WebGL leaves out the left side of the outline
+      name.x - half + TAG_SLANT,
+      top
     ];
     for (const outlineWidth of [2, 0]) {
       tag.lineStyle(outlineWidth, INK);
@@ -33371,8 +33414,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       const isOnline = removeNameBand(plate);
       const color = resolveClassColor(ctype);
       if (themeFont() === GAME_FONT) growName(name, labels);
-      labels.forEach((label) => styleText(label, "#ffffff", OUTLINE_WIDTH2));
-      const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH2);
+      const zoom = readZoom(root);
+      labels.forEach((label) => styleText(label, "#ffffff", OUTLINE_WIDTH2, zoom));
+      const middle = styleText(name, isOwn ? INK_CSS : color, isOwn ? 0 : OUTLINE_WIDTH2, zoom);
       const backdrop = new Graphics();
       if (isOwn) drawTag(backdrop, name, middle, color);
       else if (isOnline) drawOnlineLine(backdrop, name, middle);
@@ -33380,6 +33424,34 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       raiseAboveCombatText(root, isOwn);
     }
   };
+
+  // src/themes/cow-retro/components/CharacterDoll/styles.ts
+  var CHARACTER_DOLL_STYLES = `
+.cow-doll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(70% 12% at 50% 90%, rgb(0 0 0 / 0.75), transparent),
+    radial-gradient(90% 60% at 50% 85%, color-mix(in srgb, var(--doll-color) 55%, transparent), transparent),
+    repeating-linear-gradient(110deg, rgb(255 255 255 / 0.04) 0 8px, transparent 8px 20px),
+    var(--cow-ink);
+  border-bottom: 3px solid var(--doll-color);
+  image-rendering: pixelated;
+}
+.cow-doll__figure {
+  position: absolute;
+  inset: 0 0 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  line-height: 0;
+}
+.cow-doll__weapon { position: absolute; transform-origin: 50% 100%; }
+.cow-doll__weapon .ecu-meter-icon { background: none; border: 0; border-radius: 0; }
+.cow-doll__weapon img { image-rendering: pixelated; }
+`;
 
   // src/themes/cow-retro/const/styles.ts
   var SLANT = "20deg";
@@ -34354,7 +34426,44 @@ ${THEME2} #comm-ui .comm-pos-panel-close:hover { color: var(--cow-accent) !impor
 }
 `;
   var PAPERDOLL = `
-${THEME2} .comm-paperdoll { background: #15181d !important; }
+/* the window hugs what is in it; a saved size cut through the gear */
+${THEME2} #comm-ui .comm-pos-paperdoll {
+  width: fit-content !important;
+  height: fit-content !important;
+  max-width: 100vw !important;
+}
+${THEME2} #comm-ui .comm-pos-paperdoll > .comm-pos-resize { display: none; }
+${THEME2} .comm-paperdoll {
+  width: 352px !important;
+  max-width: 100vw !important;
+  background: var(--cow-panel) !important;
+  /* keeps the class's colour, or the warning of old data */
+  border-width: 0 0 0 4px !important;
+}
+${THEME2} .comm-paperdoll-hd {
+  padding: 8px 8px 4px 4px !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME2} .comm-paperdoll-dot { display: none; }
+${THEME2} .comm-paperdoll-hd .cow-name-row { padding-bottom: 0; }
+${THEME2} .cow-paperdoll-name { overflow: hidden; text-overflow: ellipsis; }
+${THEME2} .comm-paperdoll-meta { padding: 0 8px; }
+${THEME2} .comm-paperdoll-stats {
+  gap: 3px 4px !important;
+  padding: 0 4px !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME2} .comm-stat {
+  padding: 2px 10px;
+  white-space: nowrap;
+  background: var(--cow-ink);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+${THEME2} .comm-paperdoll-gear { border: 0 !important; padding-top: 0 !important; }
+${THEME2} .comm-paperdoll-gear-title { padding-left: 4px; color: var(--cow-accent) !important; }
+${THEME2} .comm-paperdoll-gear-row { display: flex; gap: 8px; }
 ${THEME2} .comm-vitals-bar {
   margin: 0 3px;
   background: #47484c !important;
@@ -34364,6 +34473,7 @@ ${THEME2} .comm-vitals-bar {
 }
 ${THEME2} .comm-vitals-bar.is-hp > div:first-child { background: var(--cow-hp-fill) !important; }
 ${THEME2} .comm-vitals-bar.is-mp > div:first-child { background: var(--cow-mp-fill) !important; }
+${THEME2} .comm-vitals-bar.is-xp > div:first-child { background: var(--cow-xp-fill) !important; }
 ${THEME2} .comm-vitals-bar > div:last-child {
   -webkit-text-stroke: 3px var(--cow-ink);
   paint-order: stroke fill;
@@ -34382,6 +34492,7 @@ ${THEME3} {
   --cow-monster: #ff4f6d;
   --cow-hp-fill: linear-gradient(90deg, #00ff47, #b4f51a 60%, #f4ff00);
   --cow-mp-fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
+  --cow-xp-fill: linear-gradient(90deg, #ff9d2e, #ffe14a);
   --ecu-chart-bg: #0b0d10;
 }
 `;
@@ -34510,6 +34621,7 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
     NAME_ROW_STYLES,
     UNIT_VITALS_STYLES,
     CHARACTER_HUD_STYLES,
+    CHARACTER_DOLL_STYLES,
     CHARACTER_STRIP,
     ACTION_BAR,
     PANELS,
@@ -34521,9 +34633,11 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
   var cowRetro = {
     id: "cow-retro",
     label: "Cow Retro",
-    help: "Slanted glowing bars with portraits, a squad-style character strip, and combat text that never overlaps.",
+    help: "Slanted glowing bars with portraits, a squad-style character strip, and combat text with game icons.",
     styles: STYLES,
     UnitVitals,
+    PaperdollTitle,
+    PaperdollFigure: CharacterDoll,
     CharacterHud,
     cutIconUrl,
     combatText,
@@ -36535,9 +36649,10 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
       root.__ecuNameplateCtype = String(ctype);
     }
     const profile = detectViewportProfile();
-    const phonePixel = profile === "phone";
+    const themed = activeTheme().nameplate;
+    const phonePixel = profile === "phone" && !themed;
     const curSx = root.scale && typeof root.scale.x === "number" ? root.scale.x : NaN;
-    if (phonePixel || root.__ecuNameplateFov !== appliedFov2 || !(curSx === screen)) {
+    if (profile === "phone" || root.__ecuNameplateFov !== appliedFov2 || !(curSx === screen)) {
       const ok = applyNameplateScreenScale(root, screen);
       if (ok) root.__ecuNameplateFov = appliedFov2;
     }
@@ -36556,7 +36671,7 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
           bt.scaleMode = modes.nearest;
         }
       }
-      if (isText2) {
+      if (isText2 && !themed) {
         if (typeof node.resolution === "number" && node.resolution !== res) {
           node.resolution = res;
         } else if (typeof node.resolution !== "number") {
@@ -36578,7 +36693,6 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
     };
     visit(root);
     const plateCtype = root.__ecuNameplateCtype || ctype;
-    const themed = activeTheme().nameplate;
     if (themed) {
       const owner = root.__ecuNameplateOwnerId;
       themed.dressNameplate(root, {
@@ -39222,7 +39336,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-19T16:19:20.840Z" : "unknown";
+    const builtAt = true ? "2026-12-19T21:19:52.669Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -41843,7 +41957,7 @@ button.comm-mail__stack-u {
       left: Math.max(12, Math.min(left, vw - w - 12))
     };
   }
-  function overlaps2(a, b, gap = 12) {
+  function overlaps(a, b, gap = 12) {
     return !(a.left + a.width + gap <= b.left || b.left + b.width + gap <= a.left || a.top + a.height + gap <= b.top || b.top + b.height + gap <= a.top);
   }
   function overlapArea(a, b) {
@@ -42032,7 +42146,7 @@ button.comm-mail__stack-u {
     let bestScore = Infinity;
     for (let i = 0; i < candidates.length; i++) {
       const box = cardBox(candidates[i]);
-      if (overlaps2(box, spot)) continue;
+      if (overlaps(box, spot)) continue;
       const cardCx = box.left + box.width / 2;
       const cardCy = box.top + box.height / 2;
       let score = Math.hypot(cardCx - spotCx, cardCy - spotCy);
@@ -72399,7 +72513,7 @@ html.ecu-phone-dock-on body {
   function combatTextMatches(query) {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return "combat text damage floater floating sct hit numbers base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop".includes(q);
+    return "combat text damage floater floating sct hit numbers base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison class color backdrop".includes(q);
   }
   function combatTextPrefs() {
     return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
@@ -72439,6 +72553,10 @@ html.ecu-phone-dock-on body {
       })
     );
   }
+  var MOTION_LABELS = {
+    fountain: "Fountain",
+    seated: "Own spot"
+  };
   function renderCombatTextKnobRows(bump) {
     var _a, _b, _c, _d, _e;
     const ct = (_b = (_a = activeTheme().combatText) == null ? void 0 : _a.themePrefs(combatTextPrefs())) != null ? _b : combatTextPrefs();
@@ -72447,8 +72565,39 @@ html.ecu-phone-dock-on body {
       activeTheme().combatText ? e(
         "p",
         { key: "ct-theme", className: "ecu-settings-help" },
-        `${activeTheme().label} finds each number its own spot, so AoE total motion is not used. Opacity, merge window, and the 2X backdrop follow the theme until you change them.`
+        `Number motion, opacity, merge window, and the 2X backdrop follow ${activeTheme().label} until you change them.`
       ) : null,
+      e(
+        "div",
+        { key: "ct-motion", className: "ecu-settings-row" },
+        e(
+          "div",
+          { className: "ecu-settings-row-copy" },
+          e("span", { className: "ecu-settings-row-label" }, "Number motion"),
+          e(
+            "span",
+            { className: "ecu-settings-help" },
+            "Fountain = numbers pop up, arc aside, and fall. Own spot = each takes a free spot near its target and rises slowly, so none overlap."
+          )
+        ),
+        e(
+          "div",
+          { className: "ecu-settings-seg", role: "group", "aria-label": "Number motion" },
+          ...Object.entries(MOTION_LABELS).map(
+            ([motion, label]) => e(
+              "button",
+              {
+                key: motion,
+                type: "button",
+                className: ct.motion === motion ? "is-on" : "",
+                "aria-pressed": ct.motion === motion ? "true" : "false",
+                onClick: () => patchCombatText({ motion }, bump)
+              },
+              label
+            )
+          )
+        )
+      ),
       combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
         min: 8,
         max: 28,
@@ -72557,8 +72706,15 @@ html.ecu-phone-dock-on body {
         ct.clumpMerge === true,
         (next) => patchCombatText({ clumpMerge: next }, bump),
         {
-          help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only."
+          help: "For farming crowds: also merge plain hits on same-tile neighbours (~16px). Skills keep their own numbers."
         }
+      ),
+      settingsCheckboxRow(
+        "ct-skill-names",
+        "Skill names",
+        ct.skillNames,
+        (next) => patchCombatText({ skillNames: next }, bump),
+        { help: "CLEAVE!, STAB!, and others over their numbers. Off = just the icon." }
       ),
       e(
         "div",
@@ -72566,16 +72722,16 @@ html.ecu-phone-dock-on body {
         e(
           "div",
           { className: "ecu-settings-row-copy" },
-          e("span", { className: "ecu-settings-row-label" }, "AoE blasts"),
+          e("span", { className: "ecu-settings-row-label" }, "AoE skills"),
           e(
             "span",
             { className: "ecu-settings-help" },
-            "Compact = one pack total (2X behind it on crit). Explicit = every mob's number, no total."
+            "Compact = one total per cast, with the number of mobs hit (2X behind it on crit). Explicit = every mob's number, no total."
           )
         ),
         e(
           "div",
-          { className: "ecu-settings-seg", role: "group", "aria-label": "AoE blasts" },
+          { className: "ecu-settings-seg", role: "group", "aria-label": "AoE skills" },
           ...["compact", "explicit"].map((mode) => {
             var _a2;
             const on = ((_a2 = ct.blastMode) != null ? _a2 : "compact") === mode;
@@ -72605,9 +72761,16 @@ html.ecu-phone-dock-on body {
           "Combine explosion / blast splash",
           ct.packSplash !== false,
           (next) => patchCombatText({ packSplash: next }, bump),
-          { help: "One total per attack \u2014 each 3shot / 5shot arrow gets its own." }
+          { help: "One total per attack." }
         ),
-        e(
+        settingsCheckboxRow(
+          "ct-pack-volley",
+          "Combine 3-Shot / 5-Shot / Fan of Knives",
+          ct.packVolley !== false,
+          (next) => patchCombatText({ packVolley: next }, bump),
+          { help: "One total per cast, counted up as it lands. Off = every arrow's own number." }
+        ),
+        ct.motion === "fountain" && e(
           "div",
           { key: "ct-blast-motion", className: "ecu-settings-row" },
           e(
@@ -75532,7 +75695,7 @@ html.ecu-phone-dock-on body {
   }
 
   // src/ui/chrome/EffectsRow.ts
-  var ICON_SIZE2 = 22;
+  var ICON_SIZE3 = 22;
   function EffectsRow(props) {
     const React = getReact();
     const lastEffectsRef = React.useRef([]);
@@ -75556,7 +75719,7 @@ html.ecu-phone-dock-on body {
     }
     if (!effects.length) return null;
     const entityId = String(props.entity.id);
-    const iconSize = typeof props.iconSize === "number" && props.iconSize > 0 ? props.iconSize : ICON_SIZE2;
+    const iconSize = typeof props.iconSize === "number" && props.iconSize > 0 ? props.iconSize : ICON_SIZE3;
     const compact = !!props.compact;
     const inline = !!props.inline;
     const gap = compact || inline ? "3px" : "6px";
@@ -80556,6 +80719,7 @@ ${ESTIMATE_HINT}`,
     return e(
       "div",
       {
+        className: "comm-stat",
         title: props.title,
         style: {
           display: "flex",
@@ -80823,7 +80987,9 @@ ${ESTIMATE_HINT}`,
     }
     const accent = isPlayerClass(entity.ctype) ? resolveClassColor(entity.ctype) : entity.type === "monster" ? "#c44" : "#888";
     const isPlayer = !!(entity.player || entity.type === "character");
-    const title = `${entity.name || entity.id}` + (entity.mtype ? ` (${entity.mtype})` : "") + ` \xB7 ${(_a = entity.level) != null ? _a : 1}` + (entity.type === "monster" ? ` #${entity.id}` : "");
+    const { PaperdollTitle: PaperdollTitle2, PaperdollFigure } = activeTheme();
+    const name = `${entity.name || entity.id}` + (entity.mtype ? ` (${entity.mtype})` : "");
+    const title = `${name} \xB7 ${(_a = entity.level) != null ? _a : 1}` + (entity.type === "monster" ? ` #${entity.id}` : "");
     const watching = props.observing;
     const compare = !stale && isPlayer && watching && String(watching.id) !== String(entity.id) && !!(watching.player || watching.type === "character");
     const liveWatching = watching && watching.id != null ? findEntity(props.entities, String(watching.id)) || watching : watching;
@@ -80852,6 +81018,7 @@ ${ESTIMATE_HINT}`,
         "div",
         {
           "data-comm-drag-handle": "true",
+          className: "comm-paperdoll-hd",
           style: {
             display: "flex",
             alignItems: "center",
@@ -80868,6 +81035,7 @@ ${ESTIMATE_HINT}`,
           }
         },
         e("div", {
+          className: "comm-paperdoll-dot",
           style: {
             width: "7px",
             height: "7px",
@@ -80889,7 +81057,7 @@ ${ESTIMATE_HINT}`,
             },
             title
           },
-          title
+          PaperdollTitle2 ? e(PaperdollTitle2, { entity, name }) : title
         ),
         e(InspectButton, { entity, title: "Inspect entity JSON" })
       ),
@@ -80914,6 +81082,7 @@ ${ESTIMATE_HINT}`,
         e(
           "div",
           {
+            className: "comm-paperdoll-meta",
             style: {
               display: "flex",
               flexWrap: "wrap",
@@ -80947,7 +81116,7 @@ ${ESTIMATE_HINT}`,
         ),
         e(
           "div",
-          { style: PAPERDOLL_STATS_GRID },
+          { className: "comm-paperdoll-stats", style: PAPERDOLL_STATS_GRID },
           entity.attack ? e(Stat, {
             label: "ATK",
             value: `${entity.attack}${entity.damage_type ? ` ${entity.damage_type}` : ""}`
@@ -80990,6 +81159,7 @@ ${ESTIMATE_HINT}`,
         entity.slots ? e(
           "div",
           {
+            className: "comm-paperdoll-gear",
             style: {
               borderTop: "1px solid #2a2a2a",
               paddingTop: "6px"
@@ -80998,6 +81168,7 @@ ${ESTIMATE_HINT}`,
           e(
             "div",
             {
+              className: "comm-paperdoll-gear-title",
               style: {
                 fontSize: TYPE.micro,
                 color: "#888",
@@ -81008,11 +81179,16 @@ ${ESTIMATE_HINT}`,
             },
             compare ? "GEAR \xB7 \u0394 vs watched" : "GEAR"
           ),
-          e(GearGrid, {
-            entity,
-            compareTo: compare ? watching : null,
-            gearEditable: canEditObservedGear(entity, stale)
-          })
+          e(
+            "div",
+            { className: "comm-paperdoll-gear-row" },
+            PaperdollFigure && isPlayer ? e(PaperdollFigure, { entity }) : null,
+            e(GearGrid, {
+              entity,
+              compareTo: compare ? watching : null,
+              gearEditable: canEditObservedGear(entity, stale)
+            })
+          )
         ) : null
       )
     );
@@ -113496,6 +113672,7 @@ ${ESTIMATE_HINT}`,
     if (data.splash && !opts.splash) return null;
     const hid = String(data.hid);
     if (cleave) return hid;
+    if (opts.volley && !data.splash) return hid + ":" + String(data.source);
     return data.pid != null && data.pid !== "" ? hid + ":" + String(data.pid) : null;
   }
   function positiveInt(raw) {
@@ -113772,7 +113949,7 @@ ${ESTIMATE_HINT}`,
   }
   function isShoutCombatLabel(text) {
     if (!text) return false;
-    return /^(OMG!+|BE GONE!|LEVEL UP!|REFLECT!)$/i.test(text.trim());
+    return /^(OMG!+|BE GONE!|LEVEL UP!|REFLECT!|MAGIPORT!)$/i.test(text.trim());
   }
   function isStatusCombatColor(color) {
     if (!color) return false;
@@ -113845,9 +114022,156 @@ ${ESTIMATE_HINT}`,
   }
   function formatBlastFloater(total, targets) {
     const sign = total < 0 ? "-" : "";
-    return `${targets}\u{1F47E} ${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")}`;
+    const count = targets > 1 ? `${targets}\u{1F47E} ` : "";
+    return `${count}${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")}`;
   }
   var CRIT_PAIR_WINDOW_MS = 120;
+
+  // src/lib/floatTextLayout.ts
+  var RISE_SPEED = 0.012;
+  var MAX_WAIT_MS = 400;
+  var EASE = 0.25;
+  var COLUMN = 18;
+  var ROW = 7;
+  var overlaps2 = (a, b) => Math.abs(a.x - b.x) * 2 < a.w + b.w && a.y > b.y - b.h && b.y > a.y - a.h;
+  var spots = (columns, rows, sideCost = 1) => {
+    const list = [];
+    for (let row3 = -2; row3 <= rows; row3++)
+      for (let column = -columns; column <= columns; column++)
+        list.push([column * COLUMN, -row3 * ROW]);
+    const cost = ([x, y]) => Math.hypot(x * sideCost, y > 0 ? y * 2 : y);
+    return list.sort((a, b) => cost(a) - cost(b));
+  };
+  var NEAR = spots(2, 5);
+  var FAR = spots(5, 12);
+  var ABOVE = spots(5, 12, 4);
+  var createTextLayout = () => {
+    const slots = /* @__PURE__ */ new Map();
+    const firstSeen = /* @__PURE__ */ new Map();
+    return (labels, obstacles, now) => {
+      const live2 = new Map(labels.map((label) => [label.key, label]));
+      for (const key of [...firstSeen.keys()]) {
+        if (live2.has(key)) continue;
+        firstSeen.delete(key);
+        slots.delete(key);
+      }
+      const taken = [];
+      const seat = (label, from, blocked) => {
+        for (const [dx, dy] of label.column ? ABOVE : label.important ? FAR : NEAR) {
+          const box = { x: from.x + dx, y: from.y + dy, w: label.w, h: label.h };
+          if (!blocked.some((other) => overlaps2(box, other))) return box;
+        }
+        return void 0;
+      };
+      for (const [key, slot] of [...slots]) {
+        const y = slot.y - (now - slot.at) * RISE_SPEED;
+        const box = seat(live2.get(key), { x: slot.x, y }, taken);
+        if (!box) {
+          slots.delete(key);
+          continue;
+        }
+        slot.x = box.x;
+        slot.y += box.y - y;
+        taken.push(box);
+      }
+      const waiting = labels.filter(({ key }) => !slots.has(key)).sort((a, b) => Number(b.important) - Number(a.important));
+      for (const label of waiting) {
+        if (!firstSeen.has(label.key)) firstSeen.set(label.key, now);
+        if (now - firstSeen.get(label.key) > MAX_WAIT_MS) continue;
+        const box = seat(label, label, [...taken, ...obstacles]);
+        if (!box) continue;
+        taken.push(box);
+        slots.set(label.key, { x: box.x, y: box.y, at: now, shownX: box.x, shownY: box.y });
+      }
+      const placed = /* @__PURE__ */ new Map();
+      for (const [key, slot] of slots) {
+        slot.shownX += (slot.x - slot.shownX) * EASE;
+        slot.shownY += (slot.y - slot.shownY) * EASE;
+        placed.set(key, { x: slot.shownX, y: slot.shownY - (now - slot.at) * RISE_SPEED });
+      }
+      return placed;
+    };
+  };
+  var keepClear = (boxes) => {
+    const kept = [];
+    for (const box of boxes) if (!kept.some((other) => overlaps2(box, other))) kept.push(box);
+    return kept;
+  };
+
+  // src/host/floaterSeats.ts
+  var layout = createTextLayout();
+  function clearFootLabels(labels) {
+    const boxes = labels.map(({ text, x, y, burn }) => {
+      var _a, _b, _c, _d;
+      const scale = (_b = (_a = text.scale) == null ? void 0 : _a.x) != null ? _b : 1;
+      const { width = 0, height = 0 } = (_d = (_c = text.getLocalBounds) == null ? void 0 : _c.call(text)) != null ? _d : {};
+      return { text, burn, x, y: y + text.y + height * scale, w: width * scale, h: height * scale };
+    });
+    const kept = keepClear(boxes.sort((a, b) => b.burn - a.burn));
+    boxes.forEach((box) => box.text.visible = kept.includes(box));
+    return kept;
+  }
+  function seatFloaters(floaters, obstacles, now, sizeOf) {
+    var _a, _b, _c;
+    const labels = [];
+    const shifts = /* @__PURE__ */ new Map();
+    for (const text of floaters) {
+      const meta2 = text.__ecuCombat;
+      if (!meta2 || text.alpha <= 0) continue;
+      const { width, height, shift } = sizeOf(text);
+      const scale = meta2.baseScale * meta2.qualityScale;
+      shifts.set(text, shift);
+      const column = !/\d/.test((_a = meta2.raw) != null ? _a : "");
+      labels.push({
+        key: text,
+        x: meta2.followX,
+        y: meta2.followY,
+        w: width * scale,
+        h: height * scale,
+        column,
+        important: column || !!meta2.mine || meta2.blastCount != null || meta2.color === "heal"
+      });
+    }
+    const placed = layout(labels, obstacles, now);
+    for (const text of floaters) {
+      const at = placed.get(text);
+      text.visible = !!at;
+      if (!at) continue;
+      text.x = at.x + shifts.get(text) * ((_c = (_b = text.scale) == null ? void 0 : _b.x) != null ? _c : 1);
+      text.y = at.y;
+    }
+  }
+
+  // src/host/hitWords.ts
+  var known;
+  function readWords(projectiles) {
+    const { phrase } = window;
+    return Object.entries(projectiles).flatMap(([id, projectile]) => {
+      var _a, _b;
+      const word = (_a = projectile == null ? void 0 : projectile.hit_text) == null ? void 0 : _a[0];
+      if (!word) return [];
+      const local = (_b = phrase == null ? void 0 : phrase.definition) == null ? void 0 : _b.call(phrase, "projectile", id, "hit_text.0", word);
+      return [word, String(local != null ? local : word)];
+    });
+  }
+  function isHitWord(message) {
+    var _a;
+    const projectiles = (_a = getG()) == null ? void 0 : _a.projectiles;
+    if (!projectiles) return false;
+    if ((known == null ? void 0 : known.projectiles) !== projectiles) {
+      known = { projectiles, words: new Set(readWords(projectiles)) };
+    }
+    return known.words.has(message);
+  }
+  function isVolleySkill(skill) {
+    var _a, _b, _c;
+    return skill === "cburst" || !!((_c = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[skill]) == null ? void 0 : _c.multi);
+  }
+  function skillWord(skill) {
+    var _a, _b;
+    if (!skill || skill === "attack" || !((_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[skill])) return void 0;
+    return skillDisplayName(skill).toUpperCase() + "!";
+  }
 
   // src/host/combatText.ts
   var installed15 = false;
@@ -113898,6 +114222,9 @@ ${ESTIMATE_HINT}`,
     var _a, _b;
     const patch = combatTextStylePatch(tint, size, crit);
     return (_b = (_a = combatTheme()) == null ? void 0 : _a.themeStyle(patch, textQuality())) != null ? _b : patch;
+  }
+  function isSeated() {
+    return combatTextPrefs2().motion === "seated";
   }
   function mergeWindowMs() {
     const ms = combatTextPrefs2().mergeWindowMs;
@@ -114059,7 +114386,7 @@ ${ESTIMATE_HINT}`,
     text.y = meta2.followY - path.rise;
     applyMergeCount(text, meta2, nowMs4);
     if (meta2.sparkles) twinkleSparkles(meta2.sparkles, age);
-    const grow = meta2.mergedAt != null && !combatTheme() ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs4 - meta2.mergedAt) / MERGE_GROW_MS)) : 1;
+    const grow = meta2.mergedAt != null && !isSeated() ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs4 - meta2.mergedAt) / MERGE_GROW_MS)) : 1;
     const s = meta2.baseScale * meta2.qualityScale * grow * floatPopScale(age, meta2.crit) * (meta2.thrown ? floatExitScale(t) : 1);
     setScale(text, s);
     text.alpha = floatAlpha(t, 1 - combatTextPrefs2().fadeShare) * ((_a = meta2.alphaMul) != null ? _a : 1);
@@ -114131,6 +114458,7 @@ ${ESTIMATE_HINT}`,
   var BLAST_GAP_MS = 150;
   var BLAST_MAX_MS = 400;
   var BLAST_HEADLINE_SCALE = 2.3;
+  var blastGapMs = (g) => g.volley ? BLAST_MAX_MS : BLAST_GAP_MS;
   var MINE_SCALE = 1.15;
   var REGULAR_SIZE_BOOST = 1.15;
   var CRIT_SIZE_TRIM = 0.88;
@@ -114139,13 +114467,13 @@ ${ESTIMATE_HINT}`,
   var HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
   function packBlast(g) {
     const prefs = combatTextPrefs2();
-    if (!g || g.targets.size < prefs.packMinTargets) return void 0;
+    if (!g || !g.volley && g.targets.size < prefs.packMinTargets) return void 0;
     return prefs.blastMode === "explicit" ? void 0 : g;
   }
-  function joinBlast(key, targetId, amount, now, splash, source) {
+  function joinBlast(key, targetId, amount, now, splash, source, volley) {
     let g = blastByAttacker.get(key);
-    if (!g || now - g.lastMs > BLAST_GAP_MS || now - g.firstMs > BLAST_MAX_MS) {
-      g = { hid: key.split(":")[0], targets: /* @__PURE__ */ new Map(), total: 0, firstMs: now, lastMs: now };
+    if (!g || now - g.lastMs > blastGapMs(g) || now - g.firstMs > BLAST_MAX_MS) {
+      g = { hid: key.split(":")[0], targets: /* @__PURE__ */ new Map(), total: 0, firstMs: now, lastMs: now, volley };
       blastByAttacker.set(key, g);
     }
     g.targets.set(targetId, (g.targets.get(targetId) || 0) + amount);
@@ -114159,7 +114487,8 @@ ${ESTIMATE_HINT}`,
   function packIcon(source, splash) {
     if (splash) return "\u{1F4A5}";
     if (source === "cleave") return "\u{1FA93}";
-    if (source === "shadowstrike") return "\u{1F5E1}\uFE0F";
+    if (source === "shadowstrike" || source === "fanofknives") return "\u{1F5E1}\uFE0F";
+    if (source === "3shot" || source === "5shot") return "\u{1F3F9}";
     return void 0;
   }
   var pendingHitsByTarget = /* @__PURE__ */ new Map();
@@ -114174,22 +114503,35 @@ ${ESTIMATE_HINT}`,
     const amount = Math.round(Math.abs(Number(heal ? data.heal : data.damage)));
     if (!targetId || !hid || !(amount > 0)) return;
     const prefs = combatTextPrefs2();
-    let packKey = aoePackKey(data, { cleave: prefs.packCleave, splash: prefs.packSplash });
-    const critPack = !!combatTheme() && !!data.crit && !data.splash && (!!data.aoe || String((_b = data.source) != null ? _b : "") === "cleave");
+    const source = String((_b = data.source) != null ? _b : "");
+    const splash = !!data.splash;
+    const cleave = !!data.aoe || source === "cleave";
+    const volley = prefs.packVolley && !heal && !splash && isVolleySkill(source);
+    let packKey = aoePackKey(data, {
+      cleave: prefs.packCleave,
+      splash: prefs.packSplash,
+      volley
+    });
+    const critPack = !!combatTheme() && !!data.crit && !splash && (cleave || volley);
     if (packKey && critPack) packKey += ":crit";
     const now = performance.now();
     const queue = (pendingHitsByTarget.get(targetId) || []).filter(
       (p) => now - p.atMs <= PENDING_HIT_MS
     );
-    const blast = !heal && packKey ? joinBlast(packKey, targetId, amount, now, !!data.splash, String((_c = data.source) != null ? _c : "")) : void 0;
+    const blast = !heal && packKey ? joinBlast(packKey, targetId, amount, now, splash, source, volley) : void 0;
     if (blast && critPack) blast.critPack = true;
+    const label = heal ? void 0 : splash ? "EXPLOSION!" : skillWord(source);
+    const aoe = cleave || splash || volley;
+    const tag = label && (!aoe || blast && !blast.tag) ? { label, aoe } : void 0;
+    if (blast && aoe) (_c = blast.tag) != null ? _c : blast.tag = tag;
     queue.push({
       hid,
       amount,
       heal,
       atMs: now,
       blast,
-      skill: data.source && !data.splash ? String(data.source) : void 0
+      skill: data.source && !splash ? source : void 0,
+      tag
     });
     pendingHitsByTarget.set(targetId, queue);
   }
@@ -114201,7 +114543,7 @@ ${ESTIMATE_HINT}`,
       if (now - p.atMs > PENDING_BURN_MS) pendingBurnByTarget.delete(k);
     });
     blastByAttacker.forEach((g, k) => {
-      if (now - g.lastMs > BLAST_GAP_MS) blastByAttacker.delete(k);
+      if (now - g.lastMs > blastGapMs(g)) blastByAttacker.delete(k);
     });
   }
   function takePendingHit(entity, amount, heal, nowMs4) {
@@ -114222,7 +114564,8 @@ ${ESTIMATE_HINT}`,
         found: true,
         source: findEntityById(hit.hid),
         blast: hit.blast,
-        skill: hit.skill
+        skill: hit.skill,
+        tag: hit.tag
       };
     }
     return { found: false };
@@ -114235,8 +114578,10 @@ ${ESTIMATE_HINT}`,
       const hit = takePendingHit(entity, amt, false, nowMs4);
       const tint = classDamageColor(hit.source);
       const blast = ((_a = hit.source) == null ? void 0 : _a.type) === "character" ? packBlast(hit.blast) : void 0;
-      if (!tint) return { colorName, args, blast, mine: isMe(hit.source) };
-      return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
+      const { skill, tag } = hit;
+      const mine = isMe(hit.source);
+      if (!tint) return { colorName, args, blast, mine, skill, tag };
+      return { colorName: tint, args: { ...args, color: tint }, blast, mine, skill, tag };
     }
     if (floaterChannel(colorName, args == null ? void 0 : args.kind) !== "damage" && !msg.trim().startsWith("-")) {
       const hit = takePendingHit(entity, amt, true, nowMs4);
@@ -114391,6 +114736,7 @@ ${ESTIMATE_HINT}`,
     return y;
   }
   function refreshFloaterText(text, next) {
+    var _a;
     const meta2 = text.__ecuCombat;
     const theme = meta2 && combatTheme();
     if (meta2) meta2.raw = next;
@@ -114402,6 +114748,50 @@ ${ESTIMATE_HINT}`,
       }
     }
     if (theme) theme.dressFloater(text, meta2);
+    const tag = (_a = meta2 == null ? void 0 : meta2.tag) == null ? void 0 : _a.text;
+    if (!tag) return;
+    const own = ownSize(text);
+    tag.x = -own.shift;
+    tag.y = -own.height + glyphSize(tag).height * TAG_TUCK;
+  }
+  var AOE_TAG_TINT = 16765514;
+  var SKILL_TAG_TINT = 16777215;
+  var AOE_TAG_SIZE = 0.75;
+  var SKILL_TAG_SIZE = 0.62;
+  var TAG_TUCK = 0.25;
+  function addTag(number, tag, fontSize) {
+    var _a, _b, _c, _d;
+    const size = fontSize * (tag.aoe ? AOE_TAG_SIZE : SKILL_TAG_SIZE);
+    const tint = tag.aoe ? AOE_TAG_TINT : SKILL_TAG_TINT;
+    const Text = host5().PIXI.Text;
+    const text = new Text(tag.label, combatTextStylePatch2(tint, size));
+    text.roundPixels = false;
+    (_b = (_a = text.anchor) == null ? void 0 : _a.set) == null ? void 0 : _b.call(_a, 0.5, 1);
+    (_c = text.updateText) == null ? void 0 : _c.call(text);
+    (_d = number.addChild) == null ? void 0 : _d.call(number, text);
+    return text;
+  }
+  function glyphSize(text) {
+    var _a, _b;
+    const { texture } = text;
+    const { width = 0, height = 0 } = (texture == null ? void 0 : texture.width) ? texture : (_b = (_a = text.getLocalBounds) == null ? void 0 : _a.call(text)) != null ? _b : {};
+    return { width, height };
+  }
+  function ownSize(text) {
+    var _a, _b;
+    return (_b = (_a = combatTheme()) == null ? void 0 : _a.sizeOf(text)) != null ? _b : { ...glyphSize(text), shift: 0 };
+  }
+  function floaterSize(text) {
+    var _a, _b;
+    const own = ownSize(text);
+    const tag = (_b = (_a = text.__ecuCombat) == null ? void 0 : _a.tag) == null ? void 0 : _b.text;
+    if (!tag) return own;
+    const { width, height } = glyphSize(tag);
+    return {
+      width: Math.max(own.width, width),
+      height: own.height + height * (1 - TAG_TUCK),
+      shift: own.shift
+    };
   }
   function createFloaterText(message, colorName, args, opts) {
     var _a, _b, _c, _d, _e, _f;
@@ -114477,7 +114867,11 @@ ${ESTIMATE_HINT}`,
       skill: opts == null ? void 0 : opts.skill,
       potion: opts == null ? void 0 : opts.potion,
       status: opts == null ? void 0 : opts.status,
-      word: opts == null ? void 0 : opts.word
+      // Kept without its text too: it still picks the icon, and what the number merges with.
+      tag: (opts == null ? void 0 : opts.tag) && {
+        ...opts.tag,
+        text: prefs.skillNames ? addTag(text, opts.tag, fontSize) : void 0
+      }
     };
     text.alpha = alphaMul;
     text.last_fade = /* @__PURE__ */ new Date();
@@ -114510,8 +114904,8 @@ ${ESTIMATE_HINT}`,
     }
     return out;
   }
-  function tryMergeIntoExisting(list, message, colorName, args, nowMs4, hitAvg = 0, icon, mine) {
-    var _a;
+  function tryMergeIntoExisting(list, message, colorName, args, nowMs4, hitAvg = 0, icon, mine, tag) {
+    var _a, _b;
     const parsed = parseMergeableFloater(message);
     if (!parsed) return false;
     for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -114521,6 +114915,7 @@ ${ESTIMATE_HINT}`,
       if (!sameFloaterMergeLane(meta2.color, colorName)) continue;
       if (meta2.icon !== icon) continue;
       if (!!meta2.mine !== !!mine) continue;
+      if (((_a = meta2.tag) == null ? void 0 : _a.label) !== (tag == null ? void 0 : tag.label)) continue;
       if (meta2.critBg) continue;
       if (typeof meta2.mergeAmount !== "number") continue;
       const age = nowMs4 - meta2.bornAt;
@@ -114537,12 +114932,12 @@ ${ESTIMATE_HINT}`,
         floaterChannel(colorName, args == null ? void 0 : args.kind) === "heal" ? HEAL_Z_BOOST : 0
       );
       startMergeTransition(meta2, prevShown, parsed.amount, nowMs4);
-      live2.alpha = (_a = meta2.alphaMul) != null ? _a : 1;
+      live2.alpha = (_b = meta2.alphaMul) != null ? _b : 1;
       return true;
     }
     return false;
   }
-  function tryMergeClump(entity, message, colorName, args, nowMs4, hitAvg = 0, icon, mine) {
+  function tryMergeClump(entity, message, colorName, args, nowMs4, hitAvg = 0, icon, mine, tag) {
     if (tryMergeIntoExisting(
       ensureEntityTexts(entity),
       message,
@@ -114551,7 +114946,8 @@ ${ESTIMATE_HINT}`,
       nowMs4,
       hitAvg,
       icon,
-      mine
+      mine,
+      tag
     )) {
       return true;
     }
@@ -114567,7 +114963,8 @@ ${ESTIMATE_HINT}`,
         nowMs4,
         hitAvg,
         icon,
-        mine
+        mine,
+        tag
       )) {
         return true;
       }
@@ -114670,7 +115067,7 @@ ${ESTIMATE_HINT}`,
   }
   var CRIT_BG_SIZE = 1.7;
   function attachCritLabel(number, label) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    var _a, _b, _c, _d, _e, _f, _g;
     if (!(combatTextPrefs2().critBackdropAlpha > 0)) return;
     const meta2 = number.__ecuCombat;
     const parent = number.parent;
@@ -114695,7 +115092,7 @@ ${ESTIMATE_HINT}`,
     const idx = (_f = parent.getChildIndex) == null ? void 0 : _f.call(parent, number);
     if (typeof idx === "number" && idx >= 0 && parent.addChildAt) parent.addChildAt(bg, idx);
     else (_g = parent.addChild) == null ? void 0 : _g.call(parent, bg);
-    const h = (_i = (_h = number.getLocalBounds) == null ? void 0 : _h.call(number).height) != null ? _i : combatTextPrefs2().baseSize * q;
+    const h = glyphSize(number).height || combatTextPrefs2().baseSize * q;
     meta2.critBg = { text: bg, lift: h / 2 };
   }
   function isBurnProcLabel(msg) {
@@ -114772,11 +115169,6 @@ ${ESTIMATE_HINT}`,
   }
   var feetBoxes = [];
   function clearFeet() {
-    const theme = combatTheme();
-    if (!theme) {
-      feetBoxes = [];
-      return;
-    }
     const labels = [];
     footBurns.forEach(
       (fb, entity) => labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total })
@@ -114786,7 +115178,12 @@ ${ESTIMATE_HINT}`,
         labels.push({ text: row3.text, ...entityWorldXY(entity), burn: 0 });
       }
     });
-    feetBoxes = theme.clearFootLabels(labels);
+    if (combatTheme() || isSeated()) {
+      feetBoxes = clearFootLabels(labels);
+      return;
+    }
+    labels.forEach(({ text }) => text.visible = true);
+    feetBoxes = [];
   }
   function nameplateBoxes() {
     var _a;
@@ -114966,8 +115363,9 @@ ${ESTIMATE_HINT}`,
       theme.dressFloater(text, themed);
     }
   }
+  var MAGIPORT_COLOR = "#3E97AA";
   function spawnOnEntity(message, entity, args) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c;
     const w = host5();
     if (w.no_graphics || w.paused || entity._destroyed) return;
     watchEffects(entity);
@@ -114975,7 +115373,7 @@ ${ESTIMATE_HINT}`,
       return;
     }
     if (w.mode && w.mode.dom_tests_pixi) return;
-    const msg = String(message != null ? message : "");
+    const msg = (args == null ? void 0 : args.color) === MAGIPORT_COLOR ? "MAGIPORT!" : String(message != null ? message : "");
     if (isBurnProcLabel(msg)) return;
     let colorName = resolveColorName(args);
     const channel = floaterChannel(colorName, args == null ? void 0 : args.kind);
@@ -115010,18 +115408,19 @@ ${ESTIMATE_HINT}`,
       stashPendingCrit(entity, msg.trim(), args);
       return;
     }
-    if ((_a = combatTheme()) == null ? void 0 : _a.isHitWord(msg)) {
+    if ((combatTheme() || prefs.skillNames) && isHitWord(msg)) {
       stashHitWord(entity, msg, args);
       return;
     }
     const word = parsedAmt > 0 ? takeHitWord(entity) : void 0;
+    const wordTag = word ? { label: word, aoe: false } : void 0;
     const parsed = parseMergeableFloater(msg);
     const pending2 = pendingCritByEntity.get(entity);
     if (parsed && parsed.amount < 0 && pending2 && now - pending2.atMs <= CRIT_PAIR_WINDOW_MS) {
       clearPendingCrit(entity);
       const critHit = takePendingHit(entity, parsed.amount, false, now);
       const critColor = classDamageColor(critHit.source);
-      const critBlast = ((_b = critHit.source) == null ? void 0 : _b.type) === "character" ? packBlast(critHit.blast) : void 0;
+      const critBlast = ((_a = critHit.source) == null ? void 0 : _a.type) === "character" ? packBlast(critHit.blast) : void 0;
       if (critBlast && !critBlast.splash && !critBlast.critPack) {
         const k = entityKey(entity);
         const amt = critBlast.targets.get(k);
@@ -115038,7 +115437,7 @@ ${ESTIMATE_HINT}`,
           isMe(critHit.source),
           critBlast.splash || critBlast.critPack
         );
-        if (critBlast.text && !((_c = critBlast.text.__ecuCombat) == null ? void 0 : _c.critBg)) {
+        if (critBlast.text && !((_b = critBlast.text.__ecuCombat) == null ? void 0 : _b.critBg)) {
           attachCritLabel(critBlast.text, pending2.label);
         }
         return;
@@ -115050,7 +115449,7 @@ ${ESTIMATE_HINT}`,
           ...args,
           color: critColor || "crit",
           scale: 1.65,
-          size: (args == null ? void 0 : args.size) || ((_d = pending2.args) == null ? void 0 : _d.size) || "huge",
+          size: (args == null ? void 0 : args.size) || ((_c = pending2.args) == null ? void 0 : _c.size) || "huge",
           kind: "crit"
         },
         {
@@ -115059,7 +115458,7 @@ ${ESTIMATE_HINT}`,
           hitAvg,
           mine: isMe(critHit.source),
           skill: critHit.skill,
-          word
+          tag: wordTag != null ? wordTag : critHit.tag
         }
       );
       if (critText) attachCritLabel(critText, pending2.label);
@@ -115074,7 +115473,8 @@ ${ESTIMATE_HINT}`,
       return;
     }
     const mine = src.mine;
-    if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine)) return;
+    const tag = wordTag != null ? wordTag : src.tag;
+    if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine, tag)) return;
     const fresh = spawnOnEntityFresh(msg, entity, args, {
       icon,
       mine,
@@ -115084,7 +115484,7 @@ ${ESTIMATE_HINT}`,
       skill: src.skill,
       // The server names its potion and regen texts by their sound.
       potion: (args == null ? void 0 : args.s) === "hp" || (args == null ? void 0 : args.s) === "mp" ? { kind: args.s, amount: parsedAmt } : void 0,
-      word
+      tag
     });
     if (fresh && src.glitter && !combatTheme()) attachSparkles(fresh);
   }
@@ -115154,7 +115554,7 @@ ${ESTIMATE_HINT}`,
         if (!meta3) continue;
         if (!sameFloaterMergeLane(meta3.color, colorName)) continue;
         if (meta3.icon !== icon) continue;
-        if (meta3.blastCount != null) continue;
+        if (meta3.blastCount != null || meta3.tag) continue;
         if (typeof meta3.mergeAmount !== "number") continue;
         const age = now - meta3.bornAt;
         if (age < 0 || age > mergeWindowMs()) continue;
@@ -115207,7 +115607,7 @@ ${ESTIMATE_HINT}`,
     text.x = meta2.followX + meta2.jitterX;
     text.y = meta2.followY;
     setScale(text, meta2.baseScale * meta2.qualityScale);
-    if (combatTheme()) text.visible = false;
+    if (isSeated()) text.visible = false;
     (_a = parent == null ? void 0 : parent.addChild) == null ? void 0 : _a.call(parent, text);
     orphanFloaters.add(text);
     ensureOrphanTicker();
@@ -115236,8 +115636,11 @@ ${ESTIMATE_HINT}`,
     if (Math.abs(dx) < 8) return 0;
     return dx > 0 ? 1 : -1;
   }
+  function blastArgs(color, count) {
+    return { color, kind: "blast", scale: count > 1 ? BLAST_HEADLINE_SCALE : void 0 };
+  }
   function showBlastHeadline(g, color, nowMs4, mine, critStyle) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d;
     const count = g.targets.size;
     const liveMeta = (_a = g.text) == null ? void 0 : _a.__ecuCombat;
     if (critStyle && g.text && liveMeta && !liveMeta.critStyled && !combatTheme()) {
@@ -115251,19 +115654,21 @@ ${ESTIMATE_HINT}`,
       const prev = shownMergeTotal(live2, nowMs4);
       live2.mergeAmount = total;
       live2.blastCount = count;
+      live2.baseScale = computeBaseScale((_c = live2.raw) != null ? _c : "", color, blastArgs(color, count), { mine });
       startMergeTransition(live2, prev, 0, nowMs4);
       bringToFront(g.text, BLAST_Z_BOOST);
       return;
     }
     const c = blastCentroid(g);
     if (!c) return;
-    const args = { color, kind: "blast", scale: BLAST_HEADLINE_SCALE };
+    const args = blastArgs(color, count);
     const icon = combatTextPrefs2().healIcons ? g.icon : void 0;
     const text = createFloaterText(formatBlastFloater(total, count), color, args, {
       mine,
       critStyle,
       icon,
-      skill: g.skill
+      skill: g.skill,
+      tag: g.tag
     });
     const meta2 = text == null ? void 0 : text.__ecuCombat;
     if (!text || !meta2) return;
@@ -115281,7 +115686,7 @@ ${ESTIMATE_HINT}`,
     meta2.blastCount = count;
     meta2.critStyled = !!critStyle;
     meta2.critPack = g.critPack;
-    if (combatTheme()) refreshFloaterText(text, (_c = meta2.raw) != null ? _c : "");
+    if (combatTheme()) refreshFloaterText(text, (_d = meta2.raw) != null ? _d : "");
     startMergeTransition(meta2, 0, 0, nowMs4);
     bringToFront(text, BLAST_Z_BOOST);
     addOrphanFloater(text, host5().map);
@@ -115294,9 +115699,9 @@ ${ESTIMATE_HINT}`,
       if (applyMotion(text, nowMs4)) dead.push(text);
     }
     for (let i = 0; i < dead.length; i++) orphanFloaters.delete(dead[i]);
-    const theme = combatTheme();
-    if (!theme || !orphanFloaters.size) return;
-    theme.placeFloaters(Array.from(orphanFloaters), nameplateBoxes().concat(feetBoxes), nowMs4);
+    if (!isSeated() || !orphanFloaters.size) return;
+    const obstacles = nameplateBoxes().concat(feetBoxes);
+    seatFloaters(Array.from(orphanFloaters), obstacles, nowMs4, floaterSize);
     orphanFloaters.forEach((text) => {
       var _a, _b;
       const meta2 = text.__ecuCombat;
@@ -115526,10 +115931,7 @@ ${ESTIMATE_HINT}`,
       installed: true,
       getPrefs: () => combatTextPrefs2(),
       patchPrefs: (partial) => {
-        const next = normalizeCombatTextPrefs({
-          ...combatTextPrefs2(),
-          ...partial
-        });
+        const next = normalizeCombatTextPrefs({ ...getSettings().combatText, ...partial });
         patchSettings({ combatText: next });
         return next;
       },

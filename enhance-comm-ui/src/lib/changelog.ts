@@ -120,9 +120,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     id: "0.22.0",
     title: "0.22.0",
-    date: "2026-12-19",
+    date: "2026-12-20",
     summary:
-      "Themes, starting with Cow Retro.",
+      "Themes, starting with Cow Retro, named skill totals in combat text, and a farm tracker that keeps counting in a background tab.",
     highlights: [
       {
         label: "Themes",
@@ -133,11 +133,40 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         label: "Cow Retro",
         detail:
-          "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons that never overlaps. Opacity and fade-out are under Settings → Drawings → Combat text.",
+          "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, a round minimap, enemy rows that name their target, and combat text with game icons. The paperdoll shows the character itself beside its gear, its weapon glowing from +10 on.",
+        kind: "feature",
+      },
+      {
+        label: "Skills stand out from the crowd",
+        detail:
+          "Plain hits no longer merge into a skill's number, and 3-Shot, 5-Shot, and Fan of Knives add up to one total per cast, as Cleave does. Turn on Skill names under Settings → Drawings → Combat text to also read CLEAVE! or STAB! over them.",
+        kind: "feature",
+      },
+      {
+        label: "Number motion",
+        detail:
+          "Choose how damage numbers move in any theme: Fountain, or Own spot, where none overlap. Opacity and fade-out are beside it, under Settings → Drawings → Combat text.",
         kind: "feature",
       },
     ],
     items: [
+      {
+        label: "Kills per minute in the background",
+        detail:
+          "The farm tracker keeps counting while the hub tab is hidden or its drawing is paused.",
+        kind: "fix",
+      },
+      {
+        label: "Open menus stay on top",
+        detail:
+          "The server list, search suggestions, and other open menus no longer hide behind panels.",
+        kind: "fix",
+      },
+      {
+        label: "Magiport",
+        detail: "The single M over a ported character now reads MAGIPORT!",
+        kind: "improve",
+      },
       {
         label: "Watched character highlight",
         detail:

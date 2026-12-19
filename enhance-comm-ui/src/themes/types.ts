@@ -1,4 +1,5 @@
 import type { FloaterMeta, FloaterText } from '../host/combatText';
+import type { FloaterSize } from '../host/floaterSeats';
 import type { EntityLike } from '../host/globals';
 import type { TextNodeLike } from '../host/nameplateStyle';
 import type { CombatTextPrefs } from '../lib/combatTextSettings';
@@ -18,6 +19,10 @@ export type TTheme = {
   styles?: string;
   /** name row and HP / MP bars of unit frames, roster, enemies, bosses and threat */
   UnitVitals?: (props: VitalsColumnProps) => any;
+  /** name at the top of the paperdoll */
+  PaperdollTitle?: (props: { entity: EntityLike; name: string }) => any;
+  /** the character itself, beside its gear in the paperdoll */
+  PaperdollFigure?: (props: { entity: EntityLike }) => any;
   /** inside of a character's button in the bottom strip */
   CharacterHud?: (props: TCharacterHudProps) => any;
   /** image address of a skin's icon without its black backdrop; rejects when there is none */
@@ -56,12 +61,6 @@ export type TCharacterHudProps = {
   isLast: boolean;
 };
 
-/** Centered on `x`, standing on `y` */
-export type TBox = { x: number; y: number; w: number; h: number };
-
-/** A label that stays under the feet of the entity at (x, y) */
-export type TFootLabel = { text: FloaterText; x: number; y: number; burn: number };
-
 export type TCombatTextTheme = {
   /** the user's prefs, with the theme's own defaults where they were left alone */
   themePrefs: (prefs: CombatTextPrefs) => CombatTextPrefs;
@@ -71,14 +70,10 @@ export type TCombatTextTheme = {
   labelOf: (meta: FloaterMeta) => string;
   /** adds icons and rims, after the text is made and after each change to it */
   dressFloater: (text: FloaterText, meta: FloaterMeta) => void;
+  /** a dressed text's size with its icons, without its skill tag */
+  sizeOf: (text: FloaterText) => FloaterSize | undefined;
   /** the debuff row under the feet: emoji that stay text, and the icons of the rest */
   debuffRowOf: (debuffs: string[], emoji: string[]) => Pick<FloaterMeta, 'raw' | 'skins'>;
-  /** a skill's shout (STAB!), shown beside the number that follows it */
-  isHitWord: (message: string) => boolean;
   /** a callout repeated on its entity within this time counts up the first one */
   repeatMs: number;
-  /** hides foot labels under a bigger one, @returns the space the others take */
-  clearFootLabels: (labels: TFootLabel[]) => TBox[];
-  /** positions every floater, once per frame; one without room is hidden */
-  placeFloaters: (floaters: FloaterText[], obstacles: TBox[], now: number) => void;
 };

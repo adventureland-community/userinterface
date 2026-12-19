@@ -9,6 +9,7 @@ import { activeTheme } from "../../../themes";
 import {
   COMBAT_TEXT_PREFS_CURRENT,
   COMBAT_TEXT_PREFS_QUIET_FARM,
+  type CombatTextMotion,
   type CombatTextPrefs,
 } from "../../../lib/combatTextSettings";
 import {
@@ -82,7 +83,7 @@ function combatTextMatches(query: string): boolean {
   return (
     "combat text damage floater floating sct hit numbers " +
     "base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct " +
-    "aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop"
+    "aoe combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison class color backdrop"
   ).includes(q);
 }
 
@@ -144,6 +145,11 @@ function combatTextNumberRow(
   );
 }
 
+const MOTION_LABELS: Record<CombatTextMotion, string> = {
+  fountain: "Fountain",
+  seated: "Own spot",
+};
+
 function renderCombatTextKnobRows(bump: () => void): any[] {
   // What is drawn, so a theme's default is not shown as ECU's.
   const ct =
@@ -154,9 +160,40 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       ? e(
           "p",
           { key: "ct-theme", className: "ecu-settings-help" },
-          `${activeTheme().label} finds each number its own spot, so AoE total motion is not used. Opacity, merge window, and the 2X backdrop follow the theme until you change them.`,
+          `Number motion, opacity, merge window, and the 2X backdrop follow ${activeTheme().label} until you change them.`,
         )
       : null,
+    e(
+      "div",
+      { key: "ct-motion", className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Number motion"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Fountain = numbers pop up, arc aside, and fall. Own spot = each takes a free spot near its target and rises slowly, so none overlap.",
+        ),
+      ),
+      e(
+        "div",
+        { className: "ecu-settings-seg", role: "group", "aria-label": "Number motion" },
+        ...Object.entries(MOTION_LABELS).map(([motion, label]) =>
+          e(
+            "button",
+            {
+              key: motion,
+              type: "button",
+              className: ct.motion === motion ? "is-on" : "",
+              "aria-pressed": ct.motion === motion ? "true" : "false",
+              onClick: () => patchCombatText({ motion: motion as CombatTextMotion }, bump),
+            },
+            label,
+          ),
+        ),
+      ),
+    ),
     combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
       min: 8,
       max: 28,
@@ -265,8 +302,15 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       ct.clumpMerge === true,
       (next) => patchCombatText({ clumpMerge: next }, bump),
       {
-        help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only.",
+        help: "For farming crowds: also merge plain hits on same-tile neighbours (~16px). Skills keep their own numbers.",
       },
+    ),
+    settingsCheckboxRow(
+      "ct-skill-names",
+      "Skill names",
+      ct.skillNames,
+      (next) => patchCombatText({ skillNames: next }, bump),
+      { help: "CLEAVE!, STAB!, and others over their numbers. Off = just the icon." },
     ),
     e(
       "div",
@@ -274,16 +318,16 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       e(
         "div",
         { className: "ecu-settings-row-copy" },
-        e("span", { className: "ecu-settings-row-label" }, "AoE blasts"),
+        e("span", { className: "ecu-settings-row-label" }, "AoE skills"),
         e(
           "span",
           { className: "ecu-settings-help" },
-          "Compact = one pack total (2X behind it on crit). Explicit = every mob's number, no total.",
+          "Compact = one total per cast, with the number of mobs hit (2X behind it on crit). Explicit = every mob's number, no total.",
         ),
       ),
       e(
         "div",
-        { className: "ecu-settings-seg", role: "group", "aria-label": "AoE blasts" },
+        { className: "ecu-settings-seg", role: "group", "aria-label": "AoE skills" },
         ...(["compact", "explicit"] as const).map((mode) => {
           const on = (ct.blastMode ?? "compact") === mode;
           return e(
@@ -313,9 +357,16 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
             "Combine explosion / blast splash",
             ct.packSplash !== false,
             (next) => patchCombatText({ packSplash: next }, bump),
-            { help: "One total per attack — each 3shot / 5shot arrow gets its own." },
+            { help: "One total per attack." },
           ),
-          e(
+          settingsCheckboxRow(
+            "ct-pack-volley",
+            "Combine 3-Shot / 5-Shot / Fan of Knives",
+            ct.packVolley !== false,
+            (next) => patchCombatText({ packVolley: next }, bump),
+            { help: "One total per cast, counted up as it lands. Off = every arrow's own number." },
+          ),
+          ct.motion === "fountain" && e(
             "div",
             { key: "ct-blast-motion", className: "ecu-settings-row" },
             e(

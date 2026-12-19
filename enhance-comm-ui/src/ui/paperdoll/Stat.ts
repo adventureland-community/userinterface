@@ -13,6 +13,7 @@ export function Stat(props: StatProps): any {
   return e(
     "div",
     {
+      className: "comm-stat",
       title: props.title,
       style: {
         display: "flex",

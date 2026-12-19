@@ -20,6 +20,8 @@ export const ICON_GAP = 0.2;
 export const REPEAT_MS = 1500;
 
 export const THEME_PREFS: Partial<CombatTextPrefs> = {
+  // each number on a spot of its own, as on caracAL
+  motion: 'seated',
   alpha: 1,
   // the longest the module allows: fewer, larger totals
   mergeWindowMs: 500,

@@ -27,6 +27,13 @@ describe("normalizeCombatTextPrefs", () => {
     assert.equal(normalizeCombatTextPrefs({ blastMode: "explicit" }).blastMode, "explicit");
   });
 
+  it("defaults to the fountain and keeps an own spot", () => {
+    assert.equal(normalizeCombatTextPrefs({ motion: "junk" }).motion, "fountain");
+    assert.equal(normalizeCombatTextPrefs({ motion: "seated" }).motion, "seated");
+    assert.equal(normalizeCombatTextPrefs({}).packVolley, true);
+    assert.equal(normalizeCombatTextPrefs({}).skillNames, false);
+  });
+
   it("clamps and keeps quiet-farm shape", () => {
     const n = normalizeCombatTextPrefs({
       ...COMBAT_TEXT_PREFS_QUIET_FARM,

@@ -26,6 +26,22 @@ export const characterPortraitHtml = ({ skin, cx, rip }: TLook, size: number) =>
   return window.sprite(skin, options) || '';
 };
 
+/** A whole character facing the viewer, its feet on the bottom edge */
+export const characterDollHtml = ({ skin, cx, rip }: TLook, scale: number) => {
+  if (!skin || typeof window.sprite !== 'function') return '';
+  const options = {
+    // sprite() edits the cx it is given
+    cx: typeof cx === 'string' ? cx : { ...cx },
+    rip,
+    scale,
+    // room for wings
+    width: 40 * scale,
+    height: (FULL_HEIGHT + 4) * scale,
+    j: FACING_DOWN,
+  };
+  return window.sprite(skin, options) || '';
+};
+
 /** A whole monster, shrunk to fit; small ones stay smaller than big ones */
 export const monsterPortraitHtml = (mtype: string, size: number) => {
   if (typeof window.sprite !== 'function') return '';

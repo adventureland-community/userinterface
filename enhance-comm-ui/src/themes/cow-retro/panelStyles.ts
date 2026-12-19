@@ -348,7 +348,44 @@ ${THEME} #comm-ui .comm-pos-panel-close:hover { color: var(--cow-accent) !import
 `;
 
 const PAPERDOLL = `
-${THEME} .comm-paperdoll { background: #15181d !important; }
+/* the window hugs what is in it; a saved size cut through the gear */
+${THEME} #comm-ui .comm-pos-paperdoll {
+  width: fit-content !important;
+  height: fit-content !important;
+  max-width: 100vw !important;
+}
+${THEME} #comm-ui .comm-pos-paperdoll > .comm-pos-resize { display: none; }
+${THEME} .comm-paperdoll {
+  width: 352px !important;
+  max-width: 100vw !important;
+  background: var(--cow-panel) !important;
+  /* keeps the class's colour, or the warning of old data */
+  border-width: 0 0 0 4px !important;
+}
+${THEME} .comm-paperdoll-hd {
+  padding: 8px 8px 4px 4px !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME} .comm-paperdoll-dot { display: none; }
+${THEME} .comm-paperdoll-hd .cow-name-row { padding-bottom: 0; }
+${THEME} .cow-paperdoll-name { overflow: hidden; text-overflow: ellipsis; }
+${THEME} .comm-paperdoll-meta { padding: 0 8px; }
+${THEME} .comm-paperdoll-stats {
+  gap: 3px 4px !important;
+  padding: 0 4px !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME} .comm-stat {
+  padding: 2px 10px;
+  white-space: nowrap;
+  background: var(--cow-ink);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+${THEME} .comm-paperdoll-gear { border: 0 !important; padding-top: 0 !important; }
+${THEME} .comm-paperdoll-gear-title { padding-left: 4px; color: var(--cow-accent) !important; }
+${THEME} .comm-paperdoll-gear-row { display: flex; gap: 8px; }
 ${THEME} .comm-vitals-bar {
   margin: 0 3px;
   background: #47484c !important;
@@ -358,6 +395,7 @@ ${THEME} .comm-vitals-bar {
 }
 ${THEME} .comm-vitals-bar.is-hp > div:first-child { background: var(--cow-hp-fill) !important; }
 ${THEME} .comm-vitals-bar.is-mp > div:first-child { background: var(--cow-mp-fill) !important; }
+${THEME} .comm-vitals-bar.is-xp > div:first-child { background: var(--cow-xp-fill) !important; }
 ${THEME} .comm-vitals-bar > div:last-child {
   -webkit-text-stroke: 3px var(--cow-ink);
   paint-order: stroke fill;

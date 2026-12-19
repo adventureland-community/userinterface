@@ -9,12 +9,14 @@ import {
   normalizeThemeId,
 } from "../src/themes/const/theme";
 import { formatLabel } from "../src/themes/cow-retro/combatText/helpers/floaterLabel";
+import { fontSizeAt } from "../src/themes/cow-retro/nameplate";
+import { weaponGlow } from "../src/themes/cow-retro/helpers/weaponHtml";
 import { nextBarSlide, SLIDE_MS } from "../src/themes/cow-retro/helpers/barSlide";
 import {
   createTextLayout,
   keepClear,
   type TLabel,
-} from "../src/themes/cow-retro/combatText/helpers/textLayout";
+} from "../src/lib/floatTextLayout";
 import {
   brighten,
   themePrefs,
@@ -85,7 +87,25 @@ describe("cow retro bar slide", () => {
   });
 });
 
-describe("cow retro text layout", () => {
+describe("cow retro name tags", () => {
+  it("draws names for the size they have on screen", () => {
+    assert.equal(fontSizeAt(8, 2), 32);
+    assert.equal(fontSizeAt(8, 4), 64);
+    assert.equal(fontSizeAt(8, 0.25), 8);
+    assert.equal(fontSizeAt(8, 100), 256);
+  });
+});
+
+describe("cow retro weapon glow", () => {
+  it("starts at +10 with the base grade counted in, and stops growing at +13", () => {
+    assert.equal(weaponGlow(9, 0), undefined);
+    assert.equal(weaponGlow(10, 0), 11);
+    assert.equal(weaponGlow(9, 1), 9.5);
+    assert.equal(weaponGlow(13, 0), weaponGlow(15, 0));
+  });
+});
+
+describe("text layout", () => {
   it("spreads a pile of hits and keeps them apart while they rise", () => {
     const layout = createTextLayout();
     const labels = Array.from({ length: 10 }, () => label(40));
@@ -126,15 +146,11 @@ describe("cow retro wording", () => {
     );
     assert.equal(
       formatLabel({ raw: "\u{1F4A5}8\u{1F47E} -47,687" }, false),
-      "\u{1F4A5} ×8 -47,687",
+      "\u{1F4A5}×8 -47,687",
     );
   });
 
-  it("adds the skill word and counts repeats", () => {
-    assert.equal(
-      formatLabel({ raw: "-3333", word: "STAB!" }, false),
-      "-3,333 STAB!",
-    );
+  it("counts repeats", () => {
     assert.equal(
       formatLabel({ raw: "REFLECT!", repeats: 2 }, false),
       "REFLECT! ×3",
@@ -157,6 +173,9 @@ describe("cow retro style", () => {
 
   it("uses its own defaults but keeps what the user changed", () => {
     assert.equal(themePrefs(COMBAT_TEXT_PREFS_CURRENT).critBackdropAlpha, 0);
+    assert.equal(themePrefs(COMBAT_TEXT_PREFS_CURRENT).motion, "seated");
+    const fountain = { ...COMBAT_TEXT_PREFS_CURRENT, edited: ["motion"] };
+    assert.equal(themePrefs(fountain).motion, "fountain");
     const mine = { ...COMBAT_TEXT_PREFS_CURRENT, alpha: 0.5 };
     assert.equal(themePrefs(mine).alpha, 0.5);
     // Set by hand to the very value ECU ships.

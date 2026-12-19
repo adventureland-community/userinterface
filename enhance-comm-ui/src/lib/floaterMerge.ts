@@ -29,7 +29,7 @@ export function isMissCombatLabel(text: string | undefined): boolean {
 /** Big skill / event shouts that should read like status, not digs. */
 export function isShoutCombatLabel(text: string | undefined): boolean {
   if (!text) return false;
-  return /^(OMG!+|BE GONE!|LEVEL UP!|REFLECT!)$/i.test(text.trim());
+  return /^(OMG!+|BE GONE!|LEVEL UP!|REFLECT!|MAGIPORT!)$/i.test(text.trim());
 }
 
 /** AL named colors that are status / CC / school callouts (not dig amounts). */
@@ -181,10 +181,11 @@ export function formatBurnFloater(tick: number, intensity: number): string {
   return `${n(tick)} / ${n(intensity)}`;
 }
 
-/** Pack-total headline: `12👾 -48,210` (count of mobs hit, then the total). */
+/** Pack-total headline: `12👾 -48,210` (count of mobs hit, then the total); one mob needs no count. */
 export function formatBlastFloater(total: number, targets: number): string {
   const sign = total < 0 ? "-" : "";
-  return `${targets}\u{1F47E} ${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")}`;
+  const count = targets > 1 ? `${targets}\u{1F47E} ` : "";
+  return `${count}${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")}`;
 }
 
 /** AL-style combined crit crumb (one floater instead of dig + `2X`). */

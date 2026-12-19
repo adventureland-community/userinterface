@@ -63,7 +63,15 @@ import {
 } from "../lib/floatTextStyle";
 import { conditionDisplayName, isConditionDebuff } from "../lib/gameIcon";
 import { activeTheme } from "../themes";
-import type { TBox, TCombatTextTheme, TFootLabel } from "../themes/types";
+import type { TCombatTextTheme } from "../themes/types";
+import type { TBox } from "../lib/floatTextLayout";
+import {
+  clearFootLabels,
+  seatFloaters,
+  type FloaterSize,
+  type FootLabel,
+} from "./floaterSeats";
+import { isHitWord, isVolleySkill, skillWord } from "./hitWords";
 
 export type DTextArgs = {
   color?: string;
@@ -77,6 +85,9 @@ export type DTextArgs = {
   scale?: number;
   kind?: string;
 };
+
+/** Tells a skill's damage from the plain hits of a crowd. */
+export type SkillTag = { label: string; aoe: boolean };
 
 export type FloaterMeta = {
   id: string;
@@ -134,7 +145,8 @@ export type FloaterMeta = {
   /** Debuff key of a callout. */
   status?: string;
   skins?: string[];
-  word?: string;
+  /** Skill name over the number (CLEAVE!); plain attacks have none. */
+  tag?: SkillTag & { text?: FloaterText };
   repeats?: number;
   startedAt?: number;
   critPack?: boolean;
@@ -318,6 +330,11 @@ function combatTextPrefs(): CombatTextPrefs {
 function combatTextStylePatch(tint: number, size: number, crit = false): CombatTextStylePatch {
   const patch = baseStylePatch(tint, size, crit);
   return combatTheme()?.themeStyle(patch, textQuality()) ?? patch;
+}
+
+/** Each floater on its own free spot, rather than arcing freely. */
+function isSeated(): boolean {
+  return combatTextPrefs().motion === "seated";
 }
 
 function mergeWindowMs(): number {
@@ -533,7 +550,7 @@ function applyMotion(text: FloaterText, nowMs: number): boolean {
   applyMergeCount(text, meta, nowMs);
   if (meta.sparkles) twinkleSparkles(meta.sparkles, age);
   const grow =
-    meta.mergedAt != null && !combatTheme()
+    meta.mergedAt != null && !isSeated()
       ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs - meta.mergedAt) / MERGE_GROW_MS))
       : 1;
   const s =
@@ -610,7 +627,7 @@ type SpawnScaleOpts = {
   icon?: string;
   /** Observed character's own damage / heal. */
   mine?: boolean;
-} & Pick<FloaterMeta, "skill" | "potion" | "status" | "word">;
+} & Pick<FloaterMeta, "skill" | "potion" | "status" | "tag">;
 
 type PendingBurnTick = {
   damage: number;
@@ -651,6 +668,7 @@ type PendingHit = {
   atMs: number;
   blast?: BlastGroup;
   skill?: string;
+  tag?: SkillTag;
 };
 
 /** One attacker's AoE damage across many targets in a short burst (cleave / aoe flag). */
@@ -663,16 +681,20 @@ type BlastGroup = {
   text?: FloaterText;
   /** Explosion / blast splash: one shared crit roll, so a crit restyles the total. */
   splash?: boolean;
+  /** Projectiles of one cast: they land one by one, so even the first shows the total. */
+  volley?: boolean;
+  tag?: SkillTag;
   /** Skill glyph in front of the total (cleave axe, shadowstrike dagger, splash boom). */
   icon?: string;
   skill?: string;
-  /** Themed cleave crits, totalled apart from the plain hits. */
+  /** Themed cleave and volley crits, totalled apart from the plain hits. */
   critPack?: boolean;
 };
 const blastByAttacker = new Map<string, BlastGroup>();
 const BLAST_GAP_MS = 150;
 const BLAST_MAX_MS = 400;
 const BLAST_HEADLINE_SCALE = 2.3;
+const blastGapMs = (g: BlastGroup) => (g.volley ? BLAST_MAX_MS : BLAST_GAP_MS);
 /** Observed character's own numbers read a notch bigger. */
 const MINE_SCALE = 1.15;
 const REGULAR_SIZE_BOOST = 1.15;
@@ -687,7 +709,7 @@ const HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
 /** Pack blast worth a headline — only in compact mode; explicit keeps per-mob numbers. */
 function packBlast(g: BlastGroup | undefined): BlastGroup | undefined {
   const prefs = combatTextPrefs();
-  if (!g || g.targets.size < prefs.packMinTargets) return undefined;
+  if (!g || (!g.volley && g.targets.size < prefs.packMinTargets)) return undefined;
   return prefs.blastMode === "explicit" ? undefined : g;
 }
 
@@ -698,11 +720,12 @@ function joinBlast(
   now: number,
   splash: boolean,
   source: string,
+  volley: boolean,
 ): BlastGroup {
   let g = blastByAttacker.get(key);
-  if (!g || now - g.lastMs > BLAST_GAP_MS || now - g.firstMs > BLAST_MAX_MS) {
-    // Key is "hid", "hid:pid" or "hid:crit"; character names never contain ":".
-    g = { hid: key.split(":")[0]!, targets: new Map(), total: 0, firstMs: now, lastMs: now };
+  if (!g || now - g.lastMs > blastGapMs(g) || now - g.firstMs > BLAST_MAX_MS) {
+    // Key is "hid", "hid:pid", "hid:skill" or one of these + ":crit"; names never contain ":".
+    g = { hid: key.split(":")[0]!, targets: new Map(), total: 0, firstMs: now, lastMs: now, volley };
     blastByAttacker.set(key, g);
   }
   g.targets.set(targetId, (g.targets.get(targetId) || 0) + amount);
@@ -718,7 +741,8 @@ function joinBlast(
 function packIcon(source: string, splash: boolean): string | undefined {
   if (splash) return "\u{1F4A5}";
   if (source === "cleave") return "\u{1FA93}";
-  if (source === "shadowstrike") return "\u{1F5E1}️";
+  if (source === "shadowstrike" || source === "fanofknives") return "\u{1F5E1}️";
+  if (source === "3shot" || source === "5shot") return "\u{1F3F9}";
   return undefined;
 }
 type HitSourceLike = EntityLike & {
@@ -729,6 +753,7 @@ type HitMatch = {
   source?: HitSourceLike;
   blast?: BlastGroup;
   skill?: string;
+  tag?: SkillTag;
 };
 
 /** Socket `hit` source per target, consumed by the matching stock `d_text`. */
@@ -744,31 +769,41 @@ function stashPendingHit(data: HitLike): void {
   const amount = Math.round(Math.abs(Number(heal ? data.heal : data.damage)));
   if (!targetId || !hid || !(amount > 0)) return;
   const prefs = combatTextPrefs();
-  let packKey = aoePackKey(data, { cleave: prefs.packCleave, splash: prefs.packSplash });
-  // Cleave rolls crit per mob: themed packs total those apart.
-  const critPack =
-    !!combatTheme() &&
-    !!data.crit &&
-    !data.splash &&
-    (!!data.aoe || String(data.source ?? "") === "cleave");
+  const source = String(data.source ?? "");
+  const splash = !!data.splash;
+  const cleave = !!data.aoe || source === "cleave";
+  const volley = prefs.packVolley && !heal && !splash && isVolleySkill(source);
+  let packKey = aoePackKey(data, {
+    cleave: prefs.packCleave,
+    splash: prefs.packSplash,
+    volley,
+  });
+  // Cleaves and volleys roll crit per mob: themed packs total those apart.
+  const critPack = !!combatTheme() && !!data.crit && !splash && (cleave || volley);
   if (packKey && critPack) packKey += ":crit";
   const now = performance.now();
   const queue = (pendingHitsByTarget.get(targetId) || []).filter(
     (p) => now - p.atMs <= PENDING_HIT_MS,
   );
-  // Per attack (pid): cleave, or one arrow's explosion — never a whole 3shot volley.
+  // One cleave, one volley, or one attack (pid) with its explosion.
   const blast =
     !heal && packKey
-      ? joinBlast(packKey, targetId, amount, now, !!data.splash, String(data.source ?? ""))
+      ? joinBlast(packKey, targetId, amount, now, splash, source, volley)
       : undefined;
   if (blast && critPack) blast.critPack = true;
+  const label = heal ? undefined : splash ? "EXPLOSION!" : skillWord(source);
+  const aoe = cleave || splash || volley;
+  // Where an AoE shows a number per mob, only the first says its name.
+  const tag = label && (!aoe || (blast && !blast.tag)) ? { label, aoe } : undefined;
+  if (blast && aoe) blast.tag ??= tag;
   queue.push({
     hid,
     amount,
     heal,
     atMs: now,
     blast,
-    skill: data.source && !data.splash ? String(data.source) : undefined,
+    skill: data.source && !splash ? source : undefined,
+    tag,
   });
   pendingHitsByTarget.set(targetId, queue);
 }
@@ -783,7 +818,7 @@ function pruneStaleHitState(now: number): void {
   });
   // joinBlast starts a fresh group after the gap anyway; pending hits keep their own ref.
   blastByAttacker.forEach((g, k) => {
-    if (now - g.lastMs > BLAST_GAP_MS) blastByAttacker.delete(k);
+    if (now - g.lastMs > blastGapMs(g)) blastByAttacker.delete(k);
   });
 }
 
@@ -813,6 +848,7 @@ function takePendingHit(
       source: findEntityById(hit.hid) as HitSourceLike | undefined,
       blast: hit.blast,
       skill: hit.skill,
+      tag: hit.tag,
     };
   }
   return { found: false };
@@ -835,6 +871,7 @@ function resolveHitSource(
   /** Observed character dealt / cast it. */
   mine?: boolean;
   skill?: string;
+  tag?: SkillTag;
 } {
   const amt = parseAmountFromMessage(msg);
   if (!(amt > 0)) return { colorName, args };
@@ -845,8 +882,10 @@ function resolveHitSource(
     // Keep pack even when class tint is unknown (ctype missing) so compact AoE still works.
     const blast =
       hit.source?.type === "character" ? packBlast(hit.blast) : undefined;
-    if (!tint) return { colorName, args, blast, mine: isMe(hit.source) };
-    return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
+    const { skill, tag } = hit;
+    const mine = isMe(hit.source);
+    if (!tint) return { colorName, args, blast, mine, skill, tag };
+    return { colorName: tint, args: { ...args, color: tint }, blast, mine, skill, tag };
   }
   // Stock heals may be drawn unsigned ("120"), so only rule out explicit minus.
   if (floaterChannel(colorName, args?.kind) !== "damage" && !msg.trim().startsWith("-")) {
@@ -1113,6 +1152,54 @@ function refreshFloaterText(text: FloaterText, next: string): void {
     }
   }
   if (theme) theme.dressFloater(text, meta);
+  const tag = meta?.tag?.text;
+  if (!tag) return;
+  const own = ownSize(text);
+  tag.x = -own.shift;
+  tag.y = -own.height + glyphSize(tag).height * TAG_TUCK;
+}
+
+const AOE_TAG_TINT = 0xffd24a;
+const SKILL_TAG_TINT = 0xffffff;
+/** Of the number's font size. */
+const AOE_TAG_SIZE = 0.75;
+const SKILL_TAG_SIZE = 0.62;
+/** Share of a tag's height that overlaps the empty top of its number's box. */
+const TAG_TUCK = 0.25;
+
+function addTag(number: FloaterText, tag: SkillTag, fontSize: number): FloaterText {
+  const size = fontSize * (tag.aoe ? AOE_TAG_SIZE : SKILL_TAG_SIZE);
+  const tint = tag.aoe ? AOE_TAG_TINT : SKILL_TAG_TINT;
+  const Text = host().PIXI!.Text!;
+  const text = new Text(tag.label, combatTextStylePatch(tint, size)) as FloaterText;
+  text.roundPixels = false;
+  text.anchor?.set?.(0.5, 1);
+  text.updateText?.();
+  number.addChild?.(text);
+  return text;
+}
+
+/** Size of the glyphs alone: local bounds would include the children. */
+function glyphSize(text: FloaterText): { width: number; height: number } {
+  const { texture } = text as { texture?: { width?: number; height?: number } };
+  const { width = 0, height = 0 } = texture?.width ? texture : (text.getLocalBounds?.() ?? {});
+  return { width, height };
+}
+
+function ownSize(text: FloaterText): FloaterSize {
+  return combatTheme()?.sizeOf(text) ?? { ...glyphSize(text), shift: 0 };
+}
+
+function floaterSize(text: FloaterText): FloaterSize {
+  const own = ownSize(text);
+  const tag = text.__ecuCombat?.tag?.text;
+  if (!tag) return own;
+  const { width, height } = glyphSize(tag);
+  return {
+    width: Math.max(own.width, width),
+    height: own.height + height * (1 - TAG_TUCK),
+    shift: own.shift,
+  };
 }
 
 function createFloaterText(
@@ -1214,7 +1301,11 @@ function createFloaterText(
     skill: opts?.skill,
     potion: opts?.potion,
     status: opts?.status,
-    word: opts?.word,
+    // Kept without its text too: it still picks the icon, and what the number merges with.
+    tag: opts?.tag && {
+      ...opts.tag,
+      text: prefs.skillNames ? addTag(text, opts.tag, fontSize) : undefined,
+    },
   };
   text.alpha = alphaMul;
   // Keep stock fade fields inert if something else inspects them.
@@ -1281,6 +1372,7 @@ function tryMergeIntoExisting(
   hitAvg = 0,
   icon?: string,
   mine?: boolean,
+  tag?: SkillTag,
 ): boolean {
   const parsed = parseMergeableFloater(message);
   if (!parsed) return false;
@@ -1291,6 +1383,8 @@ function tryMergeIntoExisting(
     if (!sameFloaterMergeLane(meta.color, colorName)) continue;
     if (meta.icon !== icon) continue;
     if (!!meta.mine !== !!mine) continue;
+    // A skill's number takes in no plain hits, nor hides among them.
+    if (meta.tag?.label !== tag?.label) continue;
     if (meta.critBg) continue;
     if (typeof meta.mergeAmount !== "number") continue;
     const age = nowMs - meta.bornAt;
@@ -1327,6 +1421,7 @@ function tryMergeClump(
   hitAvg = 0,
   icon?: string,
   mine?: boolean,
+  tag?: SkillTag,
 ): boolean {
   if (
     tryMergeIntoExisting(
@@ -1338,6 +1433,7 @@ function tryMergeClump(
       hitAvg,
       icon,
       mine,
+      tag,
     )
   ) {
     return true;
@@ -1356,6 +1452,7 @@ function tryMergeClump(
         hitAvg,
         icon,
         mine,
+        tag,
       )
     ) {
       return true;
@@ -1396,7 +1493,7 @@ function stashPendingCrit(
   }, CRIT_PAIR_WINDOW_MS);
 }
 
-/** A themed skill shout (`STAB!`) waits for the number the client draws right after it. */
+/** A skill shout (`STAB!`) waits for the number the client draws right after it. */
 const pendingWordByEntity = new WeakMap<object, { word: string; atMs: number }>();
 
 function stashHitWord(entity: EntityLike, word: string, args?: DTextArgs): void {
@@ -1525,7 +1622,7 @@ function attachCritLabel(number: FloaterText, label: string): void {
   const idx = parent.getChildIndex?.(number);
   if (typeof idx === "number" && idx >= 0 && parent.addChildAt) parent.addChildAt(bg, idx);
   else parent.addChild?.(bg);
-  const h = number.getLocalBounds?.().height ?? combatTextPrefs().baseSize * q;
+  const h = glyphSize(number).height || combatTextPrefs().baseSize * q;
   meta.critBg = { text: bg, lift: h / 2 };
 }
 
@@ -1626,16 +1723,11 @@ function tickFootBurns(): void {
   if (footBurns.size) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
 }
 
-/** Space the foot labels take, which themed floaters keep off. */
+/** Space the foot labels take, which seated floaters keep off. */
 let feetBoxes: TBox[] = [];
 
 function clearFeet(): void {
-  const theme = combatTheme();
-  if (!theme) {
-    feetBoxes = [];
-    return;
-  }
-  const labels: TFootLabel[] = [];
+  const labels: FootLabel[] = [];
   footBurns.forEach((fb, entity) =>
     labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total }),
   );
@@ -1644,7 +1736,13 @@ function clearFeet(): void {
       labels.push({ text: row.text, ...entityWorldXY(entity), burn: 0 });
     }
   });
-  feetBoxes = theme.clearFootLabels(labels);
+  if (combatTheme() || isSeated()) {
+    feetBoxes = clearFootLabels(labels);
+    return;
+  }
+  // Back from a look that hid some.
+  labels.forEach(({ text }) => (text.visible = true));
+  feetBoxes = [];
 }
 
 /** Names and HP bars over the heads. */
@@ -1839,6 +1937,9 @@ function drawEffectRow(entity: EntityLike, row: EffectRow, keys: string[]): void
   }
 }
 
+/** Color of the client's one letter `M` over whoever is ported. */
+const MAGIPORT_COLOR = "#3E97AA";
+
 function spawnOnEntity(
   message: string,
   entity: EntityLike,
@@ -1856,7 +1957,7 @@ function spawnOnEntity(
   }
   if (w.mode && w.mode.dom_tests_pixi) return;
 
-  const msg = String(message ?? "");
+  const msg = args?.color === MAGIPORT_COLOR ? "MAGIPORT!" : String(message ?? "");
   // Stock "BURN" proc label — the orange 🔥 ticks already say it.
   if (isBurnProcLabel(msg)) return;
   let colorName = resolveColorName(args);
@@ -1903,11 +2004,13 @@ function spawnOnEntity(
     return;
   }
 
-  if (combatTheme()?.isHitWord(msg)) {
+  // ECU has no skill icons: without names, STAB! stays the callout it is in the client.
+  if ((combatTheme() || prefs.skillNames) && isHitWord(msg)) {
     stashHitWord(entity, msg, args);
     return;
   }
   const word = parsedAmt > 0 ? takeHitWord(entity) : undefined;
+  const wordTag = word ? { label: word, aoe: false } : undefined;
 
   const parsed = parseMergeableFloater(msg);
   const pending = pendingCritByEntity.get(entity);
@@ -1963,7 +2066,7 @@ function spawnOnEntity(
         hitAvg,
         mine: isMe(critHit.source),
         skill: critHit.skill,
-        word,
+        tag: wordTag ?? critHit.tag,
       },
     );
     if (critText) attachCritLabel(critText, pending.label);
@@ -1981,7 +2084,8 @@ function spawnOnEntity(
     return;
   }
   const mine = src.mine;
-  if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine)) return;
+  const tag = wordTag ?? src.tag;
+  if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine, tag)) return;
 
   const fresh = spawnOnEntityFresh(msg, entity, args, {
     icon,
@@ -1995,7 +2099,7 @@ function spawnOnEntity(
       args?.s === "hp" || args?.s === "mp"
         ? { kind: args.s, amount: parsedAmt }
         : undefined,
-    word,
+    tag,
   });
   // Twinkles are noise in a themed crowd.
   if (fresh && src.glitter && !combatTheme()) attachSparkles(fresh);
@@ -2086,7 +2190,7 @@ function spawnOnMap(
       if (!meta) continue;
       if (!sameFloaterMergeLane(meta.color, colorName)) continue;
       if (meta.icon !== icon) continue;
-      if (meta.blastCount != null) continue;
+      if (meta.blastCount != null || meta.tag) continue;
       if (typeof meta.mergeAmount !== "number") continue;
       const age = now - meta.bornAt;
       if (age < 0 || age > mergeWindowMs()) continue;
@@ -2147,8 +2251,8 @@ function addOrphanFloater(
   text.x = meta.followX + meta.jitterX;
   text.y = meta.followY;
   setScale(text, meta.baseScale * meta.qualityScale);
-  // A theme seats it in the next tick; until then it would flash on the raw hit point.
-  if (combatTheme()) text.visible = false;
+  // It gets its seat in the next tick; until then it would flash on the raw hit point.
+  if (isSeated()) text.visible = false;
   parent?.addChild?.(text);
   orphanFloaters.add(text);
   ensureOrphanTicker();
@@ -2182,6 +2286,11 @@ function awayFromAttacker(hid: string, packX: number): -1 | 1 | 0 {
   return dx > 0 ? 1 : -1;
 }
 
+/** One arrow is a hit like any other; from the second mob on it is a headline. */
+function blastArgs(color: string | undefined, count: number): DTextArgs {
+  return { color, kind: "blast", scale: count > 1 ? BLAST_HEADLINE_SCALE : undefined };
+}
+
 /** Big `-48,210 ×12` over the pack; later hits of the same blast count it up. */
 function showBlastHeadline(
   g: BlastGroup,
@@ -2204,19 +2313,21 @@ function showBlastHeadline(
     const prev = shownMergeTotal(live, nowMs);
     live.mergeAmount = total;
     live.blastCount = count;
+    live.baseScale = computeBaseScale(live.raw ?? "", color, blastArgs(color, count), { mine });
     startMergeTransition(live, prev, 0, nowMs);
     bringToFront(g.text, BLAST_Z_BOOST);
     return;
   }
   const c = blastCentroid(g);
   if (!c) return;
-  const args: DTextArgs = { color, kind: "blast", scale: BLAST_HEADLINE_SCALE };
+  const args = blastArgs(color, count);
   const icon = combatTextPrefs().healIcons ? g.icon : undefined;
   const text = createFloaterText(formatBlastFloater(total, count), color, args, {
     mine,
     critStyle,
     icon,
     skill: g.skill,
+    tag: g.tag,
   });
   const meta = text?.__ecuCombat;
   if (!text || !meta) return;
@@ -2251,9 +2362,9 @@ function tickOrphans(nowMs: number): void {
     if (applyMotion(text, nowMs)) dead.push(text);
   }
   for (let i = 0; i < dead.length; i++) orphanFloaters.delete(dead[i]!);
-  const theme = combatTheme();
-  if (!theme || !orphanFloaters.size) return;
-  theme.placeFloaters(Array.from(orphanFloaters), nameplateBoxes().concat(feetBoxes), nowMs);
+  if (!isSeated() || !orphanFloaters.size) return;
+  const obstacles = nameplateBoxes().concat(feetBoxes);
+  seatFloaters(Array.from(orphanFloaters), obstacles, nowMs, floaterSize);
   orphanFloaters.forEach((text) => {
     const meta = text.__ecuCombat;
     if (meta) placeCritBg(text, meta, text.scale?.x ?? 1);
@@ -2561,10 +2672,8 @@ function installCombatTextApi(): void {
     installed: true,
     getPrefs: () => combatTextPrefs(),
     patchPrefs: (partial) => {
-      const next = normalizeCombatTextPrefs({
-        ...combatTextPrefs(),
-        ...partial,
-      });
+      // Onto the stored prefs: a theme's defaults must not become the user's own.
+      const next = normalizeCombatTextPrefs({ ...getSettings().combatText, ...partial });
       patchSettings({ combatText: next });
       return next;
     },
