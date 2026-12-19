@@ -4,6 +4,8 @@ import { InspectButton } from "../chrome/InspectButton";
 import { aggroedMonsters, shouldSquash } from "../../queries/entities";
 import type { EntityLike } from "../../host/globals";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { activeTheme } from "../../themes";
+import { VitalsColumn } from "../chrome/VitalsColumn";
 
 export type EnemiesProps = {
   entities: EntityLike[];
@@ -83,6 +85,7 @@ function groupContainsId(group: EnemyGroup, id: string | undefined): boolean {
 
 /** observe-hud aggro chips (right strip). */
 export function Enemies(props: EnemiesProps): any {
+  const themed = !!activeTheme().UnitVitals;
   const enemies = aggroedMonsters(props.entities);
   const enemiesToSquash: EntityLike[] = [];
   const importantEnemies: EntityLike[] = [];
@@ -151,6 +154,36 @@ export function Enemies(props: EnemiesProps): any {
         const count = group.members.length;
         const selected = groupContainsId(group, props.selectedEntity);
         const label = focus.name || focus.mtype || focus.id;
+        const nameRow = [
+          e(InspectButton, { key: "inspect", entity: focus, compact: true }),
+          e(
+            "span",
+            {
+              key: "name",
+              style: {
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                ...PIXEL_TEXT,
+              },
+            },
+            label,
+          ),
+          count > 1
+            ? e(
+                "span",
+                {
+                  key: "count",
+                  style: {
+                    flexShrink: 0,
+                    fontSize: TYPE.count,
+                    color: "#ffe8e8",
+                    ...PIXEL_TEXT,
+                  },
+                },
+                `×${count}`,
+              )
+            : undefined,
+        ];
         return e(
           "div",
           {
@@ -158,9 +191,11 @@ export function Enemies(props: EnemiesProps): any {
             style: {
               position: "relative",
               flex: "0 0 auto",
-              width: "168px",
+              width: themed ? "216px" : "168px",
               cursor: "pointer",
-              overflow: "hidden",
+              // Themed bars lean a little past their box.
+              overflow: themed ? "visible" : "hidden",
+              pointerEvents: themed ? "auto" : undefined,
               boxSizing: "border-box",
             },
             onClick: () => {
@@ -168,77 +203,66 @@ export function Enemies(props: EnemiesProps): any {
               props.setSelectedEntity(focus.id);
             },
           },
-          e(
-            "div",
-            {
-              style: {
-                position: "relative",
-                height: "26px",
-                overflow: "hidden",
-                background: "rgba(0,0,0,0.45)",
-                outline: selected ? "1px solid #fff" : undefined,
-              },
-            },
-            e("div", {
-              style: {
-                display: "block",
-                height: "100%",
-                width: `${group.hpPct}%`,
-                background: "#c44",
-              },
-            }),
-            e(
-              "div",
-              {
-                style: {
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "4px",
-                  padding: "0 7px",
-                  whiteSpace: "nowrap",
-                  textOverflow: "ellipsis",
-                  overflow: "hidden",
-                  fontSize: TYPE.name,
-                  letterSpacing: "0.04em",
-                  lineHeight: 1,
-                  color: "#ffd0d0",
-                  pointerEvents: "none",
-                  ...PIXEL_TEXT,
+          themed
+            ? e(
+                VitalsColumn,
+                {
+                  entity: focus,
+                  entityId: focus.id,
+                  hp: focus.hp || 0,
+                  maxHp: focus.max_hp || 1,
+                  showMp: false,
+                  isCompact: true,
+                  frameColor: selected ? "#fff" : undefined,
                 },
-              },
-              e(InspectButton, { entity: focus, compact: true }),
-              e(
-                "span",
+                ...nameRow,
+              )
+            : e(
+                "div",
                 {
                   style: {
+                    position: "relative",
+                    height: "26px",
                     overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    ...PIXEL_TEXT,
+                    background: "rgba(0,0,0,0.45)",
+                    outline: selected ? "1px solid #fff" : undefined,
                   },
                 },
-                label,
-              ),
-              count > 1
-                ? e(
-                    "span",
-                    {
-                      style: {
-                        flexShrink: 0,
-                        fontSize: TYPE.count,
-                        color: "#ffe8e8",
-                        ...PIXEL_TEXT,
-                      },
+                e("div", {
+                  style: {
+                    display: "block",
+                    height: "100%",
+                    width: `${group.hpPct}%`,
+                    background: "#c44",
+                  },
+                }),
+                e(
+                  "div",
+                  {
+                    style: {
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "0 7px",
+                      whiteSpace: "nowrap",
+                      textOverflow: "ellipsis",
+                      overflow: "hidden",
+                      fontSize: TYPE.name,
+                      letterSpacing: "0.04em",
+                      lineHeight: 1,
+                      color: "#ffd0d0",
+                      pointerEvents: "none",
+                      ...PIXEL_TEXT,
                     },
-                    `×${count}`,
-                  )
-                : undefined,
-            ),
-          ),
+                  },
+                  ...nameRow,
+                ),
+              ),
         );
       }),
     ),

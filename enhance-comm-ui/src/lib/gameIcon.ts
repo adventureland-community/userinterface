@@ -117,7 +117,7 @@ function imagesetFileSrc(file: string): string {
   return file;
 }
 
-function positionsForSkin(
+export function positionsForSkin(
   G: any,
   skin: string,
 ): { pos: any; pack: Imageset } | null {

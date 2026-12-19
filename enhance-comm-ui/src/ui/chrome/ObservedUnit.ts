@@ -14,6 +14,7 @@ import type { EntityLike } from "../../host/globals";
 import { controlBorderTint, getControlStates } from "../../lib/controlState";
 import { isActuallyDead } from "../../lib/stickyPresence";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { activeTheme } from "../../themes";
 import type { HpThresholdMark } from "../../instance/monsterSpawns";
 
 export type ObservedUnitProps = {
@@ -95,6 +96,8 @@ export function ObservedUnit(props: ObservedUnitProps): any {
 
   const controlStates = getControlStates(entity, aggroMobs);
   const controlTint = controlBorderTint(controlStates);
+  const themed = !!activeTheme().UnitVitals;
+  const boxTint = themed ? undefined : controlTint;
   const aggroCount = aggroMobs.length;
   const dead = isActuallyDead(entity);
   const tipKey = unitCooltipKey(String(entity.id));
@@ -108,7 +111,9 @@ export function ObservedUnit(props: ObservedUnitProps): any {
   );
 
   const name =
-    `${entity.level ?? 1} ${entity.name || entity.id}` +
+    // Themed bars tag the level themselves.
+    (themed ? "" : `${entity.level ?? 1} `) +
+    (entity.name || entity.id) +
     (entity.type === "monster" ? ` #${entity.id}` : "");
 
   const nameCluster = e(NameWithControl, {
@@ -209,11 +214,7 @@ export function ObservedUnit(props: ObservedUnitProps): any {
       })
     : null;
 
-  const hasRightMeta = !!(
-    aggroChip ||
-    trailingEl ||
-    (inBarMeta && effectsRow)
-  );
+  const hasRightMeta = !!(aggroChip || trailingEl || (inBarMeta && effectsRow));
 
   const label = e(
     "span",
@@ -227,9 +228,7 @@ export function ObservedUnit(props: ObservedUnitProps): any {
         minWidth: 0,
       },
     },
-    hideInspect
-      ? null
-      : e(InspectButton, { entity, compact: inBarMeta }),
+    hideInspect ? null : e(InspectButton, { entity, compact: inBarMeta }),
     nameCluster,
     // TTK (or other mid label) sits just right of the name/id.
     inBarMeta ? midEl : null,
@@ -305,6 +304,9 @@ export function ObservedUnit(props: ObservedUnitProps): any {
     e(
       VitalsColumn,
       {
+        entity,
+        frameColor: controlTint,
+        isFocused: !!window.observing && window.observing.id === entity.id,
         entityId: entity.id,
         hp: entity.hp || 0,
         maxHp: entity.max_hp || 1,
@@ -345,8 +347,9 @@ export function ObservedUnit(props: ObservedUnitProps): any {
         position: "relative",
         overflow: "visible",
         pointerEvents: "none",
-        outline: controlTint ? `1px solid ${controlTint}` : undefined,
-        outlineOffset: controlTint ? "1px" : undefined,
+        // Themed bars tint their own frame.
+        outline: boxTint ? `1px solid ${boxTint}` : undefined,
+        outlineOffset: boxTint ? "1px" : undefined,
       },
     },
     e(AggroSpark, {

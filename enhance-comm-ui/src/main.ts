@@ -18,6 +18,7 @@ import {
 import { installCommanderHook } from "./host/commander";
 import { installUpdateNotesHooks } from "./host/updateNotes";
 import { installCommChrome } from "./host/commChrome";
+import { installTheme } from "./host/theme";
 import { ensureDialogHost } from "./host/dialogHost";
 import { installInventoryFix } from "./host/inventory";
 import { installPageTitle } from "./host/pageTitle";
@@ -200,6 +201,7 @@ function onLoad(): void {
 
   // Stock /comm chrome + inventory — prefer in-game / observe-hud patterns.
   ensureDialogHost();
+  installTheme();
   installCommChrome();
   installInventoryFix();
   installDisconnectOverlay();

@@ -22,6 +22,8 @@ export type HitLike = {
   pid?: unknown;
   /** Explosion / blast secondary target. */
   splash?: unknown;
+  /** Crit multiplier when the hit crit. */
+  crit?: unknown;
   mp_damage?: unknown;
   /** Aether Shield MP restore on the hit target. */
   mp_restored?: unknown;

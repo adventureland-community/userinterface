@@ -57,10 +57,13 @@ import {
 import {
   FLOAT_STATUS_LIFE_MS,
   FLOAT_TEXT_LIFE_MS,
-  combatTextStylePatch,
+  combatTextStylePatch as baseStylePatch,
+  type CombatTextStylePatch,
   floatTextTint,
 } from "../lib/floatTextStyle";
 import { conditionDisplayName, isConditionDebuff } from "../lib/gameIcon";
+import { activeTheme } from "../themes";
+import type { TBox, TCombatTextTheme, TFootLabel } from "../themes/types";
 
 export type DTextArgs = {
   color?: string;
@@ -75,7 +78,7 @@ export type DTextArgs = {
   kind?: string;
 };
 
-type FloaterMeta = {
+export type FloaterMeta = {
   id: string;
   bornAt: number;
   /** Status / burn column lives longer than thrown numbers. */
@@ -121,6 +124,20 @@ type FloaterMeta = {
   mine?: boolean;
   /** Twinkling sparkle children (priest / ranger heals). */
   sparkles?: { text: FloaterText; phase: number }[];
+  /** Text before the theme rewords it. */
+  raw?: string;
+  /** Below: what a themed label is made of. */
+  style?: CombatTextStylePatch;
+  /** Skill key behind the number. */
+  skill?: string;
+  potion?: { kind: "hp" | "mp"; amount: number };
+  /** Debuff key of a callout. */
+  status?: string;
+  skins?: string[];
+  word?: string;
+  repeats?: number;
+  startedAt?: number;
+  critPack?: boolean;
 };
 
 type PendingCrit = {
@@ -130,7 +147,7 @@ type PendingCrit = {
   flushId: number;
 };
 
-type FloaterText = {
+export type FloaterText = {
   text?: string;
   x: number;
   y: number;
@@ -156,7 +173,8 @@ type FloaterText = {
   updateText?: () => void;
   destroy?: (opts?: { children?: boolean; texture?: boolean; baseTexture?: boolean }) => void;
   addChild?: (c: FloaterText) => void;
-  getLocalBounds?: () => { height: number };
+  removeChild?: (c: FloaterText) => void;
+  getLocalBounds?: () => { width: number; height: number };
   parent?: { removeChild?: (c: FloaterText) => void } | null;
   __ecuCombat?: FloaterMeta;
 };
@@ -280,8 +298,26 @@ export function isCombatTextEnabled(): boolean {
   return getSettings().combatTextEnabled !== false;
 }
 
+function combatTheme(): TCombatTextTheme | undefined {
+  return activeTheme().combatText;
+}
+
+let prefsCache: { of: CombatTextPrefs; theme: TCombatTextTheme; prefs: CombatTextPrefs } | null =
+  null;
+
 function combatTextPrefs(): CombatTextPrefs {
-  return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
+  const prefs = getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
+  const theme = combatTheme();
+  if (!theme) return prefs;
+  if (prefsCache?.of !== prefs || prefsCache.theme !== theme) {
+    prefsCache = { of: prefs, theme, prefs: theme.themePrefs(prefs) };
+  }
+  return prefsCache.prefs;
+}
+
+function combatTextStylePatch(tint: number, size: number, crit = false): CombatTextStylePatch {
+  const patch = baseStylePatch(tint, size, crit);
+  return combatTheme()?.themeStyle(patch, textQuality()) ?? patch;
 }
 
 function mergeWindowMs(): number {
@@ -437,7 +473,7 @@ function applyMergeCount(text: FloaterText, meta: FloaterMeta, nowMs: number): v
     (meta.blastCount != null
       ? formatBlastFloater(total, meta.blastCount)
       : formatMergedFloater(total, Math.round(c.last * e) || Math.sign(c.last)));
-  if (label !== text.text) refreshFloaterText(text, label);
+  if (label !== meta.raw) refreshFloaterText(text, label);
   if (p >= 1) meta.count = undefined;
 }
 
@@ -478,7 +514,7 @@ function applyMotion(text: FloaterText, nowMs: number): boolean {
   applyMergeCount(text, meta, nowMs);
   if (meta.sparkles) twinkleSparkles(meta.sparkles, age);
   const grow =
-    meta.mergedAt != null
+    meta.mergedAt != null && !combatTheme()
       ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs - meta.mergedAt) / MERGE_GROW_MS))
       : 1;
   const s =
@@ -489,15 +525,19 @@ function applyMotion(text: FloaterText, nowMs: number): boolean {
     (meta.thrown ? floatExitScale(t) : 1);
   setScale(text, s);
   text.alpha = floatAlpha(t) * (meta.alphaMul ?? 1);
-  if (meta.critBg) {
-    const bg = meta.critBg.text;
-    bg.x = text.x;
-    // Centre the backdrop on the number's middle (number anchors at its bottom).
-    bg.y = text.y - meta.critBg.lift * s;
-    setScale(bg, s);
-    bg.alpha = text.alpha * combatTextPrefs().critBackdropAlpha;
-  }
+  placeCritBg(text, meta, s);
   return false;
+}
+
+function placeCritBg(text: FloaterText, meta: FloaterMeta, s: number): void {
+  if (!meta.critBg) return;
+  const bg = meta.critBg.text;
+  bg.x = text.x;
+  // Centre the backdrop on the number's middle (number anchors at its bottom).
+  bg.y = text.y - meta.critBg.lift * s;
+  bg.visible = text.visible;
+  setScale(bg, s);
+  bg.alpha = text.alpha * combatTextPrefs().critBackdropAlpha;
 }
 
 function ensureEntityTexts(entity: EntityLike): FloaterText[] {
@@ -551,7 +591,7 @@ type SpawnScaleOpts = {
   icon?: string;
   /** Observed character's own damage / heal. */
   mine?: boolean;
-};
+} & Pick<FloaterMeta, "skill" | "potion" | "status" | "word">;
 
 type PendingBurnTick = {
   damage: number;
@@ -591,6 +631,7 @@ type PendingHit = {
   heal: boolean;
   atMs: number;
   blast?: BlastGroup;
+  skill?: string;
 };
 
 /** One attacker's AoE damage across many targets in a short burst (cleave / aoe flag). */
@@ -605,6 +646,9 @@ type BlastGroup = {
   splash?: boolean;
   /** Skill glyph in front of the total (cleave axe, shadowstrike dagger, splash boom). */
   icon?: string;
+  skill?: string;
+  /** Themed cleave crits, totalled apart from the plain hits. */
+  critPack?: boolean;
 };
 const blastByAttacker = new Map<string, BlastGroup>();
 const BLAST_GAP_MS = 150;
@@ -638,7 +682,7 @@ function joinBlast(
 ): BlastGroup {
   let g = blastByAttacker.get(key);
   if (!g || now - g.lastMs > BLAST_GAP_MS || now - g.firstMs > BLAST_MAX_MS) {
-    // Key is "hid" or "hid:pid"; character names never contain ":".
+    // Key is "hid", "hid:pid" or "hid:crit"; character names never contain ":".
     g = { hid: key.split(":")[0]!, targets: new Map(), total: 0, firstMs: now, lastMs: now };
     blastByAttacker.set(key, g);
   }
@@ -647,6 +691,8 @@ function joinBlast(
   g.lastMs = now;
   if (splash) g.splash = true;
   if (!g.icon || splash) g.icon = packIcon(source, splash);
+  // Splash is no skill of its own.
+  g.skill = splash ? undefined : source;
   return g;
 }
 
@@ -659,7 +705,12 @@ function packIcon(source: string, splash: boolean): string | undefined {
 type HitSourceLike = EntityLike & {
   ctype?: string;
 };
-type HitMatch = { found: boolean; source?: HitSourceLike; blast?: BlastGroup };
+type HitMatch = {
+  found: boolean;
+  source?: HitSourceLike;
+  blast?: BlastGroup;
+  skill?: string;
+};
 
 /** Socket `hit` source per target, consumed by the matching stock `d_text`. */
 const pendingHitsByTarget = new Map<string, PendingHit[]>();
@@ -674,18 +725,31 @@ function stashPendingHit(data: HitLike): void {
   const amount = Math.round(Math.abs(Number(heal ? data.heal : data.damage)));
   if (!targetId || !hid || !(amount > 0)) return;
   const prefs = combatTextPrefs();
-  const packKey = aoePackKey(data, { cleave: prefs.packCleave, splash: prefs.packSplash });
+  let packKey = aoePackKey(data, { cleave: prefs.packCleave, splash: prefs.packSplash });
+  // Cleave rolls crit per mob: themed packs total those apart.
+  const critPack =
+    !!combatTheme() &&
+    !!data.crit &&
+    !data.splash &&
+    (!!data.aoe || String(data.source ?? "") === "cleave");
+  if (packKey && critPack) packKey += ":crit";
   const now = performance.now();
   const queue = (pendingHitsByTarget.get(targetId) || []).filter(
     (p) => now - p.atMs <= PENDING_HIT_MS,
   );
+  // Per attack (pid): cleave, or one arrow's explosion — never a whole 3shot volley.
+  const blast =
+    !heal && packKey
+      ? joinBlast(packKey, targetId, amount, now, !!data.splash, String(data.source ?? ""))
+      : undefined;
+  if (blast && critPack) blast.critPack = true;
   queue.push({
     hid,
     amount,
     heal,
     atMs: now,
-    // Per attack (pid): cleave, or one arrow's explosion — never a whole 3shot volley.
-    blast: !heal && packKey ? joinBlast(packKey, targetId, amount, now, !!data.splash, String(data.source ?? "")) : undefined,
+    blast,
+    skill: data.source && !data.splash ? String(data.source) : undefined,
   });
   pendingHitsByTarget.set(targetId, queue);
 }
@@ -729,6 +793,7 @@ function takePendingHit(
       found: true,
       source: findEntityById(hit.hid) as HitSourceLike | undefined,
       blast: hit.blast,
+      skill: hit.skill,
     };
   }
   return { found: false };
@@ -750,6 +815,7 @@ function resolveHitSource(
   glitter?: boolean;
   /** Observed character dealt / cast it. */
   mine?: boolean;
+  skill?: string;
 } {
   const amt = parseAmountFromMessage(msg);
   if (!(amt > 0)) return { colorName, args };
@@ -766,13 +832,21 @@ function resolveHitSource(
   // Stock heals may be drawn unsigned ("120"), so only rule out explicit minus.
   if (floaterChannel(colorName, args?.kind) !== "damage" && !msg.trim().startsWith("-")) {
     const hit = takePendingHit(entity, amt, true, nowMs);
-    return { colorName, args, icon: healIcon(hit, args), glitter: hit.found, mine: isMe(hit.source) };
+    return {
+      colorName,
+      args,
+      icon: healIcon(hit, args),
+      glitter: hit.found,
+      mine: isMe(hit.source),
+      skill: hit.skill,
+    };
   }
   return { colorName, args };
 }
 
 function isMe(src: HitSourceLike | undefined): boolean {
-  const me = host().character?.id;
+  // The hub has no `character`; a themed own number is the watched one's.
+  const me = host().character?.id ?? (combatTheme() ? window.observing?.id : undefined);
   return !!src && me != null && String(src.id) === String(me);
 }
 
@@ -876,7 +950,7 @@ function computeBaseScale(
   else if (lane === "fountain" || lane === "diagonal") scale *= REGULAR_SIZE_BOOST;
   if (colorName === "heal") scale *= HEAL_SIZE_BOOST;
   if (opts?.mine) scale *= MINE_SCALE;
-  return scale;
+  return combatTheme()?.clampScale(scale, message) ?? scale;
 }
 
 function isCritish(
@@ -1008,7 +1082,10 @@ function headLocalY(
 }
 
 function refreshFloaterText(text: FloaterText, next: string): void {
-  text.text = next;
+  const meta = text.__ecuCombat;
+  const theme = meta && combatTheme();
+  if (meta) meta.raw = next;
+  text.text = theme ? theme.labelOf(meta) : next;
   if (typeof text.updateText === "function") {
     try {
       text.updateText();
@@ -1016,6 +1093,7 @@ function refreshFloaterText(text: FloaterText, next: string): void {
       /* ignore */
     }
   }
+  if (theme) theme.dressFloater(text, meta);
 }
 
 function createFloaterText(
@@ -1034,6 +1112,7 @@ function createFloaterText(
   if (typeof Text !== "function") return null;
 
   const prefs = combatTextPrefs();
+  const theme = combatTheme();
   const msg = String(message ?? "");
   const tint = floatTextTint(colorName);
   const q = textQuality();
@@ -1046,7 +1125,7 @@ function createFloaterText(
     style.fill = HEAL_GRADIENT;
     style.fillGradientStops = [0.2, 0.85];
   }
-  if (opts?.mine) {
+  if (opts?.mine && !theme) {
     // Own numbers: bright rim + soft glow in the number's colour.
     style.stroke = "#ffffff";
     style.strokeThickness = crit ? 5 : 4;
@@ -1110,19 +1189,20 @@ function createFloaterText(
       : parsed
         ? { mergeAmount: parsed.amount }
         : {}),
+    raw: (opts?.icon ?? "") + msg,
+    style,
+    startedAt: performance.now(),
+    skill: opts?.skill,
+    potion: opts?.potion,
+    status: opts?.status,
+    word: opts?.word,
   };
   text.alpha = alphaMul;
   // Keep stock fade fields inert if something else inspects them.
   text.last_fade = new Date();
   text.anim_time = 1000;
   text.disp_m = 0;
-  if (typeof text.updateText === "function") {
-    try {
-      text.updateText();
-    } catch {
-      /* ignore */
-    }
-  }
+  refreshFloaterText(text, (opts?.icon ?? "") + msg);
   return text;
 }
 
@@ -1285,6 +1365,8 @@ function stashPendingCrit(
     const pending = pendingCritByEntity.get(entity);
     if (!pending || pending.flushId !== flushId) return;
     pendingCritByEntity.delete(entity);
+    // Themed text says it on the number; a multiplier of nothing is noise.
+    if (combatTheme()) return;
     // Unpaired multiplier (no damage crumb) — still show it.
     spawnOnEntityFresh(pending.label, entity, {
       ...pending.args,
@@ -1295,12 +1377,49 @@ function stashPendingCrit(
   }, CRIT_PAIR_WINDOW_MS);
 }
 
+/** A themed skill shout (`STAB!`) waits for the number the client draws right after it. */
+const pendingWordByEntity = new WeakMap<object, { word: string; atMs: number }>();
+
+function stashHitWord(entity: EntityLike, word: string, args?: DTextArgs): void {
+  const pending = { word, atMs: performance.now() };
+  pendingWordByEntity.set(entity, pending);
+  window.setTimeout(() => {
+    if (pendingWordByEntity.get(entity) !== pending) return;
+    pendingWordByEntity.delete(entity);
+    spawnOnEntityFresh(word, entity, args);
+  }, CRIT_PAIR_WINDOW_MS);
+}
+
+function takeHitWord(entity: EntityLike): string | undefined {
+  const pending = pendingWordByEntity.get(entity);
+  pendingWordByEntity.delete(entity);
+  return pending?.word;
+}
+
+/** Themed: a callout already up on this entity counts the repeat and pops again. */
+function countRepeat(entity: EntityLike, message: string): boolean {
+  const theme = combatTheme();
+  if (!theme || /\d/.test(message)) return false;
+  const now = performance.now();
+  for (const text of ensureEntityTexts(entity)) {
+    const meta = text.__ecuCombat;
+    if (!meta || meta.raw !== message || !orphanFloaters.has(text)) continue;
+    if (now - (meta.startedAt ?? 0) >= theme.repeatMs) continue;
+    meta.repeats = (meta.repeats ?? 0) + 1;
+    meta.bornAt = now;
+    refreshFloaterText(text, message);
+    return true;
+  }
+  return false;
+}
+
 function spawnOnEntityFresh(
   message: string,
   entity: EntityLike,
   args?: DTextArgs,
   opts?: SpawnScaleOpts,
 ): FloaterText | null {
+  if (countRepeat(entity, message)) return null;
   const w = host();
   const burn =
     typeof opts?.burnIntensity === "number" && opts.burnIntensity > 0;
@@ -1484,7 +1603,45 @@ function tickFootBurns(): void {
     showBurnFinale(entity, fb.total);
     removeFootBurn(entity, fb);
   }
+  clearFeet();
   if (footBurns.size) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
+}
+
+/** Space the foot labels take, which themed floaters keep off. */
+let feetBoxes: TBox[] = [];
+
+function clearFeet(): void {
+  const theme = combatTheme();
+  if (!theme) {
+    feetBoxes = [];
+    return;
+  }
+  const labels: TFootLabel[] = [];
+  footBurns.forEach((fb, entity) =>
+    labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total }),
+  );
+  effectRows.forEach((row, entity) => {
+    if (row.text && row.shown) {
+      labels.push({ text: row.text, ...entityWorldXY(entity), burn: 0 });
+    }
+  });
+  feetBoxes = theme.clearFootLabels(labels);
+}
+
+/** Names and HP bars over the heads. */
+function nameplateBoxes(): TBox[] {
+  const bag = host().entities;
+  if (!bag) return [];
+  const all: EntityLike[] = Array.isArray(bag) ? bag : Object.values(bag);
+  const out: TBox[] = [];
+  for (const entity of all) {
+    if (!entity || entity._destroyed) continue;
+    const { x, y } = entityWorldXY(entity);
+    const top = y - ((entity.aheight || entity.height || 20) as number);
+    const name = entity.type === "character" ? String(entity.name ?? "") : "";
+    out.push({ x, y: top, w: Math.max(28, name.length * 5), h: 10 });
+  }
+  return out;
 }
 
 /**
@@ -1607,29 +1764,38 @@ function tickEffects(): void {
         (EFFECT_EMOJI[k] ?? EFFECT_FALLBACK) + " " + conditionDisplayName(k).toUpperCase(),
         entity,
         { color: "stun" },
+        { status: k },
       );
     }
     row.known = new Set(keys);
     const label = keys.map((k) => EFFECT_EMOJI[k] ?? EFFECT_FALLBACK).join("");
     if (label !== row.shown) {
       row.shown = label;
-      drawEffectRow(entity, row);
+      drawEffectRow(entity, row, keys);
     }
     if (row.text) {
       // Sit under the burn label when both are up.
       row.text.y = footBurns.has(entity) ? 4 + combatTextPrefs().baseSize * 2.2 : 4;
     }
   }
+  clearFeet();
   if (effectRows.size) effectRaf = window.requestAnimationFrame(tickEffects);
 }
 
-function drawEffectRow(entity: EntityLike, row: EffectRow): void {
+function drawEffectRow(entity: EntityLike, row: EffectRow, keys: string[]): void {
   if (!row.shown) {
     if (row.text) row.text.visible = false;
     return;
   }
+  const theme = combatTheme();
+  const themed = theme?.debuffRowOf(
+    keys,
+    keys.map((k) => EFFECT_EMOJI[k] ?? EFFECT_FALLBACK),
+  );
+  const shown = themed?.raw ?? row.shown;
   if (row.text) {
-    refreshFloaterText(row.text, row.shown);
+    refreshFloaterText(row.text, shown);
+    if (themed) theme!.dressFloater(row.text, themed as FloaterMeta);
     row.text.visible = true;
     return;
   }
@@ -1638,7 +1804,7 @@ function drawEffectRow(entity: EntityLike, row: EffectRow): void {
   if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
   const q = textQuality();
   const text = new Text(
-    row.shown,
+    shown,
     combatTextStylePatch(floatTextTint("stun"), combatTextPrefs().baseSize * q * 0.9),
   ) as FloaterText;
   text.roundPixels = false;
@@ -1648,6 +1814,10 @@ function drawEffectRow(entity: EntityLike, row: EffectRow): void {
   setScale(text, q > 1 ? 1 / q : 1);
   entity.addChild(text);
   row.text = text;
+  if (themed) {
+    text.updateText?.();
+    theme!.dressFloater(text, themed as FloaterMeta);
+  }
 }
 
 function spawnOnEntity(
@@ -1714,6 +1884,12 @@ function spawnOnEntity(
     return;
   }
 
+  if (combatTheme()?.isHitWord(msg)) {
+    stashHitWord(entity, msg, args);
+    return;
+  }
+  const word = parsedAmt > 0 ? takeHitWord(entity) : undefined;
+
   const parsed = parseMergeableFloater(msg);
   const pending = pendingCritByEntity.get(entity);
   if (
@@ -1727,7 +1903,7 @@ function spawnOnEntity(
     const critColor = classDamageColor(critHit.source);
     const critBlast =
       critHit.source?.type === "character" ? packBlast(critHit.blast) : undefined;
-    if (critBlast && !critBlast.splash) {
+    if (critBlast && !critBlast.splash && !critBlast.critPack) {
       // Cleave rolls crit per mob: pull this one out of the total; it gets its own crit number below.
       const k = entityKey(entity);
       const amt = critBlast.targets.get(k);
@@ -1739,7 +1915,13 @@ function spawnOnEntity(
     } else if (critBlast) {
       // Splash reuses the primary's def, so def.crit carries to every splash target.
       // Splash crits wear the crit gradient; cleave rolls crit per target, so it doesn't.
-      showBlastHeadline(critBlast, critColor || "crit", now, isMe(critHit.source), critBlast.splash);
+      showBlastHeadline(
+        critBlast,
+        critColor || "crit",
+        now,
+        isMe(critHit.source),
+        critBlast.splash || critBlast.critPack,
+      );
       if (critBlast.text && !critBlast.text.__ecuCombat?.critBg) {
         attachCritLabel(critBlast.text, pending.label);
       }
@@ -1761,6 +1943,8 @@ function spawnOnEntity(
         smallHit,
         hitAvg,
         mine: isMe(critHit.source),
+        skill: critHit.skill,
+        word,
       },
     );
     if (critText) attachCritLabel(critText, pending.label);
@@ -1786,8 +1970,16 @@ function spawnOnEntity(
     offTarget,
     smallHit,
     hitAvg,
+    skill: src.skill,
+    // The server names its potion and regen texts by their sound.
+    potion:
+      args?.s === "hp" || args?.s === "mp"
+        ? { kind: args.s, amount: parsedAmt }
+        : undefined,
+    word,
   });
-  if (fresh && src.glitter) attachSparkles(fresh);
+  // Twinkles are noise in a themed crowd.
+  if (fresh && src.glitter && !combatTheme()) attachSparkles(fresh);
 }
 
 /** Sparkle spots around a heal number (local px, before the number's scale). */
@@ -1979,7 +2171,7 @@ function showBlastHeadline(
 ): void {
   const count = g.targets.size;
   const liveMeta = g.text?.__ecuCombat;
-  if (critStyle && g.text && liveMeta && !liveMeta.critStyled) {
+  if (critStyle && g.text && liveMeta && !liveMeta.critStyled && !combatTheme()) {
     // Total already up without crit chrome (e.g. a non-crit hit drew first): swap it in.
     g.text.style = combatTextStylePatch(floatTextTint(color), combatTextPrefs().baseSize * textQuality(), true);
     liveMeta.critStyled = true;
@@ -2003,6 +2195,7 @@ function showBlastHeadline(
     mine,
     critStyle,
     icon,
+    skill: g.skill,
   });
   const meta = text?.__ecuCombat;
   if (!text || !meta) return;
@@ -2020,6 +2213,9 @@ function showBlastHeadline(
   meta.mergeAmount = total;
   meta.blastCount = count;
   meta.critStyled = !!critStyle;
+  meta.critPack = g.critPack;
+  // A themed label needs the count and crit it only now has.
+  if (combatTheme()) refreshFloaterText(text, meta.raw ?? "");
   // Count up from zero as it lands.
   startMergeTransition(meta, 0, 0, nowMs);
   bringToFront(text, BLAST_Z_BOOST);
@@ -2034,6 +2230,13 @@ function tickOrphans(nowMs: number): void {
     if (applyMotion(text, nowMs)) dead.push(text);
   }
   for (let i = 0; i < dead.length; i++) orphanFloaters.delete(dead[i]!);
+  const theme = combatTheme();
+  if (!theme || !orphanFloaters.size) return;
+  theme.placeFloaters(Array.from(orphanFloaters), nameplateBoxes().concat(feetBoxes), nowMs);
+  orphanFloaters.forEach((text) => {
+    const meta = text.__ecuCombat;
+    if (meta) placeCritBg(text, meta, text.scale?.x ?? 1);
+  });
 }
 
 function ensureOrphanTicker(): void {

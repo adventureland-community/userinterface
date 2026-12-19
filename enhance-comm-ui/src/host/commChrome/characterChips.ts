@@ -5,6 +5,10 @@ import {
   observeCharacter,
   syncActionsEnabled,
 } from "./chromeActions";
+import { findEntityById } from "../al";
+import { activeTheme } from "../../themes";
+import type { TRosterCharacter } from "../../themes/types";
+import { e, getReactDOM } from "../react";
 import { syncObserveFollow } from "./observeFollowHost";
 import { esc } from "./types";
 
@@ -14,6 +18,69 @@ let rcListCache = "-1";
 /** Invalidate chip render cache (e.g. when observing changes). */
 export function invalidateCharacterCache(): void {
   rcCache = "-1";
+}
+
+/** Rebuild the chips from scratch — a theme change swaps their markup. */
+export function rebuildCharactersHud(): void {
+  rcListCache = "-1";
+  invalidateCharacterCache();
+  renderCharactersHud();
+}
+
+/** Themed chips: a React root inside each stock-wired button. */
+let themedChips: {
+  root: any;
+  button: HTMLElement;
+  character: TRosterCharacter;
+}[] = [];
+let themedCount = 0;
+
+function mountThemedChips(characters: TRosterCharacter[]): void {
+  for (const chip of themedChips) chip.root.unmount();
+  themedChips = [];
+  themedCount = characters.length;
+  if (!themedCount) return;
+  const buttons = document.querySelectorAll<HTMLElement>(
+    ".charactersuic .ecu-char",
+  );
+  for (let i = 0; i < buttons.length; i++) {
+    themedChips.push({
+      root: getReactDOM().createRoot(buttons[i]),
+      button: buttons[i],
+      // Every strip on the page lists the same characters.
+      character: characters[i % themedCount],
+    });
+  }
+  syncThemedChips();
+}
+
+/** Live bars; the roster itself carries no HP. */
+export function syncThemedChips(): void {
+  const CharacterHud = activeTheme().CharacterHud;
+  if (!CharacterHud) return;
+  const observing = window.observing;
+  const isWatched = (name: string) => !!observing && observing.name === name;
+  // The squad rotates until the watched one leads: A B C D, watching C, is C D A B.
+  const lead = Math.max(
+    0,
+    themedChips.findIndex(({ character }) => isWatched(character.name)) %
+      themedCount,
+  );
+  for (let i = 0; i < themedChips.length; i++) {
+    const { root, button, character } = themedChips[i];
+    const isFocused = isWatched(character.name);
+    const place = ((i % themedCount) - lead + themedCount) % themedCount;
+    button.style.order = String(place);
+    root.render(
+      e(CharacterHud, {
+        character,
+        entity: isFocused ? observing : findEntityById(character.name),
+        isFocused,
+        isFirst: place === 0,
+        isLast: place === themedCount - 1,
+      }),
+    );
+  }
 }
 
 export function renderCharactersHud(): void {
@@ -60,7 +127,7 @@ export function renderCharactersHud(): void {
       const onclick = nodes[i].getAttribute("onclick") || "";
       const m =
         onclick.match(/__ecuToggleObserve\("([^"]+)"\)/) ||
-        onclick.match(/observe_character\("([^"]+)"\)/);
+        onclick.match(/observe_character\)?\("([^"]+)"\)/);
       const fullName = m ? m[1] : "";
       const active = !!(obsName && obsName === fullName);
       nodes[i].classList.toggle("is-active", active);
@@ -82,6 +149,8 @@ export function renderCharactersHud(): void {
   rcListCache = listKey;
 
   let html = "";
+  const themed = !!activeTheme().CharacterHud;
+  const characters: TRosterCharacter[] = [];
   const spriteFn = window.sprite;
   const serverUi = window.server_to_ui;
   for (let i = 0; i < chars.length; i++) {
@@ -118,6 +187,20 @@ export function renderCharactersHud(): void {
       "' onclick='if(window.bc&&bc(this)) return; (window.__ecuToggleObserve||observe_character)(\"" +
       esc(char.name) +
       "\");'>";
+    if (themed) {
+      characters.push({
+        name: char.name,
+        level: char.level,
+        ctype: char.type,
+        skin: char.skin,
+        cx: char.cx,
+        rip: char.rip,
+        server: serverLabel,
+        isOnOtherServer: offServer,
+      });
+      html += "</button>";
+      continue;
+    }
     html += "<span class='ecu-char-sprite'>" + spriteHtml + "</span>";
     html += "<span class='ecu-char-meta'>";
     html += "<span class='ecu-char-name'>" + esc(shortName) + "</span>";
@@ -135,5 +218,6 @@ export function renderCharactersHud(): void {
   for (let i = 0; i < targets.length; i++) {
     targets[i].innerHTML = html;
   }
+  mountThemedChips(characters);
   syncActionsEnabled();
 }

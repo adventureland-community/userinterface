@@ -118,6 +118,59 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.22.0",
+    title: "0.22.0",
+    date: "2026-12-19",
+    summary:
+      "Themes, starting with Cow Retro, plus combat text polish: class-colored digs, AoE totals, and heals above the spray.",
+    highlights: [
+      {
+        label: "Themes",
+        detail:
+          "Settings → Comm UI → Theme switches between ECU and Cow Retro at once. Cow Retro can use any font installed on your device.",
+        kind: "feature",
+      },
+      {
+        label: "Cow Retro",
+        detail:
+          "Slanted HP / MP bars with portraits, a squad-style character strip where the watched one leads, and combat text with game icons that never overlaps.",
+        kind: "feature",
+      },
+      {
+        label: "Compact AoE packs",
+        detail:
+          "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings → Drawings → Combat text → AoE blasts.",
+        kind: "improve",
+      },
+    ],
+    items: [
+      {
+        label: "Class-colored hits",
+        detail:
+          "Your party's digs use the attacker's class color; mob hits stay white so sprays stay readable.",
+        kind: "feature",
+      },
+      {
+        label: "Crit & burn",
+        detail:
+          "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
+        kind: "improve",
+      },
+      {
+        label: "Heal layering",
+        detail:
+          "Heal floats draw above ordinary digs so +HP is not buried under damage fountains.",
+        kind: "fix",
+      },
+      {
+        label: "Watched character highlight",
+        detail:
+          "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
     id: "0.21.0",
     title: "0.21.0",
     date: "2026-12-15",

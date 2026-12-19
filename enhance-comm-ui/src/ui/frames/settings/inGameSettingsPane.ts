@@ -5,6 +5,7 @@
 
 import { e, getReact } from "../../../host/react";
 import { getSettings, patchSettings } from "../../../lib/settings";
+import { activeTheme } from "../../../themes";
 import {
   COMBAT_TEXT_PREFS_CURRENT,
   COMBAT_TEXT_PREFS_QUIET_FARM,
@@ -145,6 +146,13 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
   const ct = combatTextPrefs();
   const rows: any[] = [
     settingsSection("Combat text"),
+    activeTheme().combatText
+      ? e(
+          "p",
+          { key: "ct-theme", className: "ecu-settings-help" },
+          `${activeTheme().label} finds each number its own spot, so AoE total motion is not used. Alpha, merge window, and the 2X backdrop follow the theme until you change them.`,
+        )
+      : null,
     combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
       min: 8,
       max: 28,
