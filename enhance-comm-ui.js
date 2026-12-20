@@ -32514,6 +32514,324 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     );
   };
 
+  // src/ui/chrome/hpThresholdCooltip.ts
+  function hpThresholdCooltipKey(markKey) {
+    return `hp-phase:${markKey}`;
+  }
+  function liveSkillExplanation(abilityId) {
+    var _a, _b, _c, _d;
+    const skill = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[abilityId];
+    if (skill && typeof skill.explanation === "string" && skill.explanation) {
+      return skill.explanation;
+    }
+    const cond = (_d = (_c = getG()) == null ? void 0 : _c.conditions) == null ? void 0 : _d[abilityId];
+    if (cond && typeof cond.explanation === "string" && cond.explanation) {
+      return cond.explanation;
+    }
+    return "";
+  }
+  function liveMonsterExplanation(mtype) {
+    var _a, _b;
+    const def = (_b = (_a = getG()) == null ? void 0 : _a.monsters) == null ? void 0 : _b[mtype];
+    if (def && typeof def.explanation === "string" && def.explanation) {
+      return def.explanation;
+    }
+    return "";
+  }
+  function hpThresholdCooltipHtml(mark) {
+    const pct = Math.round(mark.ratio * 100);
+    const lines = [];
+    if (mark.abilityId) {
+      const icon2 = skillIconHtml(mark.abilityId, COOLTIP_ICON);
+      lines.push(
+        `<h4>${icon2} ${escapeCooltipHtml(mark.title)}</h4>`
+      );
+      lines.push(
+        `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
+      );
+      if (mark.fired) {
+        lines.push(
+          `<div class="line"><span>Status</span><b>Passed</b></div>`
+        );
+      }
+      const detail2 = mark.detail || liveSkillExplanation(mark.abilityId);
+      if (detail2) {
+        lines.push(
+          `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail2)}</div>`
+        );
+      }
+      return lines.join("");
+    }
+    const child = mark.mtype || "";
+    const icon = child ? monsterIconHtml(child, COOLTIP_MONSTER_ICON, mark.childName || child) : "";
+    lines.push(
+      `<h4>${icon}${icon ? " " : ""}${escapeCooltipHtml(mark.title)}</h4>`
+    );
+    lines.push(
+      `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
+    );
+    if (mark.count != null && mark.count > 0 && child) {
+      lines.push(
+        `<div class="line"><span>Spawns</span><b>${mark.count}\xD7 ${escapeCooltipHtml(mark.childName || child)}</b></div>`
+      );
+    }
+    if (mark.fired) {
+      lines.push(
+        `<div class="line"><span>Status</span><b>Passed</b></div>`
+      );
+    }
+    const detail = mark.detail || (child ? liveMonsterExplanation(child) : "") || "";
+    if (detail) {
+      lines.push(
+        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail)}</div>`
+      );
+    }
+    return lines.join("");
+  }
+  function hpThresholdCooltipHandlers(mark) {
+    const key = hpThresholdCooltipKey(mark.key);
+    return cooltipHandlers(key, () => hpThresholdCooltipHtml(mark));
+  }
+  function dismissHpThresholdCooltip(markKey) {
+    dismissCooltip(
+      markKey != null ? hpThresholdCooltipKey(markKey) : void 0
+    );
+  }
+
+  // src/ui/chrome/HpThresholdMarkChip.ts
+  var HIT_W = 12;
+  function HpThresholdMarkChip(props) {
+    const React = getReact();
+    const { mark } = props;
+    const tipKey = hpThresholdCooltipKey(mark.key);
+    const tipHandlers = hpThresholdCooltipHandlers(mark);
+    React.useEffect(() => {
+      return () => {
+        dismissHpThresholdCooltip(mark.key);
+      };
+    }, [tipKey, mark.key]);
+    const stopAnd = (fn) => (ev) => {
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      fn(ev);
+    };
+    const lineW = mark.abilityId ? 3 : 2;
+    return e(
+      "span",
+      {
+        className: "comm-hp-threshold" + (mark.fired ? " comm-hp-threshold--fired" : "") + (mark.abilityId ? " is-ability" : ""),
+        "data-ecu-hp-phase": mark.key,
+        onMouseEnter: stopAnd(tipHandlers.onMouseEnter),
+        onMouseMove: stopAnd(tipHandlers.onMouseMove),
+        onMouseLeave: () => {
+          tipHandlers.onMouseLeave();
+        },
+        style: {
+          position: "absolute",
+          top: "-4px",
+          bottom: "-4px",
+          left: `${mark.leftPct}%`,
+          width: `${HIT_W}px`,
+          marginLeft: `${-HIT_W / 2}px`,
+          boxSizing: "border-box",
+          // Transparent hit pad; the visible tick is the ::after-like child.
+          background: "transparent",
+          pointerEvents: "auto",
+          cursor: "help",
+          zIndex: 6
+        }
+      },
+      e("span", {
+        className: "comm-hp-threshold__tick",
+        style: {
+          position: "absolute",
+          top: "2px",
+          bottom: "2px",
+          left: "50%",
+          width: `${lineW}px`,
+          marginLeft: `${-lineW / 2}px`,
+          background: mark.fired ? "#666" : mark.abilityId ? "#8cf" : "#c88",
+          opacity: mark.fired ? 0.5 : 0.95,
+          boxShadow: mark.abilityId ? "0 0 0 1px rgba(0,0,0,0.55)" : void 0,
+          pointerEvents: "none"
+        }
+      })
+    );
+  }
+
+  // src/ui/chrome/VitalsColumn.ts
+  function hpGhostSpans(props) {
+    const MIN_GHOST_PCT = 0.02;
+    const max = props.maxHp > 0 ? props.maxHp : 1;
+    const cur = Math.max(0, props.hp || 0);
+    const hpPct2 = cur / max;
+    const ghosts = getHpBarGhosts(props.entityId);
+    const damage = Math.min(cur, Math.max(0, ghosts.pendingDamage));
+    const damageWidth = damage > 0 ? Math.max(damage / max, Math.min(MIN_GHOST_PCT, hpPct2)) : 0;
+    const heal = Math.min(
+      Math.max(0, max - cur),
+      Math.max(0, ghosts.pendingHeal)
+    );
+    const healWidth = heal > 0 ? Math.max(heal / max, Math.min(MIN_GHOST_PCT, 1 - hpPct2)) : 0;
+    return {
+      damageStart: hpPct2 - damageWidth,
+      damageWidth,
+      healStart: hpPct2,
+      healWidth
+    };
+  }
+  function hpBarHeightPx(nameStyle) {
+    const fs = nameStyle && nameStyle.fontSize;
+    let px = 21;
+    if (typeof fs === "number" && Number.isFinite(fs) && fs > 0) {
+      px = fs;
+    } else if (typeof fs === "string") {
+      const m = /^(\d+(?:\.\d+)?)px$/i.exec(fs.trim());
+      if (m) px = parseFloat(m[1]);
+    }
+    return Math.max(30, Math.round(px * 1.25 + 10));
+  }
+  function VitalsColumn(props) {
+    const themed = activeTheme().UnitVitals;
+    if (themed) return e(themed, { ...props, key: props.entityId });
+    const {
+      hp,
+      maxHp,
+      mp,
+      maxMp,
+      hpColor = "red",
+      showMp = true,
+      children,
+      onClick,
+      nameStyle,
+      hpThresholdMarks
+    } = props;
+    const max = maxHp > 0 ? maxHp : 1;
+    const cur = Math.max(0, hp || 0);
+    const hpPct2 = cur / max;
+    const mpPct2 = maxMp && maxMp > 0 ? (mp || 0) / maxMp : 0;
+    const barH = hpBarHeightPx(nameStyle);
+    const marks = hpThresholdMarks || [];
+    const {
+      damageStart: pendingStartPct,
+      damageWidth: pendingDmgW,
+      healWidth: healGhostW
+    } = hpGhostSpans(props);
+    return e(
+      "div",
+      {
+        style: {
+          display: "flex",
+          width: "100%",
+          flexDirection: "column",
+          minWidth: 0,
+          pointerEvents: "none"
+        }
+      },
+      e(
+        "div",
+        {
+          style: {
+            background: "black",
+            position: "relative",
+            width: "100%",
+            height: `${barH}px`,
+            minHeight: `${barH}px`,
+            maxHeight: `${barH}px`,
+            boxSizing: "border-box",
+            // Fear pill may paint slightly outside; do not clip to an L-shape.
+            overflow: "visible"
+          }
+        },
+        e("div", {
+          style: {
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: getPercent(hpPct2, 1),
+            background: hpColor
+          }
+        }),
+        pendingDmgW > 5e-4 ? e("div", {
+          className: "comm-hp-ghost is-pending-damage",
+          style: {
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: getPercent(pendingStartPct, 1),
+            width: getPercent(pendingDmgW, 1),
+            // Incoming — amber on the trailing edge of remaining HP.
+            background: "rgba(255, 200, 50, 0.85)",
+            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.35)",
+            pointerEvents: "none",
+            zIndex: 0
+          }
+        }) : null,
+        healGhostW > 5e-4 ? e("div", {
+          className: "comm-hp-ghost is-heal",
+          style: {
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: getPercent(hpPct2, 1),
+            width: getPercent(healGhostW, 1),
+            // Into missing HP (black track).
+            background: "rgba(70, 220, 120, 0.75)",
+            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.25)",
+            pointerEvents: "none",
+            zIndex: 0
+          }
+        }) : null,
+        e(
+          "div",
+          {
+            style: Object.assign(
+              {
+                padding: "0 10px",
+                whiteSpace: "nowrap",
+                overflow: "visible",
+                position: "relative",
+                textShadow: "none",
+                fontWeight: "normal",
+                cursor: onClick ? "pointer" : void 0,
+                width: "100%",
+                height: "100%",
+                boxSizing: "border-box",
+                display: "flex",
+                alignItems: "center",
+                lineHeight: "1.25",
+                zIndex: 1,
+                pointerEvents: onClick ? "auto" : "none"
+              },
+              nameStyle || {}
+            ),
+            onClick
+          },
+          children
+        ),
+        ...marks.map((m) => e(HpThresholdMarkChip, { key: m.key, mark: m }))
+      ),
+      showMp ? e(
+        "div",
+        {
+          style: {
+            background: "black",
+            width: "100%",
+            height: "5px",
+            boxSizing: "border-box"
+          }
+        },
+        e("div", {
+          style: {
+            background: "#3a5fd4",
+            height: "100%",
+            width: getPercent(mpPct2, 1)
+          }
+        })
+      ) : null
+    );
+  }
+
   // src/themes/cow-retro/helpers/healPluses.ts
   var MIN_COUNT = 2;
   var MAX_COUNT = 3;
@@ -32586,6 +32904,13 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   };
 
   // src/themes/cow-retro/components/PlateBar/index.tsx
+  var HpGhost = ({ kind, start, width }) => width > 0 && /* @__PURE__ */ e(
+    "div",
+    {
+      className: `cow-plate-bar__ghost is-${kind}`,
+      style: { left: `${start * 100}%`, width: `${width * 100}%` }
+    }
+  );
   var PlateBar = ({ kind, value, max, hasLabel, children }) => {
     const { ratio, from, startedAt } = useBarSlide(value, max);
     return /* @__PURE__ */ e("div", { className: `cow-plate-bar is-${kind}` }, /* @__PURE__ */ e("div", { className: "cow-plate-bar__fill", style: { transform: `scaleX(${ratio.toFixed(3)})` } }), from !== ratio && /* @__PURE__ */ e(
@@ -32911,13 +33236,14 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     isFirst,
     isLast
   }) => {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e;
     const className = [
       "cow-character-hud",
       isFocused && "is-focused",
       isFirst && "is-first",
       isLast && "is-last"
     ].filter(Boolean).join(" ");
+    const ghosts = entity && hpGhostSpans({ hp: (_a = entity.hp) != null ? _a : 0, maxHp: (_b = entity.max_hp) != null ? _b : 1, entityId: entity.id });
     return /* @__PURE__ */ e("div", { className }, /* @__PURE__ */ e("div", { className: "cow-character-hud__title" }, /* @__PURE__ */ e(
       "span",
       {
@@ -32933,7 +33259,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         size: PORTRAIT_SIZE[isFocused ? "focused" : "idle"],
         color: resolveClassColor(character.ctype)
       }
-    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp }), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp }), entity && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_a = entity.hp) != null ? _a : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_c = (_b = entity == null ? void 0 : entity.level) != null ? _b : character.level) != null ? _c : "?"), /* @__PURE__ */ e(
+    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && ghosts && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp }, /* @__PURE__ */ e(HpGhost, { kind: "heal", start: ghosts.healStart, width: ghosts.healWidth })), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp }), entity && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_c = entity.hp) != null ? _c : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_e = (_d = entity == null ? void 0 : entity.level) != null ? _d : character.level) != null ? _e : "?"), /* @__PURE__ */ e(
       "span",
       {
         className: `cow-character-hud__server ${character.isOnOtherServer ? "is-other" : ""}`
@@ -33017,334 +33343,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   };
   var VersusTitle = ({ entity, watching }) => /* @__PURE__ */ e("div", { className: "cow-versus" }, /* @__PURE__ */ e("div", { className: "cow-versus__plate" }, /* @__PURE__ */ e(Face, { entity }), /* @__PURE__ */ e("span", { className: "cow-versus__word" }, "VS"), /* @__PURE__ */ e(Face, { entity: watching })), /* @__PURE__ */ e("span", { className: "cow-versus__name", style: { color: resolveClassColor(watching.ctype) } }, watching.name || watching.id));
 
-  // src/ui/chrome/hpThresholdCooltip.ts
-  function hpThresholdCooltipKey(markKey) {
-    return `hp-phase:${markKey}`;
-  }
-  function liveSkillExplanation(abilityId) {
-    var _a, _b, _c, _d;
-    const skill = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[abilityId];
-    if (skill && typeof skill.explanation === "string" && skill.explanation) {
-      return skill.explanation;
-    }
-    const cond = (_d = (_c = getG()) == null ? void 0 : _c.conditions) == null ? void 0 : _d[abilityId];
-    if (cond && typeof cond.explanation === "string" && cond.explanation) {
-      return cond.explanation;
-    }
-    return "";
-  }
-  function liveMonsterExplanation(mtype) {
-    var _a, _b;
-    const def = (_b = (_a = getG()) == null ? void 0 : _a.monsters) == null ? void 0 : _b[mtype];
-    if (def && typeof def.explanation === "string" && def.explanation) {
-      return def.explanation;
-    }
-    return "";
-  }
-  function hpThresholdCooltipHtml(mark) {
-    const pct = Math.round(mark.ratio * 100);
-    const lines = [];
-    if (mark.abilityId) {
-      const icon2 = skillIconHtml(mark.abilityId, COOLTIP_ICON);
-      lines.push(
-        `<h4>${icon2} ${escapeCooltipHtml(mark.title)}</h4>`
-      );
-      lines.push(
-        `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
-      );
-      if (mark.fired) {
-        lines.push(
-          `<div class="line"><span>Status</span><b>Passed</b></div>`
-        );
-      }
-      const detail2 = mark.detail || liveSkillExplanation(mark.abilityId);
-      if (detail2) {
-        lines.push(
-          `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail2)}</div>`
-        );
-      }
-      return lines.join("");
-    }
-    const child = mark.mtype || "";
-    const icon = child ? monsterIconHtml(child, COOLTIP_MONSTER_ICON, mark.childName || child) : "";
-    lines.push(
-      `<h4>${icon}${icon ? " " : ""}${escapeCooltipHtml(mark.title)}</h4>`
-    );
-    lines.push(
-      `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
-    );
-    if (mark.count != null && mark.count > 0 && child) {
-      lines.push(
-        `<div class="line"><span>Spawns</span><b>${mark.count}\xD7 ${escapeCooltipHtml(mark.childName || child)}</b></div>`
-      );
-    }
-    if (mark.fired) {
-      lines.push(
-        `<div class="line"><span>Status</span><b>Passed</b></div>`
-      );
-    }
-    const detail = mark.detail || (child ? liveMonsterExplanation(child) : "") || "";
-    if (detail) {
-      lines.push(
-        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail)}</div>`
-      );
-    }
-    return lines.join("");
-  }
-  function hpThresholdCooltipHandlers(mark) {
-    const key = hpThresholdCooltipKey(mark.key);
-    return cooltipHandlers(key, () => hpThresholdCooltipHtml(mark));
-  }
-  function dismissHpThresholdCooltip(markKey) {
-    dismissCooltip(
-      markKey != null ? hpThresholdCooltipKey(markKey) : void 0
-    );
-  }
-
-  // src/ui/chrome/HpThresholdMarkChip.ts
-  var HIT_W = 12;
-  function HpThresholdMarkChip(props) {
-    const React = getReact();
-    const { mark } = props;
-    const tipKey = hpThresholdCooltipKey(mark.key);
-    const tipHandlers = hpThresholdCooltipHandlers(mark);
-    React.useEffect(() => {
-      return () => {
-        dismissHpThresholdCooltip(mark.key);
-      };
-    }, [tipKey, mark.key]);
-    const stopAnd = (fn) => (ev) => {
-      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-      fn(ev);
-    };
-    const lineW = mark.abilityId ? 3 : 2;
-    return e(
-      "span",
-      {
-        className: "comm-hp-threshold" + (mark.fired ? " comm-hp-threshold--fired" : "") + (mark.abilityId ? " is-ability" : ""),
-        "data-ecu-hp-phase": mark.key,
-        onMouseEnter: stopAnd(tipHandlers.onMouseEnter),
-        onMouseMove: stopAnd(tipHandlers.onMouseMove),
-        onMouseLeave: () => {
-          tipHandlers.onMouseLeave();
-        },
-        style: {
-          position: "absolute",
-          top: "-4px",
-          bottom: "-4px",
-          left: `${mark.leftPct}%`,
-          width: `${HIT_W}px`,
-          marginLeft: `${-HIT_W / 2}px`,
-          boxSizing: "border-box",
-          // Transparent hit pad; the visible tick is the ::after-like child.
-          background: "transparent",
-          pointerEvents: "auto",
-          cursor: "help",
-          zIndex: 6
-        }
-      },
-      e("span", {
-        className: "comm-hp-threshold__tick",
-        style: {
-          position: "absolute",
-          top: "2px",
-          bottom: "2px",
-          left: "50%",
-          width: `${lineW}px`,
-          marginLeft: `${-lineW / 2}px`,
-          background: mark.fired ? "#666" : mark.abilityId ? "#8cf" : "#c88",
-          opacity: mark.fired ? 0.5 : 0.95,
-          boxShadow: mark.abilityId ? "0 0 0 1px rgba(0,0,0,0.55)" : void 0,
-          pointerEvents: "none"
-        }
-      })
-    );
-  }
-
-  // src/ui/chrome/VitalsColumn.ts
-  function hpGhostSpans(props) {
-    const MIN_GHOST_PCT = 0.02;
-    const max = props.maxHp > 0 ? props.maxHp : 1;
-    const cur = Math.max(0, props.hp || 0);
-    const hpPct2 = cur / max;
-    const ghosts = getHpBarGhosts(props.entityId);
-    const damage = Math.min(cur, Math.max(0, ghosts.pendingDamage));
-    const damageWidth = damage > 0 ? Math.max(damage / max, Math.min(MIN_GHOST_PCT, hpPct2)) : 0;
-    const heal = Math.min(
-      Math.max(0, max - cur),
-      Math.max(0, ghosts.pendingHeal)
-    );
-    const healWidth = heal > 0 ? Math.max(heal / max, Math.min(MIN_GHOST_PCT, 1 - hpPct2)) : 0;
-    return {
-      damageStart: hpPct2 - damageWidth,
-      damageWidth,
-      healStart: hpPct2,
-      healWidth
-    };
-  }
-  function hpBarHeightPx(nameStyle) {
-    const fs = nameStyle && nameStyle.fontSize;
-    let px = 21;
-    if (typeof fs === "number" && Number.isFinite(fs) && fs > 0) {
-      px = fs;
-    } else if (typeof fs === "string") {
-      const m = /^(\d+(?:\.\d+)?)px$/i.exec(fs.trim());
-      if (m) px = parseFloat(m[1]);
-    }
-    return Math.max(30, Math.round(px * 1.25 + 10));
-  }
-  function VitalsColumn(props) {
-    const themed = activeTheme().UnitVitals;
-    if (themed) return e(themed, { ...props, key: props.entityId });
-    const {
-      hp,
-      maxHp,
-      mp,
-      maxMp,
-      hpColor = "red",
-      showMp = true,
-      children,
-      onClick,
-      nameStyle,
-      hpThresholdMarks
-    } = props;
-    const max = maxHp > 0 ? maxHp : 1;
-    const cur = Math.max(0, hp || 0);
-    const hpPct2 = cur / max;
-    const mpPct2 = maxMp && maxMp > 0 ? (mp || 0) / maxMp : 0;
-    const barH = hpBarHeightPx(nameStyle);
-    const marks = hpThresholdMarks || [];
-    const {
-      damageStart: pendingStartPct,
-      damageWidth: pendingDmgW,
-      healWidth: healGhostW
-    } = hpGhostSpans(props);
-    return e(
-      "div",
-      {
-        style: {
-          display: "flex",
-          width: "100%",
-          flexDirection: "column",
-          minWidth: 0,
-          pointerEvents: "none"
-        }
-      },
-      e(
-        "div",
-        {
-          style: {
-            background: "black",
-            position: "relative",
-            width: "100%",
-            height: `${barH}px`,
-            minHeight: `${barH}px`,
-            maxHeight: `${barH}px`,
-            boxSizing: "border-box",
-            // Fear pill may paint slightly outside; do not clip to an L-shape.
-            overflow: "visible"
-          }
-        },
-        e("div", {
-          style: {
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: 0,
-            width: getPercent(hpPct2, 1),
-            background: hpColor
-          }
-        }),
-        pendingDmgW > 5e-4 ? e("div", {
-          className: "comm-hp-ghost is-pending-damage",
-          style: {
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: getPercent(pendingStartPct, 1),
-            width: getPercent(pendingDmgW, 1),
-            // Incoming — amber on the trailing edge of remaining HP.
-            background: "rgba(255, 200, 50, 0.85)",
-            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.35)",
-            pointerEvents: "none",
-            zIndex: 0
-          }
-        }) : null,
-        healGhostW > 5e-4 ? e("div", {
-          className: "comm-hp-ghost is-heal",
-          style: {
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: getPercent(hpPct2, 1),
-            width: getPercent(healGhostW, 1),
-            // Into missing HP (black track).
-            background: "rgba(70, 220, 120, 0.75)",
-            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.25)",
-            pointerEvents: "none",
-            zIndex: 0
-          }
-        }) : null,
-        e(
-          "div",
-          {
-            style: Object.assign(
-              {
-                padding: "0 10px",
-                whiteSpace: "nowrap",
-                overflow: "visible",
-                position: "relative",
-                textShadow: "none",
-                fontWeight: "normal",
-                cursor: onClick ? "pointer" : void 0,
-                width: "100%",
-                height: "100%",
-                boxSizing: "border-box",
-                display: "flex",
-                alignItems: "center",
-                lineHeight: "1.25",
-                zIndex: 1,
-                pointerEvents: onClick ? "auto" : "none"
-              },
-              nameStyle || {}
-            ),
-            onClick
-          },
-          children
-        ),
-        ...marks.map((m) => e(HpThresholdMarkChip, { key: m.key, mark: m }))
-      ),
-      showMp ? e(
-        "div",
-        {
-          style: {
-            background: "black",
-            width: "100%",
-            height: "5px",
-            boxSizing: "border-box"
-          }
-        },
-        e("div", {
-          style: {
-            background: "#3a5fd4",
-            height: "100%",
-            width: getPercent(mpPct2, 1)
-          }
-        })
-      ) : null
-    );
-  }
-
   // src/themes/cow-retro/components/UnitVitals/index.tsx
   var PORTRAIT_SIZE4 = { full: 78, compact: 56, boss: 72 };
   var MONSTER_FACE_COLOR2 = "#5b5e66";
-  var HpGhost = ({ kind, start, width }) => width > 0 && /* @__PURE__ */ e(
-    "div",
-    {
-      className: `cow-plate-bar__ghost is-${kind}`,
-      style: { left: `${start * 100}%`, width: `${width * 100}%` }
-    }
-  );
   var CROSSHAIR = "M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10M8 0v5M8 11v5M0 8h5M11 8h5";
   var TargetLine = ({ name, ctype }) => /* @__PURE__ */ e("div", { className: "cow-unit-vitals__target", style: { color: resolveClassColor(ctype, "#f4f4f4") } }, /* @__PURE__ */ e("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, /* @__PURE__ */ e("path", { d: CROSSHAIR, stroke: "var(--cow-ink)", strokeWidth: "5" }), /* @__PURE__ */ e("path", { d: CROSSHAIR, stroke: "currentColor", strokeWidth: "2" })), "\u2192 ", name);
   var UnitVitals = (props) => {
@@ -40279,7 +40280,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-20T02:43:49.246Z" : "unknown";
+    const builtAt = true ? "2026-12-20T02:46:33.996Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,

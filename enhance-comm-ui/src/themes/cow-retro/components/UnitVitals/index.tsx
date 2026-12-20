@@ -5,19 +5,11 @@ import { HpThresholdMarkChip } from '../../../../ui/chrome/HpThresholdMarkChip';
 import { hpGhostSpans, type VitalsColumnProps } from '../../../../ui/chrome/VitalsColumn';
 import { HealPluses } from '../HealPluses';
 import { NameRow } from '../NameRow';
-import { PlateBar } from '../PlateBar';
+import { HpGhost, PlateBar } from '../PlateBar';
 import { PlateFace } from '../PlateFace';
 
 const PORTRAIT_SIZE = { full: 78, compact: 56, boss: 72 };
 const MONSTER_FACE_COLOR = '#5b5e66';
-
-const HpGhost = ({ kind, start, width }: { kind: string; start: number; width: number }) =>
-  width > 0 && (
-    <div
-      className={`cow-plate-bar__ghost is-${kind}`}
-      style={{ left: `${start * 100}%`, width: `${width * 100}%` }}
-    />
-  );
 
 const CROSSHAIR = 'M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10M8 0v5M8 11v5M0 8h5M11 8h5';
 

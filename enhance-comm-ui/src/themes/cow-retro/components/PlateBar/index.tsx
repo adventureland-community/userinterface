@@ -10,6 +10,15 @@ export type TPlateBarProps = {
   children?: any;
 };
 
+/** Damage or a heal still in the air, over an HP bar */
+export const HpGhost = ({ kind, start, width }: { kind: string; start: number; width: number }) =>
+  width > 0 && (
+    <div
+      className={`cow-plate-bar__ghost is-${kind}`}
+      style={{ left: `${start * 100}%`, width: `${width * 100}%` }}
+    />
+  );
+
 /**
  * A bar on a slanted plate, which gives it its lean. The fill snaps; a sliver as wide as the loss
  * or gain then shrinks over it. Only that sliver moves, so every bar in a fight can have one.

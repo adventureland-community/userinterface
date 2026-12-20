@@ -1,8 +1,9 @@
 import { e } from '../../../../host/react';
 import { resolveClassColor } from '../../../../lib/colors';
+import { hpGhostSpans } from '../../../../ui/chrome/VitalsColumn';
 import type { TCharacterHudProps } from '../../../types';
 import { HealPluses } from '../HealPluses';
-import { PlateBar } from '../PlateBar';
+import { HpGhost, PlateBar } from '../PlateBar';
 import { PlateFace } from '../PlateFace';
 
 // larger than the slot: the head breaks out over the plate's top edge
@@ -27,6 +28,9 @@ export const CharacterHud = ({
   ]
     .filter(Boolean)
     .join(' ');
+  const ghosts =
+    entity &&
+    hpGhostSpans({ hp: entity.hp ?? 0, maxHp: entity.max_hp ?? 1, entityId: entity.id });
 
   return (
     <div className={className}>
@@ -47,7 +51,11 @@ export const CharacterHud = ({
           color={resolveClassColor(character.ctype)}
         />
         <div className="cow-character-hud__bars">
-          {entity && <PlateBar kind="hp" value={entity.hp} max={entity.max_hp} />}
+          {entity && ghosts && (
+            <PlateBar kind="hp" value={entity.hp} max={entity.max_hp}>
+              <HpGhost kind="heal" start={ghosts.healStart} width={ghosts.healWidth} />
+            </PlateBar>
+          )}
           {entity && <PlateBar kind="mp" value={entity.mp} max={entity.max_mp} />}
           {entity && <HealPluses id={String(entity.id)} />}
           {/* out of sight: empty bars or a grey face would look dead */}
