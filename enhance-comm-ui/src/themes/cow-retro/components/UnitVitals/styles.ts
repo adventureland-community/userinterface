@@ -1,4 +1,4 @@
-import { HP_STEP, SLANT, TEXT_OUTLINE } from '../../const/styles';
+import { SLANT, TEXT_OUTLINE } from '../../const/styles';
 
 export const UNIT_VITALS_STYLES = `
 /* a size is these numbers, the rest follows */
@@ -58,17 +58,18 @@ export const UNIT_VITALS_STYLES = `
   gap: var(--bar-gap);
   min-width: 0;
 }
-/* only as tall as the step, so threshold marks stay off the MP bar */
+/* only as tall as HP is above MP, so threshold marks stay off the MP bar */
 .cow-unit-vitals__hp { position: relative; height: var(--hp-height); }
 .cow-unit-vitals .cow-plate-bar { height: var(--hp-height); font-size: 13px; }
 .cow-unit-vitals .cow-plate-bar.is-mp { height: var(--mp-height); font-size: 12px; }
-/* MP set into HP, as for the watched character in the strip */
-.cow-unit-vitals:not(.is-compact, .has-no-mp) .cow-unit-vitals__hp .cow-plate-bar {
-  height: var(--face-height);
-  ${HP_STEP}
-}
+/* MP over HP's corner, set off by a black ring, as for the watched character in the strip */
+.cow-unit-vitals:not(.is-compact, .has-no-mp) .cow-unit-vitals__hp .cow-plate-bar { height: var(--face-height); }
 .cow-unit-vitals:not(.is-compact) .cow-unit-vitals__hp .cow-plate-bar__label { bottom: auto; height: var(--hp-height); }
-.cow-unit-vitals:not(.is-compact) .cow-plate-bar.is-mp { position: absolute; inset: auto 0 0 52%; }
+.cow-unit-vitals:not(.is-compact) .cow-plate-bar.is-mp {
+  position: absolute;
+  inset: auto 0 0 52%;
+  box-shadow: 0 0 0 var(--bar-gap) #000;
+}
 
 /* player and target frames: HP%, TTK and range get their own line, so they never cut the name */
 .comm-unit.has-fx-overlay .cow-name-row .comm-boss-pct {

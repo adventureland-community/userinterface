@@ -1,4 +1,4 @@
-import { HP_STEP, SLANT, TEXT_OUTLINE } from '../../const/styles';
+import { SLANT, TEXT_OUTLINE } from '../../const/styles';
 
 export const CHARACTER_HUD_STYLES = `
 .cow-character-hud { --plate-height: 38px; --foot-height: 20px; --foot-width: 196px; --face-width: 36px; --face-height: 30px; text-align: left; }
@@ -78,13 +78,9 @@ export const CHARACTER_HUD_STYLES = `
 
 .cow-character-hud .cow-plate-bar { position: absolute; inset: 0 0 auto 0; height: 14px; }
 .cow-character-hud .cow-plate-bar.is-mp { inset: auto 0 0 0; height: 12px; }
-/* the watched one's HP fills the plate, then steps up to let MP in under it */
-.cow-character-hud.is-focused .cow-plate-bar.is-hp {
-  --hp-height: 14px;
-  height: 30px;
-  ${HP_STEP}
-}
-.cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; }
+/* the watched one's HP fills the plate; MP lies over its corner, set off by a black ring */
+.cow-character-hud.is-focused .cow-plate-bar.is-hp { height: 30px; }
+.cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; box-shadow: 0 0 0 3px #000; }
 
 .cow-character-hud__numbers {
   position: absolute;

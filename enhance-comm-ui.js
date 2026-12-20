@@ -33401,7 +33401,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 
   // src/themes/cow-retro/const/styles.ts
   var SLANT = "20deg";
-  var HP_STEP = "clip-path: polygon(0 0, 100% 0, 100% var(--hp-height), 52% var(--hp-height), 50% calc(var(--hp-height) + 4px), 50% 100%, 0 100%);";
   var TEXT_OUTLINE = "-webkit-text-stroke: 3px var(--cow-ink); paint-order: stroke fill;";
   var EFFECT_FADE_MS = 200;
 
@@ -34169,13 +34168,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 
 .cow-character-hud .cow-plate-bar { position: absolute; inset: 0 0 auto 0; height: 14px; }
 .cow-character-hud .cow-plate-bar.is-mp { inset: auto 0 0 0; height: 12px; }
-/* the watched one's HP fills the plate, then steps up to let MP in under it */
-.cow-character-hud.is-focused .cow-plate-bar.is-hp {
-  --hp-height: 14px;
-  height: 30px;
-  ${HP_STEP}
-}
-.cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; }
+/* the watched one's HP fills the plate; MP lies over its corner, set off by a black ring */
+.cow-character-hud.is-focused .cow-plate-bar.is-hp { height: 30px; }
+.cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; box-shadow: 0 0 0 3px #000; }
 
 .cow-character-hud__numbers {
   position: absolute;
@@ -34501,17 +34496,18 @@ ${statusFills}
   gap: var(--bar-gap);
   min-width: 0;
 }
-/* only as tall as the step, so threshold marks stay off the MP bar */
+/* only as tall as HP is above MP, so threshold marks stay off the MP bar */
 .cow-unit-vitals__hp { position: relative; height: var(--hp-height); }
 .cow-unit-vitals .cow-plate-bar { height: var(--hp-height); font-size: 13px; }
 .cow-unit-vitals .cow-plate-bar.is-mp { height: var(--mp-height); font-size: 12px; }
-/* MP set into HP, as for the watched character in the strip */
-.cow-unit-vitals:not(.is-compact, .has-no-mp) .cow-unit-vitals__hp .cow-plate-bar {
-  height: var(--face-height);
-  ${HP_STEP}
-}
+/* MP over HP's corner, set off by a black ring, as for the watched character in the strip */
+.cow-unit-vitals:not(.is-compact, .has-no-mp) .cow-unit-vitals__hp .cow-plate-bar { height: var(--face-height); }
 .cow-unit-vitals:not(.is-compact) .cow-unit-vitals__hp .cow-plate-bar__label { bottom: auto; height: var(--hp-height); }
-.cow-unit-vitals:not(.is-compact) .cow-plate-bar.is-mp { position: absolute; inset: auto 0 0 52%; }
+.cow-unit-vitals:not(.is-compact) .cow-plate-bar.is-mp {
+  position: absolute;
+  inset: auto 0 0 52%;
+  box-shadow: 0 0 0 var(--bar-gap) #000;
+}
 
 /* player and target frames: HP%, TTK and range get their own line, so they never cut the name */
 .comm-unit.has-fx-overlay .cow-name-row .comm-boss-pct {
@@ -40280,7 +40276,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-20T02:46:33.996Z" : "unknown";
+    const builtAt = true ? "2026-12-20T13:26:52.130Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
