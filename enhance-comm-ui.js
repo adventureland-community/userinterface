@@ -35613,7 +35613,8 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
       root.render(
         e(CharacterHud2, {
           character,
-          entity: isFocused ? observing : findEntityById(character.name),
+          // `window.observing` is the welcome snapshot: its HP never changes.
+          entity: isFocused ? getObserving() : findEntityById(character.name),
           isFocused,
           isFirst: place === 0,
           isLast: place === themedCount - 1
@@ -40278,7 +40279,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-19T23:56:31.079Z" : "unknown";
+    const builtAt = true ? "2026-12-20T02:43:49.246Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,

@@ -5,7 +5,7 @@ import {
   observeCharacter,
   syncActionsEnabled,
 } from "./chromeActions";
-import { findEntityById } from "../al";
+import { findEntityById, getObserving } from "../al";
 import { activeTheme } from "../../themes";
 import type { TRosterCharacter } from "../../themes/types";
 import { e, getReactDOM } from "../react";
@@ -85,7 +85,8 @@ export function syncThemedChips(): void {
     root.render(
       e(CharacterHud, {
         character,
-        entity: isFocused ? observing : findEntityById(character.name),
+        // `window.observing` is the welcome snapshot: its HP never changes.
+        entity: isFocused ? getObserving() : findEntityById(character.name),
         isFocused,
         isFirst: place === 0,
         isLast: place === themedCount - 1,
