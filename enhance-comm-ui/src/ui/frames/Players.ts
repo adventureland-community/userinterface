@@ -369,7 +369,7 @@ function renderPartyBlock(opts: {
       e(
         "div",
         {
-          className: "ecu-roster-party-name",
+          className: "ecu-roster-party-name is-party",
           style: {
             fontSize: TYPE.secondary,
             color: "#ccc",

@@ -1,4 +1,5 @@
 import { getSocket } from "../host/al";
+import { noteServerTime } from "../lib/serverClock";
 import {
   pushAmbientChat,
   pushPartyChat,
@@ -350,6 +351,10 @@ function onPartym(data: any): void {
   );
 }
 
+function onServerInfo(data: any): void {
+  noteServerTime(data && data.schedule && data.schedule.server_time);
+}
+
 function maybeResubscribe(): void {
   const socket = getSocket();
   if (!socket || !socket.id) return;
@@ -369,6 +374,7 @@ function maybeResubscribe(): void {
   socket.on("game_chat", onGameChat);
   socket.on("pm", onPm);
   socket.on("partym", onPartym);
+  socket.on("server_info", onServerInfo);
 }
 
 export const onKill = killCh.subscribe;

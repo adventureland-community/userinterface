@@ -4,7 +4,6 @@
  */
 
 import { getReact, e } from "../../host/react";
-import { getG } from "../../host/al";
 import { setXTarget } from "../../host/icons";
 import { isPlayerClass, resolveClassColor } from "../../lib/colors";
 import { formatCompactNumber, getPercent } from "../../lib/format";
@@ -30,6 +29,7 @@ import { Stat } from "../paperdoll/Stat";
 import { VitalsBar } from "../paperdoll/VitalsBar";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
 import { activeTheme } from "../../themes";
+import { resolveMaxXp } from "../../lib/maxXp";
 
 export type EntityInfoProps = {
   entities: EntityLike[];
@@ -47,15 +47,6 @@ function snapshotEntity(ent: EntityLike): EntityLike {
   if (ent.slots) copy.slots = Object.assign({}, ent.slots);
   if (ent.s) copy.s = Object.assign({}, ent.s);
   return copy;
-}
-
-/** Soft sync omits max_xp; G.levels[level] is the same table the server uses. */
-function resolveMaxXp(entity: EntityLike): number | undefined {
-  if (entity.max_xp != null && entity.max_xp > 0) return entity.max_xp;
-  const level = entity.level;
-  if (level == null) return undefined;
-  const cap = getG()?.levels?.[String(level)];
-  return typeof cap === "number" && cap > 0 ? cap : undefined;
 }
 
 export function EntityInfo(props: EntityInfoProps): any {

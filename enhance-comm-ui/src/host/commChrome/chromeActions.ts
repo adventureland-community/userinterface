@@ -22,6 +22,7 @@ import { openMarket } from "../market";
 import { showTravelMenuDialog } from "../../ui/chrome/travelMenuDialog";
 import { openBank } from "../bank";
 import { openChat, syncChatBadge } from "../chat";
+import { activeTheme } from "../../themes";
 import { clearObserveFollowSticky } from "./observeFollowHost";
 
 /**
@@ -369,6 +370,8 @@ export function buildActionsEl(): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "ecu-actions";
   actions.setAttribute("data-ecu-actions", "1");
+  // a theme change rebuilds the tray with that theme's icons
+  actions.setAttribute("data-ecu-icons", activeTheme().id);
   actions.setAttribute("data-ecu-tour", "chrome-actions");
 
   const mk = (
@@ -385,7 +388,7 @@ export function buildActionsEl(): HTMLElement {
     btn.setAttribute("data-ecu-tour", "btn-" + kind);
     if (kind === "mail") btn.setAttribute("data-ecu-mail", "1");
     if (kind === "chat") btn.setAttribute("data-ecu-chat", "1");
-    btn.innerHTML = ACTION_ICONS[kind];
+    btn.innerHTML = activeTheme().actionIcons?.[kind] ?? ACTION_ICONS[kind];
     if (kind === "mail") {
       const badge = document.createElement("span");
       badge.className = "ecu-mail-badge";
@@ -460,7 +463,10 @@ function syncActionTourAttrs(actions: HTMLElement): void {
     const btn = buttons[i] as HTMLElement;
     const label = (btn.getAttribute("aria-label") || "").trim();
     const tourId = map[label];
-    if (tourId) btn.setAttribute("data-ecu-tour", tourId);
+    // Runs every 100ms tick: skip no-op writes (they still fire observers).
+    if (tourId && btn.getAttribute("data-ecu-tour") !== tourId) {
+      btn.setAttribute("data-ecu-tour", tourId);
+    }
   }
 }
 
@@ -552,7 +558,8 @@ export function ensureChromeShell(): void {
       !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') ||
       !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') ||
       !actionsEl.querySelector('[data-ecu-tour="btn-bank"]') ||
-      !actionsEl.querySelector('[data-ecu-tour="btn-travel"]')
+      !actionsEl.querySelector('[data-ecu-tour="btn-travel"]') ||
+      actionsEl.getAttribute("data-ecu-icons") !== activeTheme().id
     ) {
       const next = buildActionsEl();
       actionsEl.replaceWith(next);

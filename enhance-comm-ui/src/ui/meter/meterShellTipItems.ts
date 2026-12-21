@@ -208,6 +208,8 @@ function menuView(ctx: MeterShellTipItemsCtx): MeterCooltipMenu {
   const items: MeterCooltipItem[] = [];
   for (let i = 0; i < VIEW_MODES.length; i++) {
     const vm = VIEW_MODES[i];
+    // coop and PDPS are read live from the game and keep no history to draw
+    if (vm.id === "line" && rootQuery(ctx.instance).kind === "snapshot") continue;
     items.push({
       label: vm.label,
       selected: cur === vm.id,

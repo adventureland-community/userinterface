@@ -38,6 +38,9 @@ const POPUPS = [
 ];
 
 const HEADS = [
+  '.ecu-chat-title',
+  '.ecu-settings-hd',
+  '.comm-bag-panel__head',
   '.ecu-cwb__head',
   '.ecu-trv__head',
   '.ecu-comm-wiz-chrome',
@@ -49,27 +52,31 @@ const HEADS = [
 const TITLES = [
   '.ecu-cwb__title',
   '.ecu-crb__title',
-  '.ecu-crb__secLbl',
   '.ecu-dmb__title',
-  '.ecu-dmb__outputs-lbl',
   '.ecu-upg__title',
-  '.ecu-upg__section-label',
   '.ecu-pg__title',
   '.ecu-trv__title',
-  '.ecu-trv__secLabel',
   '.ecu-bbw__title',
   '.ecu-bag-split__title',
   '.ecu-trade-prompt__title',
   '.ecu-comm-notice-title',
-  '.ecu-comm-wiz-cl-section-label',
   '.comm-wishlist-picker__title',
   '.comm-mail__title',
   '.comm-mail__caps-modal-title',
   '.MarketPanel-title',
-  '.BankPanel-sectionTitle',
   '.CommandPanel-title',
-  '.CommandPanel-side__title',
   '.ecu-chat-title-label',
+];
+
+/** Small headings inside a panel */
+const LABELS = [
+  '.ecu-crb__secLbl',
+  '.ecu-dmb__outputs-lbl',
+  '.ecu-upg__section-label',
+  '.ecu-trv__secLabel',
+  '.ecu-comm-wiz-cl-section-label',
+  '.BankPanel-sectionTitle',
+  '.CommandPanel-side__title',
 ];
 
 const PLAIN_BUTTONS = [
@@ -248,39 +255,67 @@ const PROGRESS_FILLS = [
 ];
 
 const ROLES = `
-${scoped([...DIALOGS, ...POPUPS])} {
-  background: #15181d !important;
+${scoped(DIALOGS)} {
+  background: var(--cow-dots), #15181d !important;
   border-color: transparent !important;
-  border-radius: 0 !important;
+  border-radius: var(--cow-corner) !important;
+  box-shadow: var(--cow-zine) !important;
   outline-color: transparent;
 }
+${scoped(POPUPS)} {
+  background: #15181d !important;
+  border-color: transparent !important;
+  border-radius: var(--cow-corner-sm) !important;
+  box-shadow: var(--cow-zine-sm) !important;
+  outline-color: transparent;
+}
+/* see-through, so a rounded corner is not cut square; a perforated line marks it */
 ${scoped(HEADS)} {
-  background: #000 !important;
-  border-bottom: 2px solid var(--cow-accent) !important;
+  background: none !important;
+  border-bottom: 2px dashed rgb(255 255 255 / 0.16) !important;
 }
 
 /* a heavy font is for headings and buttons; what is read in lines keeps the panel's own */
-${scoped([...TITLES, ...PLAIN_BUTTONS, ...TINTED_BUTTONS, ...POPUPS])},
+${scoped([...TITLES, ...LABELS, ...PLAIN_BUTTONS, ...TINTED_BUTTONS, ...POPUPS])},
 ${scoped(['.comm-bag-ctx button', '.ecu-item-badge', '.ecu-disconnect-overlay-card'])} {
   font-family: var(--ecu-theme-font), pixel, sans-serif !important;
   font-weight: var(--ecu-theme-font-weight) !important;
 }
-${scoped(TITLES)} { color: var(--cow-accent) !important; text-shadow: none; }
+/* white italic with a hard shadow, underlined at its start in the accent */
+${scoped(TITLES)} {
+  padding-bottom: 3px;
+  /* an italic's last letter leans past its box; a box that clips would cut it */
+  padding-right: 0.25em;
+  background: linear-gradient(var(--cow-accent), var(--cow-accent)) left bottom / 22px 3px no-repeat !important;
+  color: #fff !important;
+  font-style: italic;
+  text-shadow: 2px 2px 0 #000;
+}
+${scoped(LABELS)} { color: var(--cow-accent) !important; text-shadow: none; }
 
 ${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS])} {
   background: #23262c !important;
   border-color: transparent !important;
-  border-radius: 3px;
+  border-radius: 999px;
 }
 ${scoped(PLAIN_BUTTONS)} { color: #fff !important; }
-${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS], ':where(:hover:not(:disabled))')} { background: #33363d !important; }
+${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS], ':where(:hover:not(:disabled))')} {
+  background: #33363d !important;
+  box-shadow: inset 0 0 0 2px #fff;
+}
 ${scoped(CHOSEN_BUTTONS)} {
   background: var(--cow-accent) !important;
   border-color: var(--cow-accent) !important;
   color: var(--cow-ink) !important;
 }
 
-${scoped(INPUTS)} { background: #000 !important; border-color: #33363d !important; border-radius: 0; }
+${scoped(INPUTS)} {
+  background: #000 !important;
+  border-color: #33363d !important;
+  border-radius: 999px;
+}
+/* lines of text cannot be a pill */
+${THEME} .comm-mail__compose textarea { border-radius: var(--cow-corner-sm); }
 ${scoped(INPUTS, ':where(:focus, :focus-within)')} { border-color: var(--cow-accent) !important; }
 
 ${scoped([...WELLS, ...CARDS])} { background: rgb(0 0 0 / 0.35) !important; }
@@ -298,7 +333,7 @@ ${scoped(
 )} { background: var(--cow-accent); color: var(--cow-ink); }
 ${THEME} .ecu-upg__trial { border-left-color: var(--cow-accent); }
 ${THEME} .ecu-upg__tile-badge:not(.is-buy) { background: var(--cow-accent); color: var(--cow-ink); }
-${THEME} .ecu-item-badge { border-width: 0; border-radius: 2px; background: rgb(0 0 0 / 0.8); }
+${THEME} .ecu-item-badge { border-width: 0; border-radius: 999px; background: rgb(0 0 0 / 0.8); }
 `;
 
 /** The strip over a window: its name, lock, menu and close */
@@ -403,7 +438,7 @@ ${THEME} .comm-stat {
   padding: 3px 10px;
   white-space: nowrap;
   background: var(--cow-ink);
-  border-radius: 4px;
+  border-radius: 999px;
 }
 ${THEME} .comm-stat > span:first-child { color: var(--stat-accent, #fff) !important; }
 /* differences to the watched one: the same rows, lower */
@@ -418,7 +453,7 @@ ${THEME} .comm-paperdoll-vs-grid {
 ${THEME} .comm-paperdoll-vs-grid > div {
   padding: 1px 10px;
   background: var(--cow-ink);
-  border-radius: 4px;
+  border-radius: 999px;
 }
 ${THEME} .comm-paperdoll-vs-grid > div > span:first-child { color: #c9ccd2 !important; }
 ${THEME} .comm-paperdoll-gear { border: 0 !important; padding-top: 0 !important; }
@@ -426,4 +461,33 @@ ${THEME} .comm-paperdoll-gear-title { padding-left: 4px; color: var(--cow-accent
 ${THEME} .comm-paperdoll-gear-row { display: flex; gap: 8px; }
 `;
 
-export const PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL].join('\n');
+/*
+ * Windows that hold a whole panel: the window is the round box with the edge, like Travel. The
+ * window cuts what is drawn outside it, so the panel inside draws no edge of its own; it follows
+ * the window's corners, and so does whatever lines it (segmented groups too).
+ */
+const WINDOWED = ['.comm-pos-mail', '.comm-pos-chat', '.comm-pos-market', '.comm-pos-bank', '.comm-pos-command'];
+const WHOLE_PANELS = ['.comm-mail', '.ecu-chat', '.MarketPanel', '.BankPanel', '.CommandPanel'];
+const WINDOWS = `
+${scoped(WINDOWED.map((window) => `#comm-ui ${window}`))} {
+  border-radius: var(--cow-corner);
+  box-shadow: var(--cow-zine);
+}
+${scoped(WINDOWED.map((window) => `#comm-ui ${window} > .comm-pos-panel-body`))},
+${scoped(WHOLE_PANELS.map((panel) => `#comm-ui ${panel}`))} {
+  border-radius: var(--cow-corner) !important;
+  box-shadow: none !important;
+}
+${scoped(WINDOWED.map((window) => `#comm-ui ${window} > .comm-pos-panel-body`))} { overflow: hidden; }
+${THEME} #comm-ui .ecu-chat-compose { background: transparent !important; border-top: 2px dashed rgb(255 255 255 / 0.16) !important; }
+/* a row of pills sits in a pill */
+${scoped(['.MarketPanel-seg', '.BankPanel-seg', '.comm-mail__items-seg'])} {
+  gap: 2px;
+  padding: 2px !important;
+  background: #000 !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+}
+`;
+
+export const PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL, WINDOWS].join('\n');

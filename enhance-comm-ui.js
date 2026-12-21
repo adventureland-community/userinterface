@@ -547,6 +547,14 @@ var EnhanceCommUI = (() => {
     return subscribeTick(cb);
   }
 
+  // src/lib/serverClock.ts
+  var offsetMs = 0;
+  function noteServerTime(serverTime) {
+    if (typeof serverTime === "number" && serverTime > 0) offsetMs = serverTime - Date.now();
+  }
+  var toServerMs = (localMs) => localMs + offsetMs;
+  var serverNow = () => toServerMs(Date.now());
+
   // src/host/mail/merge.ts
   function cloneRow(m) {
     const next = {
@@ -1351,6 +1359,9 @@ var EnhanceCommUI = (() => {
       String(data.message)
     );
   }
+  function onServerInfo(data) {
+    noteServerTime(data && data.schedule && data.schedule.server_time);
+  }
   function maybeResubscribe() {
     const socket = getSocket();
     if (!socket || !socket.id) return;
@@ -1369,6 +1380,7 @@ var EnhanceCommUI = (() => {
     socket.on("game_chat", onGameChat);
     socket.on("pm", onPm);
     socket.on("partym", onPartym);
+    socket.on("server_info", onServerInfo);
   }
   var onKill = killCh.subscribe;
   var onDamage = damageCh.subscribe;
@@ -2103,6 +2115,12 @@ var EnhanceCommUI = (() => {
     if (!source) return source;
     const mapped = HIT_SOURCE_TO_G[source.toLowerCase()];
     return mapped || source;
+  }
+  function sharesAttackCooldown(source) {
+    var _a, _b, _c;
+    const id = canonicalAbilityId(source || "attack");
+    if (id === "attack") return true;
+    return ((_c = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[id]) == null ? void 0 : _c.share) === "attack";
   }
   function attackMsFromFrequency(frequency) {
     if (typeof frequency !== "number" || !(frequency > 0)) return void 0;
@@ -6420,7 +6438,7 @@ var EnhanceCommUI = (() => {
   }
   function getALServerTime(timeOffset) {
     const offset = parseInt(String(timeOffset != null ? timeOffset : 0), 10) || 0;
-    const dt = new Date(Date.now() + offset * 3600 * 1e3);
+    const dt = new Date(serverNow() + offset * 3600 * 1e3);
     return dt.getUTCHours().toString().padStart(2, "0") + ":" + dt.getUTCMinutes().toString().padStart(2, "0");
   }
 
@@ -8247,7 +8265,8 @@ ${fightHoverTip(src)}`
         id: a.id,
         name: a.name,
         value: actorMetric(a, metric),
-        color: classColors[a.ctype || ""] || "#666"
+        color: classColors[a.ctype || ""] || "#666",
+        ctype: a.ctype
       })).filter((s) => s.value > 0)
     };
   }
@@ -8784,27 +8803,52 @@ ${fightHoverTip(src)}`
   function snapshotRows(mode, entities) {
     var _a, _b;
     if (mode === "pdps") {
-      const players = playersList(entities).filter((p) => (p.pdps || 0) > 0).sort((a, b) => (b.pdps || 0) - (a.pdps || 0));
-      let max2 = 0;
-      for (let i = 0; i < players.length; i++) {
-        max2 = Math.max(max2, players[i].pdps || 0);
+      const parties = /* @__PURE__ */ new Map();
+      for (const p of playersList(entities)) {
+        if (!((p.pdps || 0) > 0)) continue;
+        const party = p.party || p.name || String(p.id);
+        const members = parties.get(party) || [];
+        members.push(p);
+        parties.set(party, members);
       }
+      const sumOf = (members) => members.reduce((sum, p) => sum + (p.pdps || 0), 0);
+      const ordered = Array.from(parties.entries()).sort((a, b) => sumOf(b[1]) - sumOf(a[1]));
+      const label = (value) => value.toLocaleString(void 0, { maximumFractionDigits: 0 });
       const rows2 = [];
-      for (let i = 0; i < players.length; i++) {
-        const p = players[i];
-        const value = p.pdps || 0;
+      for (const [party, members] of ordered) {
+        members.sort((a, b) => (b.pdps || 0) - (a.pdps || 0));
+        const sum = sumOf(members);
+        const max2 = members[0].pdps || 1;
         rows2.push({
-          id: String(p.id),
-          name: p.name || String(p.id),
-          ctype: p.ctype,
-          value,
+          id: `__party__${party}`,
+          name: `${party}'s party`,
+          value: sum,
           rate: null,
-          pct: max2 > 0 ? value / max2 : 0,
-          barMax: max2 || 1,
-          barValue: value,
+          pct: 1,
+          barMax: sum || 1,
+          barValue: sum,
           primary: "total",
-          label: value.toLocaleString(void 0, { maximumFractionDigits: 0 }),
-          kind: "player"
+          label: label(sum),
+          kind: "player",
+          party
+        });
+        members.forEach((p, i) => {
+          const value = p.pdps || 0;
+          rows2.push({
+            id: String(p.id),
+            name: p.name || String(p.id),
+            ctype: p.ctype,
+            value,
+            rate: null,
+            pct: value / max2,
+            barMax: max2,
+            barValue: value,
+            primary: "total",
+            label: label(value),
+            kind: "player",
+            rank: i + 1,
+            party
+          });
         });
       }
       return { kind: "ranked", rows: rows2 };
@@ -31346,556 +31390,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     };
   }
 
-  // src/host/commChrome/observeFollow.ts
-  var FOLLOW_IN_FLIGHT_MS = 8e3;
-  function createObserveFollowState() {
-    return { stickyName: null, followInFlight: false, followStartedAt: 0 };
-  }
-  function noteObservingName(state3, name, now) {
-    const n = name != null && name !== "" ? String(name) : null;
-    if (!n) return state3;
-    const next = {
-      stickyName: n,
-      followInFlight: state3.followInFlight,
-      followStartedAt: state3.followStartedAt
-    };
-    if (state3.followInFlight && state3.stickyName === n) {
-      next.followInFlight = false;
-      next.followStartedAt = 0;
-    }
-    return next;
-  }
-  function noteClearedObserve(state3) {
-    return createObserveFollowState();
-  }
-  function decideObserveFollow(input) {
-    if (input.followInFlight) return { action: "none" };
-    const name = input.stickyName ? String(input.stickyName) : "";
-    if (!name) return { action: "none" };
-    const key = input.currentServerKey ? String(input.currentServerKey) : "";
-    if (!key) return { action: "none" };
-    const char = input.char;
-    if (!char || char.name !== name) return { action: "none" };
-    if (!char.online) return { action: "none" };
-    const charServer = char.server != null ? String(char.server) : "";
-    if (!charServer) return { action: "none" };
-    if (charServer === key) return { action: "none" };
-    return { action: "follow", name };
-  }
-  function tickObserveFollow(state3, ctx) {
-    let next = noteObservingName(state3, ctx.observingName, ctx.now);
-    if (next.followInFlight && next.followStartedAt > 0 && ctx.now - next.followStartedAt > FOLLOW_IN_FLIGHT_MS) {
-      next = {
-        stickyName: next.stickyName,
-        followInFlight: false,
-        followStartedAt: 0
-      };
-    }
-    const sticky = next.stickyName;
-    const decision = decideObserveFollow({
-      stickyName: sticky,
-      currentServerKey: ctx.currentServerKey,
-      char: sticky ? ctx.findChar(sticky) : null,
-      followInFlight: next.followInFlight
-    });
-    if (decision.action === "none") {
-      return { state: next, followName: null };
-    }
-    return {
-      state: {
-        stickyName: decision.name,
-        followInFlight: true,
-        followStartedAt: ctx.now
-      },
-      followName: decision.name
-    };
-  }
-
-  // src/host/commChrome/observeFollowHost.ts
-  var state2 = createObserveFollowState();
-  function clearObserveFollowSticky() {
-    state2 = noteClearedObserve(state2);
-  }
-  function findRosterChar(name) {
-    const chars = window.X && window.X.characters || [];
-    for (let i = 0; i < chars.length; i++) {
-      if (chars[i].name === name) {
-        const c = chars[i];
-        return {
-          name: String(c.name),
-          online: !!c.online,
-          server: c.server != null ? String(c.server) : null
-        };
-      }
-    }
-    return null;
-  }
-  function serverLabel2(serverKey3) {
-    const key = String(serverKey3 || "");
-    if (!key) return "";
-    if (typeof window.server_to_ui === "function") {
-      const ui = window.server_to_ui(key);
-      if (ui) return String(ui);
-    }
-    const servers = window.X && window.X.servers || [];
-    for (let i = 0; i < servers.length; i++) {
-      const s = servers[i];
-      if (s.key != null && String(s.key) === key) {
-        return String(s.region) + " " + String(s.name);
-      }
-    }
-    return key;
-  }
-  function syncObserveFollow(now, deps) {
-    const observing = window.observing;
-    const observingName = observing && observing.name != null ? String(observing.name) : null;
-    const result = tickObserveFollow(state2, {
-      now,
-      observingName,
-      currentServerKey: deps.currentServerKey(),
-      findChar: findRosterChar
-    });
-    state2 = result.state;
-    if (!result.followName) return;
-    const ok = deps.observeCharacter(result.followName);
-    if (ok) {
-      const dest = findRosterChar(result.followName);
-      const where = dest && dest.server ? serverLabel2(dest.server) : "";
-      showCommToast(
-        where ? `Following ${result.followName} to ${where}\u2026` : `Following ${result.followName} to their server\u2026`
-      );
-    } else {
-      state2 = {
-        stickyName: state2.stickyName,
-        followInFlight: false,
-        followStartedAt: 0
-      };
-    }
-  }
-
-  // src/host/commChrome/chromeActions.ts
-  function clearObserve() {
-    clearObserveFollowSticky();
-    clearObserverCameraAnchor();
-    lockCamera();
-    if (typeof window.init_socket !== "function") return;
-    window.init_socket({});
-    window.setTimeout(() => {
-      syncLockFromMapAfterObserveClear();
-    }, 0);
-  }
-  function currentServerKey3() {
-    const region = window.server_region;
-    const ident = window.server_identifier;
-    if (!region || !ident) return "";
-    const servers = window.X && window.X.servers || [];
-    for (let i = 0; i < servers.length; i++) {
-      const s = servers[i];
-      if (s.region === region && s.name === ident) {
-        return s.key != null ? String(s.key) : "";
-      }
-    }
-    return "";
-  }
-  function isCharOnCurrentServer(char) {
-    const key = currentServerKey3();
-    if (!key || char.server == null || char.server === "") return true;
-    return String(char.server) === key;
-  }
-  function formatServerKeyLabel(serverKey3) {
-    const key = String(serverKey3 || "");
-    if (!key) return "";
-    if (typeof window.server_to_ui === "function") {
-      const ui = window.server_to_ui(key);
-      if (ui) return String(ui);
-    }
-    const servers = window.X && window.X.servers || [];
-    for (let i = 0; i < servers.length; i++) {
-      const s = servers[i];
-      if (s.key != null && String(s.key) === key) {
-        return String(s.region) + " " + String(s.name);
-      }
-    }
-    return key;
-  }
-  function connectObserveWithSecret(ch) {
-    if (!ch.secret || ch.server == null) return false;
-    const servers = window.X && window.X.servers || [];
-    for (let j = 0; j < servers.length; j++) {
-      const server = servers[j];
-      if (server.key != null && String(server.key) === String(ch.server)) {
-        if (!server.address) return false;
-        window.server_address = server.address;
-        window.server_path = server.path;
-        if (typeof window.init_socket !== "function") return false;
-        window.init_socket({ secret: ch.secret });
-        return true;
-      }
-    }
-    return false;
-  }
-  function observeCharacter(name) {
-    const n = String(name || "");
-    if (!n) return false;
-    const chars = window.X && window.X.characters || [];
-    let ch = null;
-    for (let i = 0; i < chars.length; i++) {
-      if (chars[i].name === n) {
-        ch = chars[i];
-        break;
-      }
-    }
-    const mustHop = !!(ch && !isCharOnCurrentServer(ch));
-    if (!mustHop && typeof window.observe_character === "function") {
-      const ok = window.observe_character(n);
-      if (ok !== false) {
-        snapCameraAfterObserve();
-        return true;
-      }
-    }
-    if (!ch) return false;
-    const connected = connectObserveWithSecret(ch);
-    if (connected) snapCameraAfterObserve();
-    return connected;
-  }
-  function toggleObserve(name) {
-    const n = String(name || "");
-    if (!n) return;
-    const obs = window.observing;
-    const chars = window.X && window.X.characters || [];
-    let ch = null;
-    for (let i = 0; i < chars.length; i++) {
-      if (chars[i].name === n) {
-        ch = chars[i];
-        break;
-      }
-    }
-    if (obs && obs.name === n) {
-      if (ch && !isCharOnCurrentServer(ch)) {
-        observeCharacter(n);
-        return;
-      }
-      clearObserve();
-      return;
-    }
-    observeCharacter(n);
-  }
-  function onCenterClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    centerOnObservedCamera();
-  }
-  function onFollowClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    setFollowCamera(!isFollowCamera());
-    syncFollowPressed();
-  }
-  function syncFollowPressed() {
-    const btn = document.querySelector(
-      '.ecu-btn[data-ecu-tour="btn-follow"]'
-    );
-    if (!btn) return;
-    const following = isFollowCamera();
-    btn.classList.toggle("is-on", following);
-    btn.setAttribute("aria-pressed", following ? "true" : "false");
-    btn.title = following ? "Following \u2014 eases to center near the edge; tap to free camera" : "Follow observed \u2014 eases them to center when near the screen edge";
-  }
-  var followChromeBound = false;
-  function ensureFollowChromeSync() {
-    if (followChromeBound) return;
-    followChromeBound = true;
-    const sync = () => syncFollowPressed();
-    subscribeFollowCamera(sync);
-    subscribeFreeCamera(sync);
-  }
-  var bagClickLockUntil = 0;
-  function onBagClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    if (!gateObservedBagOpen()) return;
-    const now = Date.now();
-    if (now < bagClickLockUntil) return;
-    bagClickLockUntil = now + 280;
-    if (isInventoryOpen() && !panelActuallyOpen("bag")) {
-      closeInventory();
-      openInventory();
-      return;
-    }
-    if (isInventoryOpen()) {
-      closeInventory();
-      return;
-    }
-    openInventory();
-  }
-  function onCommandClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    if (typeof window.show_commander === "function") {
-      window.show_commander();
-    }
-  }
-  function onChatClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    openChat({ toggle: true });
-  }
-  function onMailClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    const t = ev.target;
-    const onBadge = !!(t && t.closest && t.closest("[data-ecu-mail-badge]"));
-    if (onBadge) {
-      openMail({ focusNewestUnread: true });
-      return;
-    }
-    openMail({ toggle: true });
-  }
-  function onMarketClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    openMarket({ toggle: true });
-  }
-  function onBankClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    openBank({ toggle: true });
-  }
-  function onTravelClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    showTravelMenuDialog();
-  }
-  function openDocsMenu() {
-    const showModal = window.show_modal;
-    if (typeof showModal !== "function" || typeof window.render_guide !== "function" || typeof window.render_code_docs !== "function" || typeof window.render_others !== "function") {
-      window.open("/docs", "_blank", "noopener,noreferrer");
-      return;
-    }
-    const html = "<div style='width:360px;text-align:center'><div class='gamebutton' style='display:block;margin-bottom:4px' onclick='pcs();hide_modal();render_guide()'><span style='color:#69BE86'>[G]</span> Game Guide</div><div class='gamebutton' style='display:block;margin-bottom:4px' onclick='pcs();hide_modal();render_code_docs()'><span style='color:#D8C14F'>[C]</span> CODE Docs</div><div class='gamebutton' style='display:block;margin-bottom:4px' onclick='pcs();hide_modal();render_others()'><span style='color:#58A1B0'>[O]</span> Other Systems</div></div>";
-    showModal(html, { wrap: false, hideinbackground: true, url: "/docs" });
-  }
-  function onDocsClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    openDocsMenu();
-  }
-  function openMainframe() {
-    if (typeof window === "undefined" || !window.location) return;
-    if (typeof window.location.assign === "function") {
-      window.location.assign("/mainframe");
-      return;
-    }
-    window.location.href = "/mainframe";
-  }
-  function onMainframeClick(ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    openMainframe();
-  }
-  var ACTION_ICONS = {
-    center: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
-    follow: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 19c0-3.3 2.7-6 6-6s6 2.7 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.5 5.5a8 8 0 0 0-11.5-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 5.2L8 3.5M7.2 5.2L5.4 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-    bag: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 8h12l1 12H5L6 8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
-    command: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 9l3 3-3 3M12 15h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>',
-    chat: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v11H8l-4 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M8 9h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
-    mail: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 7l9 7 9-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
-    market: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16l-1 12H5L4 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M9 7V5a3 3 0 0 1 6 0v2M8 11h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
-    bank: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="10" width="18" height="11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 10V7a6 6 0 0 1 12 0v3M12 14v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
-    travel: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="16 8 14 14 8 16 10 10 16 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/></svg>',
-    docs: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h8l4 4v12H5V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M13 4v4h4M8 12h8M8 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
-    mainframe: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 8h10M7 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/><path d="M6 20h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>'
-  };
-  function buildActionsEl() {
-    const actions = document.createElement("div");
-    actions.className = "ecu-actions";
-    actions.setAttribute("data-ecu-actions", "1");
-    actions.setAttribute("data-ecu-tour", "chrome-actions");
-    const mk = (kind, label, title, onClick) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "ecu-btn ecu-btn-icon-only";
-      btn.title = title;
-      btn.setAttribute("aria-label", label);
-      btn.setAttribute("data-ecu-tour", "btn-" + kind);
-      if (kind === "mail") btn.setAttribute("data-ecu-mail", "1");
-      if (kind === "chat") btn.setAttribute("data-ecu-chat", "1");
-      btn.innerHTML = ACTION_ICONS[kind];
-      if (kind === "mail") {
-        const badge = document.createElement("span");
-        badge.className = "ecu-mail-badge";
-        badge.hidden = true;
-        badge.setAttribute("data-ecu-mail-badge", "1");
-        btn.appendChild(badge);
-      }
-      if (kind === "chat") {
-        const badge = document.createElement("span");
-        badge.className = "ecu-chat-badge";
-        badge.hidden = true;
-        badge.setAttribute("data-ecu-chat-badge", "1");
-        btn.appendChild(badge);
-      }
-      btn.addEventListener("click", onClick);
-      return btn;
-    };
-    actions.append(
-      mk("center", "Center", "Center on observed character", onCenterClick),
-      mk(
-        "follow",
-        "Follow",
-        "Follow observed \u2014 eases to center when near the screen edge",
-        onFollowClick
-      ),
-      mk(
-        "travel",
-        "Travel",
-        "Travel & Control \u2014 Town, Stop, Doors, Maps, NPCs, Monsters",
-        onTravelClick
-      ),
-      mk("bag", "Bag", "Observed inventory", onBagClick),
-      mk("chat", "Chat", "Server chat \u2014 send as observed character", onChatClick),
-      mk("mail", "Mail", "Account mail", onMailClick),
-      mk("market", "Market", "Buy and sell across merchants", onMarketClick),
-      mk("bank", "Bank", "Account bank \u2014 search packs and stacks", onBankClick),
-      mk(
-        "command",
-        "Command",
-        "Send a command to the observed character",
-        onCommandClick
-      ),
-      mk("docs", "Docs", "Adventure.land docs \u2014 guide, CODE, systems", onDocsClick),
-      mk(
-        "mainframe",
-        "Mainframe",
-        "Open Mainframe \u2014 run saved CODE in isolated machines",
-        onMainframeClick
-      )
-    );
-    ensureFollowChromeSync();
-    return actions;
-  }
-  function syncActionTourAttrs(actions) {
-    const map = {
-      Center: "btn-center",
-      Follow: "btn-follow",
-      Travel: "btn-travel",
-      Bag: "btn-bag",
-      Chat: "btn-chat",
-      Mail: "btn-mail",
-      Market: "btn-market",
-      Bank: "btn-bank",
-      Command: "btn-command",
-      Docs: "btn-docs",
-      Mainframe: "btn-mainframe"
-    };
-    const buttons = actions.querySelectorAll(".ecu-btn");
-    for (let i = 0; i < buttons.length; i++) {
-      const btn = buttons[i];
-      const label = (btn.getAttribute("aria-label") || "").trim();
-      const tourId = map[label];
-      if (tourId) btn.setAttribute("data-ecu-tour", tourId);
-    }
-  }
-  function syncActionsEnabled() {
-    const watching = !!(window.observing && window.observing.name);
-    const actions = document.querySelector(".ecu-actions");
-    if (!actions) return;
-    syncActionTourAttrs(actions);
-    syncMailBadge();
-    syncChatBadge();
-    const buttons = actions.querySelectorAll(".ecu-btn");
-    for (let i = 0; i < buttons.length; i++) {
-      const btn = buttons[i];
-      const label = (btn.getAttribute("aria-label") || btn.textContent || "").trim();
-      const needsObs = label === "Center" || label === "Follow" || label === "Bag" || label === "Command";
-      if (needsObs) {
-        btn.disabled = !watching;
-        btn.classList.toggle("is-disabled", !watching);
-      }
-    }
-    syncFollowPressed();
-  }
-  function ensureChromeShell() {
-    const bottom = document.getElementById("bottom");
-    if (!bottom) return;
-    const observe = document.getElementById("observeui");
-    if (observe) {
-      observe.classList.add("hidden");
-      observe.style.display = "none";
-    }
-    const existingStack = bottom.querySelector(
-      ".ecu-chrome-stack"
-    );
-    if (existingStack) {
-      const chromeEl = existingStack.querySelector(
-        ".ecu-chrome"
-      );
-      const charsEl = bottom.querySelector(
-        ".charactersuic"
-      );
-      const serversEl = bottom.querySelector(".serversuic") || bottom.querySelector(".serversui");
-      if (chromeEl && charsEl && !chromeEl.contains(charsEl)) {
-        chromeEl.insertBefore(charsEl, chromeEl.firstChild);
-      }
-      if (chromeEl && serversEl && !chromeEl.contains(serversEl)) {
-        chromeEl.append(serversEl);
-      }
-      if (charsEl) charsEl.setAttribute("data-ecu-tour", "character-ui");
-      if (serversEl) serversEl.setAttribute("data-ecu-tour", "server-picker");
-      let actionsEl = null;
-      for (let i = 0; i < existingStack.children.length; i++) {
-        const child = existingStack.children[i];
-        if (child.classList && child.classList.contains("ecu-actions")) {
-          actionsEl = child;
-          break;
-        }
-      }
-      const nestedActions = chromeEl ? chromeEl.querySelector(".ecu-actions") : null;
-      if (nestedActions) nestedActions.remove();
-      if (!actionsEl) {
-        actionsEl = buildActionsEl();
-        existingStack.insertBefore(actionsEl, existingStack.firstChild);
-      } else if (!actionsEl.querySelector(".ecu-btn-icon-only") || !actionsEl.querySelector('[data-ecu-tour="btn-chat"]') || !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') || !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') || !actionsEl.querySelector('[data-ecu-tour="btn-bank"]') || !actionsEl.querySelector('[data-ecu-tour="btn-travel"]')) {
-        const next = buildActionsEl();
-        actionsEl.replaceWith(next);
-        actionsEl = next;
-      }
-      syncActionsEnabled();
-      return;
-    }
-    const chars = bottom.querySelector(".charactersuic");
-    const servers = bottom.querySelector(".serversuic") || bottom.querySelector(".serversui");
-    const legacyChrome = bottom.querySelector(".ecu-chrome");
-    const legacyActions = bottom.querySelector(".ecu-actions");
-    const stack = document.createElement("div");
-    stack.className = "ecu-chrome-stack";
-    const chrome = document.createElement("div");
-    chrome.className = "ecu-chrome";
-    if (chars) {
-      chars.classList.remove("hidden");
-      chars.style.display = "flex";
-      chars.setAttribute("data-ecu-tour", "character-ui");
-      chrome.append(chars);
-    }
-    if (servers) {
-      servers.classList.remove("hidden");
-      servers.style.display = "flex";
-      servers.setAttribute("data-ecu-tour", "server-picker");
-      if (chars) {
-        const sep = document.createElement("div");
-        sep.className = "ecu-strip-sep";
-        sep.setAttribute("aria-hidden", "true");
-        chrome.append(sep);
-      }
-      chrome.append(servers);
-    }
-    if (legacyChrome) legacyChrome.remove();
-    if (legacyActions) legacyActions.remove();
-    stack.append(buildActionsEl(), chrome);
-    bottom.insertBefore(stack, bottom.firstChild);
-    syncActionsEnabled();
-  }
-
   // src/lib/floatTextStyle.ts
   var FLOAT_TEXT_LIFE_MS = 2e3;
   var FLOAT_STATUS_LIFE_MS = 2800;
@@ -32205,6 +31699,41 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     clampScale: (scale, message) => Math.max(MIN_SCALE, Math.min(isCallout(message) ? MAX_CALLOUT_SCALE : MAX_SCALE, scale))
   };
 
+  // src/themes/cow-retro/const/actionIcons.ts
+  var icon = (body) => `<svg class="ecu-btn-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true" focusable="false">${body}</svg>`;
+  var ACTION_ICONS = {
+    center: icon(
+      '<path d="M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0-20zM12 6a6 6 0 1 0 0 12a6 6 0 0 0 0-12z"/><circle cx="12" cy="12" r="3"/>'
+    ),
+    follow: icon(
+      '<circle cx="9.5" cy="7" r="4"/><path d="M2 21c0-4.4 3.3-7 7.5-7s7.5 2.6 7.5 7z"/><path d="M17 5.5l5.5 4.5-5.5 4.5z"/>'
+    ),
+    travel: icon('<path d="M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0-20zM16.5 7.5l-3 6-6 3 3-6z"/>'),
+    bag: icon(
+      '<path d="M5 8h14l1.2 11a2 2 0 0 1-2 2.2H5.8a2 2 0 0 1-2-2.2z"/><path d="M8.5 9V6.5a3.5 3.5 0 0 1 7 0V9" fill="none" stroke="currentColor" stroke-width="2.4"/>'
+    ),
+    chat: icon(
+      '<path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4.5V17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9.6 10a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 0 1 3.2 0zM13.6 10a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 0 1 3.2 0zM17.6 10a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 0 1 3.2 0z"/>'
+    ),
+    // the gap between flap and body draws the fold
+    mail: icon(
+      '<path d="M3 6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v.6l-9 6.6-9-6.6z"/><path d="M3 9.2l9 6.6 9-6.6V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>'
+    ),
+    market: icon(
+      '<path d="M3 3h18l1 6a3 3 0 0 1-5 1.6a3 3 0 0 1-5 0a3 3 0 0 1-5 0A3 3 0 0 1 2 9z"/><path d="M4 13h16v8H4zM10 16h4v5h-4z"/>'
+    ),
+    bank: icon('<path d="M12 2L2 7v2h20V7z"/><path d="M4 10h3v8H4zM10.5 10h3v8h-3zM17 10h3v8h-3zM2 19h20v3H2z"/>'),
+    command: icon(
+      '<path d="M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM6.3 8.3l1.4-1.4 5.1 5.1-5.1 5.1-1.4-1.4L10 12zM13 15.5h5v2h-5z"/>'
+    ),
+    docs: icon(
+      '<path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM14 3.5V8h4.5zM7 12h10v2H7zM7 16h7v2H7z"/>'
+    ),
+    mainframe: icon(
+      '<path d="M3 3h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4.5 5.5v9h15v-9z"/><path d="M7 8h10v2H7zM7 11.5h7v2H7zM11 17h2v2h-2zM8 19h8v2H8z"/>'
+    )
+  };
+
   // src/themes/cow-retro/helpers/portraitHtml.ts
   var SHOWN_HEIGHT = 28;
   var FULL_HEIGHT = 42;
@@ -32433,8 +31962,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const def = defOf(item);
     if (!def || !(def.type === "weapon" || isMainhand && def.type === "tool")) return "";
     const iconSize = ICON_SIZE2 * scale;
-    const icon = skinSheetHtml(skinOf2(def), iconSize, void 0, { nativeTitle: false });
-    if (!icon) return "";
+    const icon2 = skinSheetHtml(skinOf2(def), iconSize, void 0, { nativeTitle: false });
+    if (!icon2) return "";
     const itemScale = (_b = (_a = def.cx) == null ? void 0 : _a.scale) != null ? _b : 1;
     const margin = GLOW_PADDING / MAP_SCALE / itemScale * scale;
     const glowSize = iconSize + 2 * margin;
@@ -32451,7 +31980,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const className = `cow-doll__weapon ${swing && "is-swinging"}`;
     const place = `class="${className}" style="${swing}${style}; width: ${iconSize}px; height: ${iconSize}px`;
     const look = `z-index: ${isBehind ? 0 : 1}; filter: ${glow ? "none" : OUTLINE_FILTER}`;
-    return (glow ? `<div ${place}">${glowHtml}</div>` : "") + `<div ${place}; ${look}">${icon}</div>`;
+    return (glow ? `<div ${place}">${glowHtml}</div>` : "") + `<div ${place}; ${look}">${icon2}</div>`;
   };
 
   // src/themes/cow-retro/hooks/useWeaponGlow.ts
@@ -32542,9 +32071,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const pct = Math.round(mark.ratio * 100);
     const lines = [];
     if (mark.abilityId) {
-      const icon2 = skillIconHtml(mark.abilityId, COOLTIP_ICON);
+      const icon3 = skillIconHtml(mark.abilityId, COOLTIP_ICON);
       lines.push(
-        `<h4>${icon2} ${escapeCooltipHtml(mark.title)}</h4>`
+        `<h4>${icon3} ${escapeCooltipHtml(mark.title)}</h4>`
       );
       lines.push(
         `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
@@ -32563,9 +32092,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       return lines.join("");
     }
     const child = mark.mtype || "";
-    const icon = child ? monsterIconHtml(child, COOLTIP_MONSTER_ICON, mark.childName || child) : "";
+    const icon2 = child ? monsterIconHtml(child, COOLTIP_MONSTER_ICON, mark.childName || child) : "";
     lines.push(
-      `<h4>${icon}${icon ? " " : ""}${escapeCooltipHtml(mark.title)}</h4>`
+      `<h4>${icon2}${icon2 ? " " : ""}${escapeCooltipHtml(mark.title)}</h4>`
     );
     lines.push(
       `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
@@ -33403,6 +32932,15 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var SLANT = "20deg";
   var TEXT_OUTLINE = "-webkit-text-stroke: 3px var(--cow-ink); paint-order: stroke fill;";
   var EFFECT_FADE_MS = 200;
+
+  // src/themes/cow-retro/helpers/faceHtml.ts
+  var faceHtml = (id, size, who) => {
+    var _a;
+    const look = resolveCharacterLook(id, who);
+    const portrait = look ? characterPortraitHtml(look, size) : "";
+    const color = resolveClassColor((_a = look == null ? void 0 : look.ctype) != null ? _a : who.ctype);
+    return `<span class="cow-face" style="width:${size}px;height:${size}px;--class-color:${color}"><span class="cow-portrait" style="width:${size}px;height:${size}px">${portrait}</span></span>`;
+  };
 
   // src/host/nameplateStyle.ts
   var STOCK_NAME_BORDER = 7433580;
@@ -34429,6 +33967,15 @@ ${statusFills}
   line-height: 0;
   image-rendering: pixelated;
 }
+.cow-face {
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  vertical-align: middle;
+  background: linear-gradient(160deg, var(--class-color), #23262c 75%);
+  border-radius: 50%;
+}
+.cow-face .cow-portrait { display: block; }
 .cow-portrait.is-monster {
   display: flex;
   align-items: flex-end;
@@ -34745,14 +34292,39 @@ ${THEME} .ecu-meter-tt {
   border-color: transparent;
   font-family: var(--ecu-theme-font), pixel, sans-serif;
 }
-${THEME} .ecu-meter-cooltip,
-${THEME} .ecu-meter-tt { background: var(--cow-panel); outline: 0; border-radius: 0; }
-/* bars lean like every other bar */
-${THEME} .ecu-meter-row .ecu-meter-fill {
-  border-radius: 0;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+/*
+ * Laid out like the dialogs (Travel): one round panel with the black edge, a see-through head and
+ * foot with dashed lines, the title white italic with its accent dash. The window takes the same
+ * corners, so the outline of grouped meters follows them instead of leaving gaps.
+ */
+${THEME} .ecu-meter-shell {
+  border: 0 !important;
+  border-radius: var(--cow-corner);
+  background: var(--cow-dots), var(--cow-panel);
+  box-shadow: var(--cow-zine);
 }
-${THEME} .ecu-meter-statusbar { background: #000; border-top: 0; }
+${THEME} .comm-pos-panel.ecu-meter-frame { border-radius: var(--cow-corner); }
+${THEME} .ecu-meter-shell .ecu-meter-titlebar {
+  background: transparent;
+  border-bottom: 2px dashed rgb(255 255 255 / 0.16);
+  box-shadow: none;
+}
+${THEME} .ecu-meter-titlebar .ecu-meter-ttl-text {
+  padding-bottom: 3px;
+  padding-right: 0.25em;
+  background: linear-gradient(var(--cow-accent), var(--cow-accent)) left bottom / 22px 3px no-repeat;
+  color: #fff;
+  font-style: italic;
+  text-shadow: 2px 2px 0 #000;
+}
+${THEME} .ecu-meter-cooltip,
+${THEME} .ecu-meter-tt { background: var(--cow-panel); outline: 0; border-radius: var(--cow-corner-sm); }
+/* Bars view: a fill starts flush with the row's edge and ends round */
+${THEME} .ecu-meter-row .ecu-meter-fill {
+  inset: 1px auto 1px 0;
+  border-radius: 0 999px 999px 0;
+}
+${THEME} .ecu-meter-statusbar { background: transparent; border-top: 2px dashed rgb(255 255 255 / 0.16); }
 ${THEME} .ecu-meter-report-layout,
 ${THEME} .ecu-meter-shell.is-inspector .ecu-meter-inspector-body,
 ${THEME} .ecu-meter-shell.is-inspector .ecu-meter-player-tabs { background: #15181d; }
@@ -34774,6 +34346,137 @@ ${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked { background:
 ${THEME} .ecu-meter-opt-row input[type="checkbox"]:checked::after,
 ${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked::after { border-color: var(--cow-ink); }
 ${THEME} .ecu-meter-opt-row input[type="range"] { accent-color: var(--cow-accent); }
+`;
+  var ENCOUNTER_DETAILS = `
+${THEME} .ecu-meter-timeline {
+  background: var(--cow-ink);
+  color: #e8eef7;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+}
+${THEME} .ecu-meter-timeline-hd,
+${THEME} .ecu-meter-enc-head { background: #000; border-bottom: 2px solid var(--cow-accent); }
+${THEME} .ecu-meter-timeline-mark,
+${THEME} .ecu-meter-enc-title { color: var(--cow-accent); ${TEXT_OUTLINE} }
+${THEME} .ecu-meter-enc-title b { color: #fff; }
+${THEME} .ecu-meter-timeline-meta,
+${THEME} .ecu-meter-tl-legend { color: #9aa3ad; }
+${THEME} .ecu-meter-tl-mode {
+  border: 0;
+  border-radius: 999px;
+  padding-inline: 10px;
+  background: #22262d;
+  color: #c8d0dc;
+}
+${THEME} .ecu-meter-tl-mode:hover { background: #33373f; color: #fff; }
+${THEME} .ecu-meter-tl-mode.is-active { background: var(--cow-accent); color: var(--cow-ink); }
+
+${THEME} .ecu-meter-tl-gutter,
+${THEME} .ecu-meter-tl-gutter-ruler,
+${THEME} .ecu-meter-tl-ruler { background: #000; border-color: #22262d; }
+${THEME} .ecu-meter-tl-gutter-axis-lab,
+${THEME} .ecu-meter-tl-tick { color: #e8eef7; }
+${THEME} .ecu-meter-tl-gutter-axis-lab.is-clock,
+${THEME} .ecu-meter-tl-tick.is-wall { color: #7c8590; }
+${THEME} .ecu-meter-tl-name-txt { ${TEXT_OUTLINE} }
+${THEME} .ecu-meter-tl-now-btn { color: var(--cow-accent); }
+${THEME} .ecu-meter-tl-now-btn:hover { background: var(--cow-accent); color: var(--cow-ink); }
+
+${THEME} .ecu-meter-tl-gutter-lane,
+${THEME} .ecu-meter-tl-lane { background: var(--cow-ink); border-bottom-color: #1c2026; }
+${THEME} .ecu-meter-tl-gutter-lane.is-alt,
+${THEME} .ecu-meter-tl-lane.is-alt { background: #15181d; }
+${THEME} .ecu-meter-tl-gutter-lane:hover,
+${THEME} .ecu-meter-tl-lane:hover { background: #22262d; box-shadow: none; }
+${THEME} .ecu-meter-tl-gutter-lane.is-selected,
+${THEME} .ecu-meter-tl-lane.is-selected {
+  background: rgb(230 255 60 / 0.1);
+  box-shadow: inset 3px 0 0 var(--cow-accent);
+}
+${THEME} .ecu-meter-tl-gridline { background: rgb(255 255 255 / 0.07); }
+${THEME} .ecu-meter-tl-now {
+  width: 3px;
+  background: var(--cow-neon);
+  box-shadow: 0 0 0 1px var(--cow-ink), 0 0 10px rgb(246 255 0 / 0.6);
+}
+
+/*
+ * A duration is a dark capsule with a rim in its kind's colour, the icon at its start.
+ * Borders and outlines only: a filter or shadow per icon
+ * repaints every frame while the live track scrolls.
+ */
+${THEME} .ecu-meter-tl-block { --tl-cat: #a9a6ff; }
+${THEME} .ecu-meter-tl-block.is-buff { --tl-cat: #b4f51a; }
+${THEME} .ecu-meter-tl-block.is-debuff { --tl-cat: var(--cow-monster); }
+${THEME} .ecu-meter-tl-block.is-gear { --tl-cat: #ff9d2e; }
+${THEME} .ecu-meter-tl-block-bar,
+${THEME} .ecu-meter-tl-block.is-sub .ecu-meter-tl-block-bar {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--tl-cat);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tl-cat) 22%, #15181d);
+  box-shadow: none;
+  opacity: 1;
+}
+${THEME} .ecu-meter-tl-block:hover .ecu-meter-tl-block-bar {
+  filter: none;
+  background: color-mix(in srgb, var(--tl-cat) 40%, #15181d);
+}
+/*
+ * The icon keeps its whole square art (a circle cropped it too tightly), with a ring in its kind's
+ * colour. The ring is an outline: a border would shrink the box and push the sprite off centre.
+ */
+${THEME} .ecu-meter-tl-block-ico {
+  margin-left: 2px;
+  border-radius: 3px;
+  outline: 2px solid var(--tl-cat);
+  outline-offset: 0;
+  background: #000;
+}
+${THEME} .ecu-meter-tl-block-ico:hover { filter: none; outline-color: #fff; }
+${THEME} .ecu-meter-tl-death {
+  background: var(--cow-monster);
+  border-color: #000;
+  box-shadow: 0 0 6px rgb(255 79 109 / 0.7);
+}
+${THEME} .ecu-meter-tl-legend-swatch { border-radius: 999px; }
+${THEME} .ecu-meter-tl-legend-item.is-cd .ecu-meter-tl-legend-swatch { background: #a9a6ff; }
+${THEME} .ecu-meter-tl-legend-item.is-buff .ecu-meter-tl-legend-swatch { background: #b4f51a; }
+${THEME} .ecu-meter-tl-legend-item.is-debuff .ecu-meter-tl-legend-swatch,
+${THEME} .ecu-meter-tl-legend-item.is-death .ecu-meter-tl-legend-swatch { background: var(--cow-monster); }
+${THEME} .ecu-meter-tl-legend-item.is-gear .ecu-meter-tl-legend-swatch { background: var(--cow-xp-fill); }
+
+/* tooltips: the same colours as the bars */
+${THEME} .ecu-meter-tt-tl-cat { color: var(--cow-accent); }
+${THEME} .ecu-meter-tt-ev-pill { border-radius: 999px; color: var(--cow-ink); }
+${THEME} .ecu-meter-tt-ev-pill.is-cd { background: #a9a6ff; }
+${THEME} .ecu-meter-tt-ev-pill.is-buff { background: #b4f51a; }
+${THEME} .ecu-meter-tt-ev-pill.is-debuff,
+${THEME} .ecu-meter-tt-ev-pill.is-death { background: var(--cow-monster); }
+${THEME} .ecu-meter-tt-ev-pill.is-gear { background: #ff9d2e; }
+
+/* Encounter and Deaths tabs */
+${THEME} .ecu-meter-encounter,
+${THEME} .ecu-meter-death { background: var(--cow-ink); }
+${THEME} .ecu-meter-enc-grid { background: #000; }
+${THEME} .ecu-meter-enc-widget { background: #15181d; }
+${THEME} .ecu-meter-enc-widget-hd {
+  background: #000;
+  border-bottom: 0;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+  ${TEXT_OUTLINE}
+}
+${THEME} .ecu-meter-enc-deathname,
+${THEME} .ecu-meter-death-victim { color: var(--cow-monster); }
+${THEME} .ecu-meter-death-side button.active {
+  background: var(--cow-accent);
+  color: var(--cow-ink);
+  box-shadow: none;
+}
+${THEME} .ecu-meter-death-side button.active .ecu-meter-death-side-num,
+${THEME} .ecu-meter-death-side button.active .ecu-meter-death-side-time { color: inherit; }
 `;
   var ABILITY_TIMELINE = `
 ${THEME} .ecu-abil-panel {
@@ -34843,8 +34546,7 @@ ${THEME} .comm-minimap-titlebar::before {
   inset: 0;
   z-index: -1;
   background: #000;
-  border-radius: 6px;
-  transform: skewX(-20deg);
+  border-radius: 999px;
 }
 ${THEME} .comm-minimap-title { color: #fff; }
 /* out of the tag, or the hidden buttons would squeeze the name */
@@ -34854,7 +34556,7 @@ ${THEME} .comm-minimap-tools {
   left: 50%;
   transform: translateX(-50%);
 }
-${THEME} .comm-minimap-tools button { background: #23262c; border-color: transparent; border-radius: 3px; }
+${THEME} .comm-minimap-tools button { background: #23262c; border-color: transparent; border-radius: 999px; }
 ${THEME} .comm-minimap-tools button:hover { background: #33363d; }
 ${THEME} .comm-minimap .comm-minimap-legend {
   right: auto;
@@ -34865,7 +34567,7 @@ ${THEME} .comm-minimap .comm-minimap-legend {
   max-width: 70%;
   background: var(--cow-panel);
   border-color: transparent;
-  border-radius: 6px;
+  border-radius: 999px;
   transform: translateX(-50%);
 }
 `;
@@ -34879,33 +34581,24 @@ ${THEME} .comm-minimap .comm-minimap-legend {
   var chips = (state3) => CHIPS.map((chip) => `${THEME} ${chip}${state3}`).join(",\n");
   var SLANTED_CHIPS = `
 ${chips("")} {
-  position: relative;
-  isolation: isolate;
   padding: 4px 14px !important;
-  background: none !important;
+  background: var(--cow-ink) !important;
   border-width: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: var(--cow-ring);
 }
 ${THEME} .ecu-farm__gold-band { padding: 0 10px !important; }
-${chips("::before")} {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--cow-panel);
-  border-radius: 8px;
-  transform: skewX(-20deg);
-}
-/* a live event keeps its colour as a stripe */
-${THEME} .ecu-server-info > *::before { border-left: 4px solid; border-left-color: inherit; }
-${THEME} button.ecu-farm__chip:hover::before,
-${THEME} .ecu-server-info > button:hover::before { background: #33363d; }
+/* a live event keeps its colour as the capsule's ring */
+${THEME} .ecu-server-info > * { border-width: 2px !important; border-style: solid !important; }
+${THEME} button.ecu-farm__chip:hover,
+${THEME} .ecu-server-info > button:hover { background: #33363d !important; }
 `;
   var ITEM_BADGES = `
 ${THEME} #comm-ui :is(.iqui, .iuui, .truui, .trruui):not(.is-compact) {
   height: 14px;
   padding: 0 3px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 999px;
   background: rgb(0 0 0 / 0.8);
   font-size: 12px;
 }
@@ -34926,7 +34619,46 @@ ${THEME} #comm-ui .truui.ixu {
 }
 `;
   var BAG = `
-${THEME} .comm-bag-panel__head { padding: 4px 8px; background: #000; border-bottom: 2px solid var(--cow-accent); }
+/* Upgrade, Craft, Sort and Refresh as round icons; the title says which, the count is a badge */
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action] {
+  position: relative;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 !important;
+  font-size: 0 !important;
+  border-radius: 999px;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action]::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action]:disabled { opacity: 0.45; }
+${THEME} .comm-bag-sync-chrome button[data-count]:not([data-count="0"])::after {
+  content: attr(data-count);
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  background: var(--cow-accent);
+  border-radius: 999px;
+  color: var(--cow-ink);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="upgrade"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M12 2l8 9h-5v10H9V11H4z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="craft"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M13 3l8 8-3.5 3.5-8-8z'/><path d='M11.5 9.5 2.5 18.5l3 3 9-9z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="sort"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M3 4h18v3.5H3zM3 10.25h12v3.5H3zM3 16.5h6V20H3z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="refresh"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M20 12a8 8 0 1 1-2.6-5.9'/><path d='M20 3v5h-5'/></svg>"); }
+${THEME} .comm-bag-panel__head { padding: 4px 8px; }
 ${THEME} .comm-bag-panel__title { color: #fff; }
 /* the panel has its own title */
 ${THEME} .comm-pos-bag .comm-pos-arrange-label { visibility: hidden; }
@@ -34939,7 +34671,7 @@ ${THEME} .comm-bag-sync-chrome > button,
 ${THEME} .comm-bag-sync-chrome > div > button {
   background: #23262c !important;
   border-color: transparent !important;
-  border-radius: 3px;
+  border-radius: 999px;
   color: #fff !important;
 }
 ${THEME} .comm-bag-sync-chrome > button:hover:enabled,
@@ -34964,6 +34696,7 @@ ${THEME} .comm-bag-mount .theinventory div[style*="solid gray"] { border-color: 
     UNIT_FRAMES,
     EFFECTS,
     METERS,
+    ENCOUNTER_DETAILS,
     ABILITY_TIMELINE,
     SMALL_PANELS,
     MINIMAP,
@@ -35004,6 +34737,9 @@ ${THEME} .comm-bag-mount .theinventory div[style*="solid gray"] { border-color: 
     ".MarketPanel-giveawayPop"
   ];
   var HEADS = [
+    ".ecu-chat-title",
+    ".ecu-settings-hd",
+    ".comm-bag-panel__head",
     ".ecu-cwb__head",
     ".ecu-trv__head",
     ".ecu-comm-wiz-chrome",
@@ -35014,27 +34750,29 @@ ${THEME} .comm-bag-mount .theinventory div[style*="solid gray"] { border-color: 
   var TITLES = [
     ".ecu-cwb__title",
     ".ecu-crb__title",
-    ".ecu-crb__secLbl",
     ".ecu-dmb__title",
-    ".ecu-dmb__outputs-lbl",
     ".ecu-upg__title",
-    ".ecu-upg__section-label",
     ".ecu-pg__title",
     ".ecu-trv__title",
-    ".ecu-trv__secLabel",
     ".ecu-bbw__title",
     ".ecu-bag-split__title",
     ".ecu-trade-prompt__title",
     ".ecu-comm-notice-title",
-    ".ecu-comm-wiz-cl-section-label",
     ".comm-wishlist-picker__title",
     ".comm-mail__title",
     ".comm-mail__caps-modal-title",
     ".MarketPanel-title",
-    ".BankPanel-sectionTitle",
     ".CommandPanel-title",
-    ".CommandPanel-side__title",
     ".ecu-chat-title-label"
+  ];
+  var LABELS = [
+    ".ecu-crb__secLbl",
+    ".ecu-dmb__outputs-lbl",
+    ".ecu-upg__section-label",
+    ".ecu-trv__secLabel",
+    ".ecu-comm-wiz-cl-section-label",
+    ".BankPanel-sectionTitle",
+    ".CommandPanel-side__title"
   ];
   var PLAIN_BUTTONS = [
     ".ecu-cwb__btn",
@@ -35200,39 +34938,67 @@ ${THEME} .comm-bag-mount .theinventory div[style*="solid gray"] { border-color: 
     ".comm-bag-sort-progress > div:last-child > div"
   ];
   var ROLES = `
-${scoped([...DIALOGS, ...POPUPS])} {
-  background: #15181d !important;
+${scoped(DIALOGS)} {
+  background: var(--cow-dots), #15181d !important;
   border-color: transparent !important;
-  border-radius: 0 !important;
+  border-radius: var(--cow-corner) !important;
+  box-shadow: var(--cow-zine) !important;
   outline-color: transparent;
 }
+${scoped(POPUPS)} {
+  background: #15181d !important;
+  border-color: transparent !important;
+  border-radius: var(--cow-corner-sm) !important;
+  box-shadow: var(--cow-zine-sm) !important;
+  outline-color: transparent;
+}
+/* see-through, so a rounded corner is not cut square; a perforated line marks it */
 ${scoped(HEADS)} {
-  background: #000 !important;
-  border-bottom: 2px solid var(--cow-accent) !important;
+  background: none !important;
+  border-bottom: 2px dashed rgb(255 255 255 / 0.16) !important;
 }
 
 /* a heavy font is for headings and buttons; what is read in lines keeps the panel's own */
-${scoped([...TITLES, ...PLAIN_BUTTONS, ...TINTED_BUTTONS, ...POPUPS])},
+${scoped([...TITLES, ...LABELS, ...PLAIN_BUTTONS, ...TINTED_BUTTONS, ...POPUPS])},
 ${scoped([".comm-bag-ctx button", ".ecu-item-badge", ".ecu-disconnect-overlay-card"])} {
   font-family: var(--ecu-theme-font), pixel, sans-serif !important;
   font-weight: var(--ecu-theme-font-weight) !important;
 }
-${scoped(TITLES)} { color: var(--cow-accent) !important; text-shadow: none; }
+/* white italic with a hard shadow, underlined at its start in the accent */
+${scoped(TITLES)} {
+  padding-bottom: 3px;
+  /* an italic's last letter leans past its box; a box that clips would cut it */
+  padding-right: 0.25em;
+  background: linear-gradient(var(--cow-accent), var(--cow-accent)) left bottom / 22px 3px no-repeat !important;
+  color: #fff !important;
+  font-style: italic;
+  text-shadow: 2px 2px 0 #000;
+}
+${scoped(LABELS)} { color: var(--cow-accent) !important; text-shadow: none; }
 
 ${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS])} {
   background: #23262c !important;
   border-color: transparent !important;
-  border-radius: 3px;
+  border-radius: 999px;
 }
 ${scoped(PLAIN_BUTTONS)} { color: #fff !important; }
-${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS], ":where(:hover:not(:disabled))")} { background: #33363d !important; }
+${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS], ":where(:hover:not(:disabled))")} {
+  background: #33363d !important;
+  box-shadow: inset 0 0 0 2px #fff;
+}
 ${scoped(CHOSEN_BUTTONS)} {
   background: var(--cow-accent) !important;
   border-color: var(--cow-accent) !important;
   color: var(--cow-ink) !important;
 }
 
-${scoped(INPUTS)} { background: #000 !important; border-color: #33363d !important; border-radius: 0; }
+${scoped(INPUTS)} {
+  background: #000 !important;
+  border-color: #33363d !important;
+  border-radius: 999px;
+}
+/* lines of text cannot be a pill */
+${THEME2} .comm-mail__compose textarea { border-radius: var(--cow-corner-sm); }
 ${scoped(INPUTS, ":where(:focus, :focus-within)")} { border-color: var(--cow-accent) !important; }
 
 ${scoped([...WELLS, ...CARDS])} { background: rgb(0 0 0 / 0.35) !important; }
@@ -35250,7 +35016,7 @@ ${scoped(
   )} { background: var(--cow-accent); color: var(--cow-ink); }
 ${THEME2} .ecu-upg__trial { border-left-color: var(--cow-accent); }
 ${THEME2} .ecu-upg__tile-badge:not(.is-buy) { background: var(--cow-accent); color: var(--cow-ink); }
-${THEME2} .ecu-item-badge { border-width: 0; border-radius: 2px; background: rgb(0 0 0 / 0.8); }
+${THEME2} .ecu-item-badge { border-width: 0; border-radius: 999px; background: rgb(0 0 0 / 0.8); }
 `;
   var WINDOW_BARS = `
 ${THEME2} #comm-ui .comm-pos-edit-grip,
@@ -35352,7 +35118,7 @@ ${THEME2} .comm-stat {
   padding: 3px 10px;
   white-space: nowrap;
   background: var(--cow-ink);
-  border-radius: 4px;
+  border-radius: 999px;
 }
 ${THEME2} .comm-stat > span:first-child { color: var(--stat-accent, #fff) !important; }
 /* differences to the watched one: the same rows, lower */
@@ -35367,14 +35133,37 @@ ${THEME2} .comm-paperdoll-vs-grid {
 ${THEME2} .comm-paperdoll-vs-grid > div {
   padding: 1px 10px;
   background: var(--cow-ink);
-  border-radius: 4px;
+  border-radius: 999px;
 }
 ${THEME2} .comm-paperdoll-vs-grid > div > span:first-child { color: #c9ccd2 !important; }
 ${THEME2} .comm-paperdoll-gear { border: 0 !important; padding-top: 0 !important; }
 ${THEME2} .comm-paperdoll-gear-title { padding-left: 4px; color: var(--cow-accent) !important; }
 ${THEME2} .comm-paperdoll-gear-row { display: flex; gap: 8px; }
 `;
-  var PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL].join("\n");
+  var WINDOWED = [".comm-pos-mail", ".comm-pos-chat", ".comm-pos-market", ".comm-pos-bank", ".comm-pos-command"];
+  var WHOLE_PANELS = [".comm-mail", ".ecu-chat", ".MarketPanel", ".BankPanel", ".CommandPanel"];
+  var WINDOWS = `
+${scoped(WINDOWED.map((window2) => `#comm-ui ${window2}`))} {
+  border-radius: var(--cow-corner);
+  box-shadow: var(--cow-zine);
+}
+${scoped(WINDOWED.map((window2) => `#comm-ui ${window2} > .comm-pos-panel-body`))},
+${scoped(WHOLE_PANELS.map((panel) => `#comm-ui ${panel}`))} {
+  border-radius: var(--cow-corner) !important;
+  box-shadow: none !important;
+}
+${scoped(WINDOWED.map((window2) => `#comm-ui ${window2} > .comm-pos-panel-body`))} { overflow: hidden; }
+${THEME2} #comm-ui .ecu-chat-compose { background: transparent !important; border-top: 2px dashed rgb(255 255 255 / 0.16) !important; }
+/* a row of pills sits in a pill */
+${scoped([".MarketPanel-seg", ".BankPanel-seg", ".comm-mail__items-seg"])} {
+  gap: 2px;
+  padding: 2px !important;
+  background: #000 !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+}
+`;
+  var PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL, WINDOWS].join("\n");
 
   // src/themes/cow-retro/styles.ts
   var THEME3 = 'html[data-ecu-theme="cow-retro"]';
@@ -35389,6 +35178,16 @@ ${THEME3} {
   --cow-mp-fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
   --cow-xp-fill: linear-gradient(90deg, #ff9d2e, #ffe14a);
   --ecu-chart-bg: #0b0d10;
+  /* streetwear shapes: two soft corners and two hard ones, a black zine edge, a hard drop */
+  /* every corner the same: the user did not want soft and hard ones mixed */
+  --cow-round: 18px;
+  --cow-corner: var(--cow-round);
+  --cow-corner-sm: 12px;
+  --cow-zine: 0 0 0 2px #000, inset 0 0 0 1px rgb(255 255 255 / 0.1), 6px 6px 0 rgb(0 0 0 / 0.45);
+  --cow-zine-sm: 0 0 0 2px #000, 4px 4px 0 rgb(0 0 0 / 0.45);
+  /* pills get the black ring only: the user did not like a drop under them */
+  --cow-ring: 0 0 0 2px #000;
+  --cow-dots: radial-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1.6px) 0 0 / 6px 6px;
 }
 `;
   var FONT_WEIGHT = `
@@ -35431,8 +35230,7 @@ ${THEME3} .ecu-char:hover,
 ${THEME3} .ecu-char.is-active { background: none; box-shadow: none; }
 ${THEME3} .ecu-char:hover { filter: brightness(1.2); }
 ${THEME3} .ecu-server-dd { height: 38px; margin-bottom: 22px; }
-${THEME3} .ecu-server-dd-trigger { min-width: 150px; padding: 0 14px; background: #000; border-radius: 8px; transform: skewX(-20deg); }
-${THEME3} .ecu-server-dd-trigger > * { transform: skewX(20deg); }
+${THEME3} .ecu-server-dd-trigger { min-width: 150px; padding: 0 14px; background: #000; border-radius: 999px; }
 ${THEME3} .ecu-server-dd-trigger:hover { background: #23262c; }
 ${THEME3} .ecu-server-dd.is-open .ecu-server-dd-trigger { background: #23262c; box-shadow: none; }
 ${THEME3} .ecu-server-dd-meta { flex-direction: row; align-items: baseline; gap: 8px; }
@@ -35440,21 +35238,28 @@ ${THEME3} .ecu-server-dd-name { font-size: 17px; }
 ${THEME3} .ecu-server-dd-sub { color: var(--cow-accent); font-size: 14px; }
 `;
   var ACTION_BAR = `
-${THEME3} .ecu-actions { padding: 0; background: none; border: 0; }
-${THEME3} .ecu-btn {
-  background: #000;
+${THEME3} .ecu-actions {
+  padding: 5px 7px;
+  background: var(--cow-dots), var(--cow-ink);
   border: 0;
-  border-radius: 5px;
-  transform: skewX(-20deg);
+  border-radius: 999px;
+  box-shadow: var(--cow-ring);
 }
-${THEME3} .ecu-btn > * { transform: skewX(20deg); }
-${THEME3} .ecu-btn:hover { background: #33363d; }
-${THEME3} .ecu-btn.is-on { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME3} .ecu-btn {
+  background: #23262c;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 2px #3a3d45 !important;
+}
+${THEME3} .ecu-btn:hover { background: #33363d; box-shadow: inset 0 0 0 2px #fff !important; }
+${THEME3} .ecu-btn.is-on {
+  background: var(--cow-accent);
+  color: var(--cow-ink);
+  box-shadow: inset 0 0 0 2px #000 !important;
+}
 `;
   var PANELS = `
 ${THEME3} .ecu-map-info,
-${THEME3} .ecu-roster-party-name,
-${THEME3} .comm-pos-toggles button,
 ${THEME3} .comm-pos-threat,
 ${THEME3} .comm-bag-panel,
 ${THEME3} .comm-mail,
@@ -35464,7 +35269,6 @@ ${THEME3} .ecu-chat-sidebar,
 ${THEME3} .MarketPanel,
 ${THEME3} .BankPanel,
 ${THEME3} .ecu-settings-modal,
-${THEME3} .ecu-settings-hd,
 ${THEME3} .ecu-meter-body,
 ${THEME3} .ecu-farm__chip,
 ${THEME3} .ecu-farm__gold-band,
@@ -35475,8 +35279,66 @@ ${THEME3} .ecu-cooltip {
   border-radius: 0;
 }
 ${THEME3} .comm-threat-table { border-color: transparent !important; }
-${THEME3} .comm-pos-toggles button { border-left: 3px solid var(--cow-accent) !important; }
-${THEME3} .comm-pos-toggles button:hover { background: #33363d !important; }
+${THEME3} .comm-bag-panel,
+${THEME3} .comm-mail,
+${THEME3} .ecu-chat,
+${THEME3} .MarketPanel,
+${THEME3} .BankPanel,
+${THEME3} .ecu-settings-modal {
+  background: var(--cow-dots), var(--cow-panel) !important;
+  border-radius: var(--cow-corner) !important;
+  box-shadow: var(--cow-zine) !important;
+}
+/* the sidebar is the chat's left edge, so it takes the window's left corners */
+${THEME3} .ecu-chat-sidebar { border-radius: var(--cow-round) 0 0 var(--cow-round) !important; }
+${THEME3} .ecu-cooltip,
+${THEME3} .ecu-server-dd-menu { border-radius: var(--cow-corner-sm) !important; box-shadow: var(--cow-zine-sm) !important; }
+/* the control strip: pills, whose own colours still say Paused and Layout on */
+${THEME3} .comm-pos-toggles button {
+  border-radius: 999px !important;
+  box-shadow: var(--cow-ring) !important;
+  font-family: var(--ecu-theme-font), pixel, sans-serif !important;
+  font-weight: var(--ecu-theme-font-weight) !important;
+}
+/* room between the pills, which the strip sets inline */
+${THEME3} .comm-pos-toggles div:has(> button) { gap: 10px !important; }
+${THEME3} .comm-pos-toggles button:hover { box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--cow-accent) !important; }
+/* headings are tags, as in the panels; the rows under the Aggro one are pills */
+/* a heading: a plate slanted on the left and round on the right, the name in italic small caps */
+/* the pill from 12px on; a slanted plate with round corners makes the left end */
+${THEME3} .ecu-roster-party-name {
+  position: relative;
+  isolation: isolate;
+  padding: 2px 12px !important;
+  background: linear-gradient(var(--cow-ink), var(--cow-ink)) 12px 0 / calc(100% - 12px) 100% no-repeat !important;
+  border-radius: 0 999px 999px 0;
+  font-style: italic;
+  font-variant: small-caps;
+}
+${THEME3} .ecu-roster-party-name::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 28px;
+  z-index: -1;
+  background: var(--cow-ink);
+  border-radius: 6px;
+  transform: skewX(-20deg);
+}
+${THEME3} .ecu-roster-party-name.is-party::after {
+  content: " \\00B7  party";
+  color: #9aa3ad;
+  font-style: normal;
+  font-variant: normal;
+}
+${THEME3} .ecu-enemies-more {
+  background: var(--cow-ink) !important;
+  border-radius: 999px;
+  box-shadow: var(--cow-ring);
+  color: #c9ccd2 !important;
+}
 
 /* headings in the accent, the chosen one of several filled with it */
 ${THEME3} .ecu-roster-party-name,
@@ -35492,13 +35354,21 @@ ${THEME3} .ecu-settings-nav-sub.is-active,
 ${THEME3} .ecu-settings-seg button.is-on {
   background: var(--cow-accent);
   border-color: var(--cow-accent);
-  border-radius: 0;
+  border-radius: 999px;
   color: var(--cow-ink);
 }
 ${THEME3} .ecu-settings-nav-btn[aria-pressed="true"] .ecu-settings-nav-count { color: inherit; }
 ${THEME3} .ecu-settings-nav-sub:hover { background: #33363d; color: var(--cow-accent); }
+${THEME3} .ecu-settings-seg { gap: 2px; padding: 2px; background: #000; border: 0; border-radius: 999px; }
+${THEME3} .ecu-settings-seg button { border-radius: 999px; }
+${THEME3} .ecu-settings-seg button + button { border-left: 0; }
+${THEME3} .ecu-settings-nav-sub,
+${THEME3} .ecu-settings-search,
+${THEME3} .ecu-settings-reset,
+${THEME3} .ecu-settings-tag { border-radius: 999px; }
+${THEME3} .ecu-settings-reset:not(.is-danger) { background: #23262c; border-color: transparent; }
+${THEME3} .ecu-settings-reset:not(.is-danger):hover:enabled { background: #33363d; }
 ${THEME3} .ecu-settings-row input[type="checkbox"] { accent-color: var(--cow-accent); }
-${THEME3} .ecu-meter-titlebar { background: #000; border-bottom: 2px solid var(--cow-accent); }
 ${THEME3} .ecu-roster-buffs { background: #000; border-color: transparent; color: var(--cow-accent); }
 ${THEME3} .ecu-roster-buffs .ecu-roster-buffs-v { color: var(--cow-accent); }
 
@@ -35543,6 +35413,9 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
     PaperdollVersus: VersusTitle,
     CharacterHud,
     effectExitMs: EFFECT_FADE_MS,
+    hideBossTarget: true,
+    actionIcons: ACTION_ICONS,
+    faceHtml,
     cutIconUrl,
     combatText,
     nameplate
@@ -35555,6 +35428,560 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
   };
   var THEMES = Object.values(THEME_BY_ID);
   var activeTheme = () => THEME_BY_ID[getSettings().theme];
+
+  // src/host/commChrome/observeFollow.ts
+  var FOLLOW_IN_FLIGHT_MS = 8e3;
+  function createObserveFollowState() {
+    return { stickyName: null, followInFlight: false, followStartedAt: 0 };
+  }
+  function noteObservingName(state3, name, now) {
+    const n = name != null && name !== "" ? String(name) : null;
+    if (!n) return state3;
+    const next = {
+      stickyName: n,
+      followInFlight: state3.followInFlight,
+      followStartedAt: state3.followStartedAt
+    };
+    if (state3.followInFlight && state3.stickyName === n) {
+      next.followInFlight = false;
+      next.followStartedAt = 0;
+    }
+    return next;
+  }
+  function noteClearedObserve(state3) {
+    return createObserveFollowState();
+  }
+  function decideObserveFollow(input) {
+    if (input.followInFlight) return { action: "none" };
+    const name = input.stickyName ? String(input.stickyName) : "";
+    if (!name) return { action: "none" };
+    const key = input.currentServerKey ? String(input.currentServerKey) : "";
+    if (!key) return { action: "none" };
+    const char = input.char;
+    if (!char || char.name !== name) return { action: "none" };
+    if (!char.online) return { action: "none" };
+    const charServer = char.server != null ? String(char.server) : "";
+    if (!charServer) return { action: "none" };
+    if (charServer === key) return { action: "none" };
+    return { action: "follow", name };
+  }
+  function tickObserveFollow(state3, ctx) {
+    let next = noteObservingName(state3, ctx.observingName, ctx.now);
+    if (next.followInFlight && next.followStartedAt > 0 && ctx.now - next.followStartedAt > FOLLOW_IN_FLIGHT_MS) {
+      next = {
+        stickyName: next.stickyName,
+        followInFlight: false,
+        followStartedAt: 0
+      };
+    }
+    const sticky = next.stickyName;
+    const decision = decideObserveFollow({
+      stickyName: sticky,
+      currentServerKey: ctx.currentServerKey,
+      char: sticky ? ctx.findChar(sticky) : null,
+      followInFlight: next.followInFlight
+    });
+    if (decision.action === "none") {
+      return { state: next, followName: null };
+    }
+    return {
+      state: {
+        stickyName: decision.name,
+        followInFlight: true,
+        followStartedAt: ctx.now
+      },
+      followName: decision.name
+    };
+  }
+
+  // src/host/commChrome/observeFollowHost.ts
+  var state2 = createObserveFollowState();
+  function clearObserveFollowSticky() {
+    state2 = noteClearedObserve(state2);
+  }
+  function findRosterChar(name) {
+    const chars = window.X && window.X.characters || [];
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i].name === name) {
+        const c = chars[i];
+        return {
+          name: String(c.name),
+          online: !!c.online,
+          server: c.server != null ? String(c.server) : null
+        };
+      }
+    }
+    return null;
+  }
+  function serverLabel2(serverKey3) {
+    const key = String(serverKey3 || "");
+    if (!key) return "";
+    if (typeof window.server_to_ui === "function") {
+      const ui = window.server_to_ui(key);
+      if (ui) return String(ui);
+    }
+    const servers = window.X && window.X.servers || [];
+    for (let i = 0; i < servers.length; i++) {
+      const s = servers[i];
+      if (s.key != null && String(s.key) === key) {
+        return String(s.region) + " " + String(s.name);
+      }
+    }
+    return key;
+  }
+  function syncObserveFollow(now, deps) {
+    const observing = window.observing;
+    const observingName = observing && observing.name != null ? String(observing.name) : null;
+    const result = tickObserveFollow(state2, {
+      now,
+      observingName,
+      currentServerKey: deps.currentServerKey(),
+      findChar: findRosterChar
+    });
+    state2 = result.state;
+    if (!result.followName) return;
+    const ok = deps.observeCharacter(result.followName);
+    if (ok) {
+      const dest = findRosterChar(result.followName);
+      const where = dest && dest.server ? serverLabel2(dest.server) : "";
+      showCommToast(
+        where ? `Following ${result.followName} to ${where}\u2026` : `Following ${result.followName} to their server\u2026`
+      );
+    } else {
+      state2 = {
+        stickyName: state2.stickyName,
+        followInFlight: false,
+        followStartedAt: 0
+      };
+    }
+  }
+
+  // src/host/commChrome/chromeActions.ts
+  function clearObserve() {
+    clearObserveFollowSticky();
+    clearObserverCameraAnchor();
+    lockCamera();
+    if (typeof window.init_socket !== "function") return;
+    window.init_socket({});
+    window.setTimeout(() => {
+      syncLockFromMapAfterObserveClear();
+    }, 0);
+  }
+  function currentServerKey3() {
+    const region = window.server_region;
+    const ident = window.server_identifier;
+    if (!region || !ident) return "";
+    const servers = window.X && window.X.servers || [];
+    for (let i = 0; i < servers.length; i++) {
+      const s = servers[i];
+      if (s.region === region && s.name === ident) {
+        return s.key != null ? String(s.key) : "";
+      }
+    }
+    return "";
+  }
+  function isCharOnCurrentServer(char) {
+    const key = currentServerKey3();
+    if (!key || char.server == null || char.server === "") return true;
+    return String(char.server) === key;
+  }
+  function formatServerKeyLabel(serverKey3) {
+    const key = String(serverKey3 || "");
+    if (!key) return "";
+    if (typeof window.server_to_ui === "function") {
+      const ui = window.server_to_ui(key);
+      if (ui) return String(ui);
+    }
+    const servers = window.X && window.X.servers || [];
+    for (let i = 0; i < servers.length; i++) {
+      const s = servers[i];
+      if (s.key != null && String(s.key) === key) {
+        return String(s.region) + " " + String(s.name);
+      }
+    }
+    return key;
+  }
+  function connectObserveWithSecret(ch) {
+    if (!ch.secret || ch.server == null) return false;
+    const servers = window.X && window.X.servers || [];
+    for (let j = 0; j < servers.length; j++) {
+      const server = servers[j];
+      if (server.key != null && String(server.key) === String(ch.server)) {
+        if (!server.address) return false;
+        window.server_address = server.address;
+        window.server_path = server.path;
+        if (typeof window.init_socket !== "function") return false;
+        window.init_socket({ secret: ch.secret });
+        return true;
+      }
+    }
+    return false;
+  }
+  function observeCharacter(name) {
+    const n = String(name || "");
+    if (!n) return false;
+    const chars = window.X && window.X.characters || [];
+    let ch = null;
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i].name === n) {
+        ch = chars[i];
+        break;
+      }
+    }
+    const mustHop = !!(ch && !isCharOnCurrentServer(ch));
+    if (!mustHop && typeof window.observe_character === "function") {
+      const ok = window.observe_character(n);
+      if (ok !== false) {
+        snapCameraAfterObserve();
+        return true;
+      }
+    }
+    if (!ch) return false;
+    const connected = connectObserveWithSecret(ch);
+    if (connected) snapCameraAfterObserve();
+    return connected;
+  }
+  function toggleObserve(name) {
+    const n = String(name || "");
+    if (!n) return;
+    const obs = window.observing;
+    const chars = window.X && window.X.characters || [];
+    let ch = null;
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i].name === n) {
+        ch = chars[i];
+        break;
+      }
+    }
+    if (obs && obs.name === n) {
+      if (ch && !isCharOnCurrentServer(ch)) {
+        observeCharacter(n);
+        return;
+      }
+      clearObserve();
+      return;
+    }
+    observeCharacter(n);
+  }
+  function onCenterClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    centerOnObservedCamera();
+  }
+  function onFollowClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    setFollowCamera(!isFollowCamera());
+    syncFollowPressed();
+  }
+  function syncFollowPressed() {
+    const btn = document.querySelector(
+      '.ecu-btn[data-ecu-tour="btn-follow"]'
+    );
+    if (!btn) return;
+    const following = isFollowCamera();
+    btn.classList.toggle("is-on", following);
+    btn.setAttribute("aria-pressed", following ? "true" : "false");
+    btn.title = following ? "Following \u2014 eases to center near the edge; tap to free camera" : "Follow observed \u2014 eases them to center when near the screen edge";
+  }
+  var followChromeBound = false;
+  function ensureFollowChromeSync() {
+    if (followChromeBound) return;
+    followChromeBound = true;
+    const sync = () => syncFollowPressed();
+    subscribeFollowCamera(sync);
+    subscribeFreeCamera(sync);
+  }
+  var bagClickLockUntil = 0;
+  function onBagClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (!gateObservedBagOpen()) return;
+    const now = Date.now();
+    if (now < bagClickLockUntil) return;
+    bagClickLockUntil = now + 280;
+    if (isInventoryOpen() && !panelActuallyOpen("bag")) {
+      closeInventory();
+      openInventory();
+      return;
+    }
+    if (isInventoryOpen()) {
+      closeInventory();
+      return;
+    }
+    openInventory();
+  }
+  function onCommandClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (typeof window.show_commander === "function") {
+      window.show_commander();
+    }
+  }
+  function onChatClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openChat({ toggle: true });
+  }
+  function onMailClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const t = ev.target;
+    const onBadge = !!(t && t.closest && t.closest("[data-ecu-mail-badge]"));
+    if (onBadge) {
+      openMail({ focusNewestUnread: true });
+      return;
+    }
+    openMail({ toggle: true });
+  }
+  function onMarketClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openMarket({ toggle: true });
+  }
+  function onBankClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openBank({ toggle: true });
+  }
+  function onTravelClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    showTravelMenuDialog();
+  }
+  function openDocsMenu() {
+    const showModal = window.show_modal;
+    if (typeof showModal !== "function" || typeof window.render_guide !== "function" || typeof window.render_code_docs !== "function" || typeof window.render_others !== "function") {
+      window.open("/docs", "_blank", "noopener,noreferrer");
+      return;
+    }
+    const html = "<div style='width:360px;text-align:center'><div class='gamebutton' style='display:block;margin-bottom:4px' onclick='pcs();hide_modal();render_guide()'><span style='color:#69BE86'>[G]</span> Game Guide</div><div class='gamebutton' style='display:block;margin-bottom:4px' onclick='pcs();hide_modal();render_code_docs()'><span style='color:#D8C14F'>[C]</span> CODE Docs</div><div class='gamebutton' style='display:block;margin-bottom:4px' onclick='pcs();hide_modal();render_others()'><span style='color:#58A1B0'>[O]</span> Other Systems</div></div>";
+    showModal(html, { wrap: false, hideinbackground: true, url: "/docs" });
+  }
+  function onDocsClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openDocsMenu();
+  }
+  function openMainframe() {
+    if (typeof window === "undefined" || !window.location) return;
+    if (typeof window.location.assign === "function") {
+      window.location.assign("/mainframe");
+      return;
+    }
+    window.location.href = "/mainframe";
+  }
+  function onMainframeClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openMainframe();
+  }
+  var ACTION_ICONS2 = {
+    center: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
+    follow: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 19c0-3.3 2.7-6 6-6s6 2.7 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.5 5.5a8 8 0 0 0-11.5-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 5.2L8 3.5M7.2 5.2L5.4 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    bag: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 8h12l1 12H5L6 8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    command: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 9l3 3-3 3M12 15h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>',
+    chat: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v11H8l-4 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M8 9h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
+    mail: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 7l9 7 9-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    market: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16l-1 12H5L4 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M9 7V5a3 3 0 0 1 6 0v2M8 11h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
+    bank: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="10" width="18" height="11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 10V7a6 6 0 0 1 12 0v3M12 14v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
+    travel: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="16 8 14 14 8 16 10 10 16 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/></svg>',
+    docs: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h8l4 4v12H5V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M13 4v4h4M8 12h8M8 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
+    mainframe: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 8h10M7 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/><path d="M6 20h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>'
+  };
+  function buildActionsEl() {
+    const actions = document.createElement("div");
+    actions.className = "ecu-actions";
+    actions.setAttribute("data-ecu-actions", "1");
+    actions.setAttribute("data-ecu-icons", activeTheme().id);
+    actions.setAttribute("data-ecu-tour", "chrome-actions");
+    const mk = (kind, label, title, onClick) => {
+      var _a, _b;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ecu-btn ecu-btn-icon-only";
+      btn.title = title;
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("data-ecu-tour", "btn-" + kind);
+      if (kind === "mail") btn.setAttribute("data-ecu-mail", "1");
+      if (kind === "chat") btn.setAttribute("data-ecu-chat", "1");
+      btn.innerHTML = (_b = (_a = activeTheme().actionIcons) == null ? void 0 : _a[kind]) != null ? _b : ACTION_ICONS2[kind];
+      if (kind === "mail") {
+        const badge = document.createElement("span");
+        badge.className = "ecu-mail-badge";
+        badge.hidden = true;
+        badge.setAttribute("data-ecu-mail-badge", "1");
+        btn.appendChild(badge);
+      }
+      if (kind === "chat") {
+        const badge = document.createElement("span");
+        badge.className = "ecu-chat-badge";
+        badge.hidden = true;
+        badge.setAttribute("data-ecu-chat-badge", "1");
+        btn.appendChild(badge);
+      }
+      btn.addEventListener("click", onClick);
+      return btn;
+    };
+    actions.append(
+      mk("center", "Center", "Center on observed character", onCenterClick),
+      mk(
+        "follow",
+        "Follow",
+        "Follow observed \u2014 eases to center when near the screen edge",
+        onFollowClick
+      ),
+      mk(
+        "travel",
+        "Travel",
+        "Travel & Control \u2014 Town, Stop, Doors, Maps, NPCs, Monsters",
+        onTravelClick
+      ),
+      mk("bag", "Bag", "Observed inventory", onBagClick),
+      mk("chat", "Chat", "Server chat \u2014 send as observed character", onChatClick),
+      mk("mail", "Mail", "Account mail", onMailClick),
+      mk("market", "Market", "Buy and sell across merchants", onMarketClick),
+      mk("bank", "Bank", "Account bank \u2014 search packs and stacks", onBankClick),
+      mk(
+        "command",
+        "Command",
+        "Send a command to the observed character",
+        onCommandClick
+      ),
+      mk("docs", "Docs", "Adventure.land docs \u2014 guide, CODE, systems", onDocsClick),
+      mk(
+        "mainframe",
+        "Mainframe",
+        "Open Mainframe \u2014 run saved CODE in isolated machines",
+        onMainframeClick
+      )
+    );
+    ensureFollowChromeSync();
+    return actions;
+  }
+  function syncActionTourAttrs(actions) {
+    const map = {
+      Center: "btn-center",
+      Follow: "btn-follow",
+      Travel: "btn-travel",
+      Bag: "btn-bag",
+      Chat: "btn-chat",
+      Mail: "btn-mail",
+      Market: "btn-market",
+      Bank: "btn-bank",
+      Command: "btn-command",
+      Docs: "btn-docs",
+      Mainframe: "btn-mainframe"
+    };
+    const buttons = actions.querySelectorAll(".ecu-btn");
+    for (let i = 0; i < buttons.length; i++) {
+      const btn = buttons[i];
+      const label = (btn.getAttribute("aria-label") || "").trim();
+      const tourId = map[label];
+      if (tourId && btn.getAttribute("data-ecu-tour") !== tourId) {
+        btn.setAttribute("data-ecu-tour", tourId);
+      }
+    }
+  }
+  function syncActionsEnabled() {
+    const watching = !!(window.observing && window.observing.name);
+    const actions = document.querySelector(".ecu-actions");
+    if (!actions) return;
+    syncActionTourAttrs(actions);
+    syncMailBadge();
+    syncChatBadge();
+    const buttons = actions.querySelectorAll(".ecu-btn");
+    for (let i = 0; i < buttons.length; i++) {
+      const btn = buttons[i];
+      const label = (btn.getAttribute("aria-label") || btn.textContent || "").trim();
+      const needsObs = label === "Center" || label === "Follow" || label === "Bag" || label === "Command";
+      if (needsObs) {
+        btn.disabled = !watching;
+        btn.classList.toggle("is-disabled", !watching);
+      }
+    }
+    syncFollowPressed();
+  }
+  function ensureChromeShell() {
+    const bottom = document.getElementById("bottom");
+    if (!bottom) return;
+    const observe = document.getElementById("observeui");
+    if (observe) {
+      observe.classList.add("hidden");
+      observe.style.display = "none";
+    }
+    const existingStack = bottom.querySelector(
+      ".ecu-chrome-stack"
+    );
+    if (existingStack) {
+      const chromeEl = existingStack.querySelector(
+        ".ecu-chrome"
+      );
+      const charsEl = bottom.querySelector(
+        ".charactersuic"
+      );
+      const serversEl = bottom.querySelector(".serversuic") || bottom.querySelector(".serversui");
+      if (chromeEl && charsEl && !chromeEl.contains(charsEl)) {
+        chromeEl.insertBefore(charsEl, chromeEl.firstChild);
+      }
+      if (chromeEl && serversEl && !chromeEl.contains(serversEl)) {
+        chromeEl.append(serversEl);
+      }
+      if (charsEl) charsEl.setAttribute("data-ecu-tour", "character-ui");
+      if (serversEl) serversEl.setAttribute("data-ecu-tour", "server-picker");
+      let actionsEl = null;
+      for (let i = 0; i < existingStack.children.length; i++) {
+        const child = existingStack.children[i];
+        if (child.classList && child.classList.contains("ecu-actions")) {
+          actionsEl = child;
+          break;
+        }
+      }
+      const nestedActions = chromeEl ? chromeEl.querySelector(".ecu-actions") : null;
+      if (nestedActions) nestedActions.remove();
+      if (!actionsEl) {
+        actionsEl = buildActionsEl();
+        existingStack.insertBefore(actionsEl, existingStack.firstChild);
+      } else if (!actionsEl.querySelector(".ecu-btn-icon-only") || !actionsEl.querySelector('[data-ecu-tour="btn-chat"]') || !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') || !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') || !actionsEl.querySelector('[data-ecu-tour="btn-bank"]') || !actionsEl.querySelector('[data-ecu-tour="btn-travel"]') || actionsEl.getAttribute("data-ecu-icons") !== activeTheme().id) {
+        const next = buildActionsEl();
+        actionsEl.replaceWith(next);
+        actionsEl = next;
+      }
+      syncActionsEnabled();
+      return;
+    }
+    const chars = bottom.querySelector(".charactersuic");
+    const servers = bottom.querySelector(".serversuic") || bottom.querySelector(".serversui");
+    const legacyChrome = bottom.querySelector(".ecu-chrome");
+    const legacyActions = bottom.querySelector(".ecu-actions");
+    const stack = document.createElement("div");
+    stack.className = "ecu-chrome-stack";
+    const chrome = document.createElement("div");
+    chrome.className = "ecu-chrome";
+    if (chars) {
+      chars.classList.remove("hidden");
+      chars.style.display = "flex";
+      chars.setAttribute("data-ecu-tour", "character-ui");
+      chrome.append(chars);
+    }
+    if (servers) {
+      servers.classList.remove("hidden");
+      servers.style.display = "flex";
+      servers.setAttribute("data-ecu-tour", "server-picker");
+      if (chars) {
+        const sep = document.createElement("div");
+        sep.className = "ecu-strip-sep";
+        sep.setAttribute("aria-hidden", "true");
+        chrome.append(sep);
+      }
+      chrome.append(servers);
+    }
+    if (legacyChrome) legacyChrome.remove();
+    if (legacyActions) legacyActions.remove();
+    stack.append(buildActionsEl(), chrome);
+    bottom.insertBefore(stack, bottom.firstChild);
+    syncActionsEnabled();
+  }
 
   // src/host/commChrome/characterChips.ts
   var rcCache = "-1";
@@ -40276,7 +40703,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-20T13:26:52.130Z" : "unknown";
+    const builtAt = true ? "2026-12-21T18:50:40.906Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -44702,7 +45129,7 @@ button.comm-mail__stack-u {
   // src/ui/meter/meterShellHelpers.ts
   function presentationFor(inst) {
     const p = inst.presentation || "bars";
-    if (p === "table") return "bars";
+    if (p === "table" || p === "scoreboard") return "bars";
     if ((p === "realtime" || p === "compare") && supportsViewModes(inst.query)) {
       return "bars";
     }
@@ -52682,7 +53109,9 @@ button.comm-mail__stack-u {
   display: inline-flex;
   width: var(--tl-icon);
   height: var(--tl-icon);
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95));
+  /* outline, not filter: drop-shadow \u2014 a filter per icon repaints each one
+     every frame while the live track scrolls (9 \u2192 15 fps on a 3-player fight). */
+  outline: 1px solid rgba(0, 0, 0, 0.95);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -52747,8 +53176,7 @@ button.comm-mail__stack-u {
   background: rgba(255, 0, 0, 0.25);
 }
 .ecu-meter-tl-block.is-gear .ecu-meter-tl-block-ico {
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95))
-    drop-shadow(0 0 2px rgba(255, 176, 32, 0.95));
+  outline-color: rgba(255, 176, 32, 0.95);
 }
 .ecu-meter-tl-block.is-gear .ecu-meter-tl-block-ico:hover {
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95))
@@ -53871,28 +54299,21 @@ button.comm-mail__stack-u {
   min-height: 0;
   min-width: 0;
 }
+/* sized to the pie by its view; faces are placed over it */
 .ecu-meter-pie-canvas-wrap {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative;
+  flex: none;
+}
+/* the mouse passes through to the canvas, which shows the slice's tooltip */
+.ecu-meter-pie-face {
+  position: absolute;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px #000);
 }
 .ecu-meter-pie canvas {
   display: block;
   max-width: 100%;
   max-height: 100%;
-}
-.ecu-meter-pie-legend {
-  flex: 0 1 42%;
-  min-width: 96px;
-  max-width: 48%;
-  max-height: 100%;
-  overflow: auto;
-  font-size: var(--meter-fs-body);
-  scrollbar-width: thin;
 }
 .ecu-meter-graph-canvas-wrap {
   flex: 1 1 auto;
@@ -55812,6 +56233,17 @@ ${parts.map(cssSlice).join("\n")}
   function isTotalRow(row3) {
     return row3.id === TOTAL_ROW_ID;
   }
+  function isSumRow(row3) {
+    return isTotalRow(row3) || row3.id.startsWith("__party__");
+  }
+  function shareBase(row3, rows, total) {
+    if (row3.party == null) return total;
+    let sum = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (!isSumRow(rows[i]) && rows[i].party === row3.party) sum += rows[i].value;
+    }
+    return sum || 1;
+  }
   function splashSuffix(row3) {
     if (!(row3.splashDamage != null && row3.splashDamage > 0)) return "";
     return ` <span class="ecu-meter-splash-hint" title="Explosion splash damage">+${formatCompactNumber(row3.splashDamage)}</span>`;
@@ -55857,7 +56289,7 @@ ${parts.map(cssSlice).join("\n")}
     let fromVisible = 0;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      if (isTotalRow(r)) continue;
+      if (isSumRow(r)) continue;
       fromVisible = Math.max(fromVisible, barAmount(r));
       if (r.barMax > 0) fromMeta = Math.max(fromMeta, r.barMax);
     }
@@ -55866,29 +56298,30 @@ ${parts.map(cssSlice).join("\n")}
   function groupSum(rows) {
     let sum = 0;
     for (let i = 0; i < rows.length; i++) {
-      if (isTotalRow(rows[i])) continue;
+      if (isSumRow(rows[i])) continue;
       sum += rows[i].value;
     }
     return sum || 1;
   }
   function rankText(r, paintIndex, painted) {
-    if (isTotalRow(r)) return "";
+    if (isSumRow(r)) return "";
     if (r.rank != null) return `${r.rank}.`;
     let actorsBefore = 0;
     for (let j = 0; j < paintIndex; j++) {
-      if (!isTotalRow(painted[j])) actorsBefore++;
+      if (!isSumRow(painted[j])) actorsBefore++;
     }
     return `${actorsBefore + 1}.`;
   }
   function barWidthPct(row3, max) {
-    if (isTotalRow(row3)) return 100;
-    return max ? barAmount(row3) / max * 100 : 0;
+    if (isSumRow(row3)) return 100;
+    const scale = row3.party != null ? row3.barMax : max;
+    return scale ? barAmount(row3) / scale * 100 : 0;
   }
   function isSkillOrTargetRow(row3) {
     return row3.kind === "ability" || row3.kind === "channel" || row3.kind === "target";
   }
   function barRowIconHtml(r, opts) {
-    if (isTotalRow(r)) return "";
+    if (isSumRow(r)) return "";
     if (isSkillOrTargetRow(r)) {
       return rowIconHtml(
         { id: r.id, name: r.name, ctype: r.ctype, mtype: r.mtype, kind: r.kind },
@@ -55899,7 +56332,7 @@ ${parts.map(cssSlice).join("\n")}
     return classIconHtml(r.ctype, 14);
   }
   function iconCacheKey(r, opts) {
-    if (isTotalRow(r)) return "";
+    if (isSumRow(r)) return "";
     if (isSkillOrTargetRow(r)) return `${r.kind}:${r.id}`;
     if (!opts.classIcons || !r.ctype) return "";
     return `class:${r.ctype}`;
@@ -55925,17 +56358,17 @@ ${parts.map(cssSlice).join("\n")}
   function makeRowEl(r, i, opts, max, total, painted) {
     const el = document.createElement("div");
     const isAbility = r.kind === "ability" || r.kind === "channel";
-    el.className = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isTotalRow(r) ? " is-total" : "") + (isAbility ? " has-skill" : "") + (opts.onClick || opts.onContextMenu ? " clickable" : "");
+    el.className = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isSumRow(r) ? " is-total" : "") + (isAbility ? " has-skill" : "") + (opts.onClick || opts.onContextMenu ? " clickable" : "");
     el.dataset.id = r.id || String(i);
     const pct = barWidthPct(r, max);
-    const share2 = total ? r.value / total * 100 : 0;
-    const icon = barRowIconHtml(r, opts);
+    const share2 = r.value / shareBase(r, painted, total) * 100;
+    const icon2 = barRowIconHtml(r, opts);
     const anim = opts.animate !== false ? " ecu-meter-fill-anim" : "";
     const rankLabel = opts.rank !== false ? rankText(r, i, painted) : "";
     el.innerHTML = `
     <div class="ecu-meter-fill${anim}" style="width:${pct}%;background:${rowColor(r)}"></div>
     ${opts.rank !== false ? `<span class="ecu-meter-rank">${rankLabel}</span>` : "<span></span>"}
-    <span class="ecu-meter-who">${icon}<span class="ecu-meter-label"></span></span>
+    <span class="ecu-meter-who">${icon2}<span class="ecu-meter-label"></span></span>
     <span class="ecu-meter-vals"></span>`;
     const label = el.querySelector(".ecu-meter-label");
     if (label) label.textContent = r.name;
@@ -56034,7 +56467,7 @@ ${parts.map(cssSlice).join("\n")}
       const el = kids[i];
       const nextId2 = r.id || String(i);
       if (el.dataset.id !== nextId2) el.dataset.id = nextId2;
-      const nextClass = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isTotalRow(r) ? " is-total" : "") + (r.kind === "ability" || r.kind === "channel" ? " has-skill" : "") + (merged.onClick || merged.onContextMenu ? " clickable" : "");
+      const nextClass = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isSumRow(r) ? " is-total" : "") + (r.kind === "ability" || r.kind === "channel" ? " has-skill" : "") + (merged.onClick || merged.onContextMenu ? " clickable" : "");
       if (el.className !== nextClass) el.className = nextClass;
       const fill = el.querySelector(".ecu-meter-fill");
       const pct = barWidthPct(r, max);
@@ -56054,7 +56487,7 @@ ${parts.map(cssSlice).join("\n")}
       const nameHost = el.querySelector(".ecu-meter-who");
       if (nameHost) syncRowIcon(nameHost, r, merged);
       const vals = el.querySelector(".ecu-meter-vals");
-      const share2 = total ? r.value / total * 100 : 0;
+      const share2 = r.value / shareBase(r, sorted, total) * 100;
       const nextVals = formatRowValue(r, share2, merged);
       if (vals && vals.innerHTML !== nextVals) vals.innerHTML = nextVals;
       bindRow(el, r, merged);
@@ -56204,12 +56637,12 @@ ${parts.map(cssSlice).join("\n")}
     const pct = total > 0 ? value / total * 100 : 0;
     return `${formatCompactNumber(value)} (${pct.toFixed(1)}%)`;
   }
-  function sectionHeader(icon, title, hint, maximized) {
+  function sectionHeader(icon2, title, hint, maximized) {
     const canExpand = !!hint;
     const maxCls = canExpand && maximized ? " is-max" : "";
     const kbd = canExpand ? `<span class="ecu-meter-tt-kbd">${hint}</span>` : "";
     return `<div class="ecu-meter-tt-sec${maxCls}">
-    <span class="ecu-meter-tt-sec-l">${icon}<span class="ecu-meter-tt-sec-t">${title}</span></span>
+    <span class="ecu-meter-tt-sec-l">${icon2}<span class="ecu-meter-tt-sec-t">${title}</span></span>
     ${kbd}
   </div>`;
   }
@@ -56280,7 +56713,7 @@ ${parts.map(cssSlice).join("\n")}
     const avoidance = metric === "avoidance";
     const rate = row3.rate != null ? `<div class="line"><span>Rate</span><b>${formatCompactRate(row3.rate)}/s</b></div>` : "";
     const abs = avoidance ? `<div class="line"><span>Value</span><b>${(row3.value * 100).toFixed(1)}%</b></div>` : `<div class="line"><span>Total</span><b>${formatCompactNumber(row3.value)}</b></div>${rate}`;
-    const isPlayerRow = row3.id !== "__total__" && row3.kind !== "channel" && row3.kind !== "ability" && row3.kind !== "target";
+    const isPlayerRow = !row3.id.startsWith("__") && row3.kind !== "channel" && row3.kind !== "ability" && row3.kind !== "target";
     const headIcon = isPlayerRow ? characterIconHtml(row3.id, {
       size: METER_TT_ICON,
       ctype: row3.ctype,
@@ -56293,7 +56726,7 @@ ${parts.map(cssSlice).join("\n")}
     if (row3.kind === "target") {
       return targetBarTooltipHtml(row3);
     }
-    if (row3.id === "__total__" || row3.kind === "channel" || row3.kind === "ability") {
+    if (row3.id.startsWith("__") || row3.kind === "channel" || row3.kind === "ability") {
       return `${head}<div class="ecu-meter-tt-foot">Click row \u2192 Inspector</div>`;
     }
     const m = metricForBreakdown(metric);
@@ -56507,7 +56940,8 @@ ${parts.map(cssSlice).join("\n")}
         const pinId = followLive ? youId2 || p.highlightId : p.highlightId;
         const isPlayerRoot = p.query.kind === "players" || p.query.kind === "avoidance" || p.query.kind === "rolling" || p.query.kind === "snapshot" || p.query.kind === "channel";
         const rankedAmt = (r) => r.barValue != null ? r.barValue : r.value;
-        const sorted = result.rows.slice().sort((a, b) => rankedAmt(b) - rankedAmt(a));
+        const isGrouped = result.rows.some((r) => r.party != null);
+        const sorted = isGrouped ? result.rows.slice() : result.rows.slice().sort((a, b) => rankedAmt(b) - rankedAmt(a));
         let totalVal = 0;
         let totalRate = 0;
         let ratePrimary = false;
@@ -56516,7 +56950,7 @@ ${parts.map(cssSlice).join("\n")}
           if (sorted[i].rate != null) totalRate += sorted[i].rate;
           if (sorted[i].primary === "rate") ratePrimary = true;
         }
-        const wantTotal = app.showTotalBar && isPlayerRoot;
+        const wantTotal = app.showTotalBar && isPlayerRoot && !isGrouped;
         const rows = toPoolRows(sorted, pinId, p.selectedRowId, youId2);
         if (wantTotal && rows.length) {
           const topBarMax = ((_a = sorted[0]) == null ? void 0 : _a.barMax) || (ratePrimary ? totalRate : totalVal) || 1;
@@ -56666,6 +57100,8 @@ ${parts.map(cssSlice).join("\n")}
   }
 
   // src/ui/chrome/MetricChart.ts
+  var PAD_L = 6;
+  var PAD_R = 6;
   function transformValues(series, opts) {
     let out = series.map((s) => ({
       ...s,
@@ -56752,8 +57188,8 @@ ${parts.map(cssSlice).join("\n")}
         ctx.fillText(emptyText, width / 2, height / 2);
         return;
       }
-      const padL = 6;
-      const padR = 6;
+      const padL = PAD_L;
+      const padR = PAD_R;
       const padT = 8;
       const padB = 16;
       const plotW = width - padL - padR;
@@ -56782,7 +57218,14 @@ ${parts.map(cssSlice).join("\n")}
           ctx.lineTo(lastX, padT + plotH);
           ctx.lineTo(padL, padT + plotH);
           ctx.closePath();
-          ctx.fillStyle = color;
+          if (props.stack) {
+            ctx.fillStyle = color;
+          } else {
+            const fade = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+            fade.addColorStop(0, color);
+            fade.addColorStop(1, "transparent");
+            ctx.fillStyle = fade;
+          }
           ctx.globalAlpha = 0.35;
           ctx.fill();
           ctx.globalAlpha = 1;
@@ -56812,8 +57255,17 @@ ${parts.map(cssSlice).join("\n")}
       props.stack,
       props.normalize
     ]);
+    const onHover = props.onHoverSample;
+    const samples2 = series.reduce((most, s) => Math.max(most, s.values.length), 0);
     return e("canvas", {
       ref,
+      onMouseMove: onHover ? (ev) => {
+        if (samples2 < 2) return onHover(ev.nativeEvent, null);
+        const rect = ev.currentTarget.getBoundingClientRect();
+        const at = (ev.clientX - rect.left - PAD_L) / (width - PAD_L - PAD_R);
+        onHover(ev.nativeEvent, Math.round(Math.min(1, Math.max(0, at)) * (samples2 - 1)));
+      } : void 0,
+      onMouseLeave: onHover ? (ev) => onHover(ev.nativeEvent, null) : void 0,
       style: {
         display: "block",
         width,
@@ -56822,6 +57274,119 @@ ${parts.map(cssSlice).join("\n")}
         background: "#111"
       }
     });
+  }
+
+  // src/ui/meter/views/timeline/timelineFormat.ts
+  function fmtClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+  function fmtAt(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}m ${r}s`;
+  }
+  function fmtWall(ms) {
+    const d = new Date(toServerMs(ms));
+    const h = String(d.getHours()).padStart(2, "0");
+    const m = String(d.getMinutes()).padStart(2, "0");
+    const s = String(d.getSeconds()).padStart(2, "0");
+    return `${h}:${m}:${s}`;
+  }
+  function wallAtElapsed(originMs, atSec) {
+    if (!(originMs > 0)) return "";
+    return fmtWall(originMs + Math.max(0, atSec) * 1e3);
+  }
+  function tipAtLabel(originMs, atSec) {
+    const wall = wallAtElapsed(originMs, atSec);
+    return wall ? `${fmtAt(atSec)} \xB7 ${wall}` : fmtAt(atSec);
+  }
+  function prettySlot(slot) {
+    const spaced = slot.replace(/([0-9]+)$/, " $1");
+    return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  }
+  function gearSwapKind(oldName, newName) {
+    if (oldName && newName) return "swap";
+    if (newName) return "equip";
+    if (oldName) return "unequip";
+    return "unknown";
+  }
+  function gearItemLabel(name, level) {
+    if (!name) return "(empty)";
+    const pretty = itemDisplayName(name);
+    if (level != null && level > 0) return `${pretty} +${level}`;
+    return pretty;
+  }
+  function gearItemNameOnly(name) {
+    if (!name) return "(empty)";
+    return itemDisplayName(name);
+  }
+  function gearItemIconHtml(name, skin, size, title, opts) {
+    if (!name && !skin) {
+      return `<span class="ecu-meter-tt-gear-empty" style="width:${size}px;height:${size}px"></span>`;
+    }
+    if (opts && opts.instance && name) {
+      return itemInstanceHtml(name, {
+        skin,
+        level: opts.level,
+        size,
+        title,
+        nativeTitle: false
+      });
+    }
+    if (name) {
+      return itemIconHtml(name, {
+        skin,
+        size,
+        title,
+        nativeTitle: false
+      });
+    }
+    return itemIconHtml(skin, {
+      skin,
+      size,
+      title,
+      nativeTitle: false
+    });
+  }
+  function prettyKey(key) {
+    if (!key) return "?";
+    const cond = conditionDisplayName(key);
+    if (cond !== key) return cond;
+    const skill = skillDisplayName(key);
+    if (skill !== key) return skill;
+    return key.replace(/_/g, " ");
+  }
+  function blockIconHtml(b, size) {
+    if (b.kind === "death") {
+      return gameIconHtml("death", { kind: "death", size });
+    }
+    if (b.kind === "condition") {
+      return gameIconHtml(b.key, {
+        kind: "condition",
+        size,
+        title: b.label
+      });
+    }
+    if (b.kind === "gear") {
+      return gearItemIconHtml(
+        b.newName || b.oldName || b.key,
+        b.skin,
+        size,
+        b.label
+      );
+    }
+    return gameIconHtml(b.key, { kind: "auto", size, title: b.label });
+  }
+  function blockCategoryLabel(b) {
+    if (b.kind === "death") return "Death";
+    if (b.kind === "cast") return "Cooldown";
+    if (b.kind === "gear") return "Gear";
+    if (b.condKind === "debuff") return "Debuff";
+    return "Buff";
   }
 
   // src/ui/meter/views/MeterDeathView.ts
@@ -56989,7 +57554,7 @@ ${parts.map(cssSlice).join("\n")}
             e(
               "span",
               { className: "ecu-meter-death-side-time" },
-              new Date(row3.at).toLocaleTimeString()
+              fmtWall(row3.at)
             )
           )
         )
@@ -57004,7 +57569,7 @@ ${parts.map(cssSlice).join("\n")}
           e(
             "div",
             { className: "ecu-meter-death-meta" },
-            `#${idx + 1} \xB7 ${new Date(d.at).toLocaleTimeString()}`
+            `#${idx + 1} \xB7 ${fmtWall(d.at)}`
           ),
           killerLabel ? e(
             "div",
@@ -58220,7 +58785,7 @@ ${parts.map(cssSlice).join("\n")}
                     e(
                       "span",
                       { className: "ecu-meter-enc-deathtime" },
-                      new Date(d.at).toLocaleTimeString()
+                      fmtWall(d.at)
                     ),
                     e(
                       "span",
@@ -58254,6 +58819,7 @@ ${parts.map(cssSlice).join("\n")}
   var TL_PPS_MIN = 16;
   var TL_PPS_MAX = 176;
   var TL_ZOOM_STEP = 1.12;
+  var TL_GROW_STEP_PX = 256;
   var TL_BAR_MIN_PX = 4;
   var TL_CAST_BAR_GAP_PX = 4;
   var TL_TICK_MIN_PX = 72;
@@ -58265,19 +58831,22 @@ ${parts.map(cssSlice).join("\n")}
   var TL_COALESCE_SEC = 0.3;
   var TL_CULL_DUR_MAX = 180;
   var TL_ICON_Z = 1e4;
-  var TL_CAT_ORDER = ["cast", "buff", "debuff", "gear"];
+  var TL_CAT_ORDER = ["cast", "skill", "buff", "debuff", "aura", "gear"];
+  var TL_LONG_BUFF_SEC = 60;
   function blockCat(b) {
     if (b.kind === "death") return "death";
-    if (b.kind === "cast") return "cast";
+    if (b.kind === "cast") return b.isSkill ? "skill" : "cast";
     if (b.kind === "gear") return "gear";
     if (b.condKind === "debuff") return "debuff";
-    return "buff";
+    return b.isLong ? "aura" : "buff";
   }
   function laneCatsFromBlocks(blocks) {
     const seen = {
       cast: false,
+      skill: false,
       buff: false,
       debuff: false,
+      aura: false,
       gear: false
     };
     for (let i = 0; i < blocks.length; i++) {
@@ -58310,119 +58879,6 @@ ${parts.map(cssSlice).join("\n")}
   function visualDurationSec(b) {
     if (b.kind === "death" || b.kind === "gear") return 0;
     return Math.max(0, b.durationSec);
-  }
-
-  // src/ui/meter/views/timeline/timelineFormat.ts
-  function fmtClock(sec) {
-    const s = Math.max(0, Math.floor(sec));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-  }
-  function fmtAt(sec) {
-    const s = Math.max(0, Math.floor(sec));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${m}m ${r}s`;
-  }
-  function fmtWall(ms) {
-    const d = new Date(ms);
-    const h = String(d.getHours()).padStart(2, "0");
-    const m = String(d.getMinutes()).padStart(2, "0");
-    const s = String(d.getSeconds()).padStart(2, "0");
-    return `${h}:${m}:${s}`;
-  }
-  function wallAtElapsed(originMs, atSec) {
-    if (!(originMs > 0)) return "";
-    return fmtWall(originMs + Math.max(0, atSec) * 1e3);
-  }
-  function tipAtLabel(originMs, atSec) {
-    const wall = wallAtElapsed(originMs, atSec);
-    return wall ? `${fmtAt(atSec)} \xB7 ${wall}` : fmtAt(atSec);
-  }
-  function prettySlot(slot) {
-    const spaced = slot.replace(/([0-9]+)$/, " $1");
-    return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-  }
-  function gearSwapKind(oldName, newName) {
-    if (oldName && newName) return "swap";
-    if (newName) return "equip";
-    if (oldName) return "unequip";
-    return "unknown";
-  }
-  function gearItemLabel(name, level) {
-    if (!name) return "(empty)";
-    const pretty = itemDisplayName(name);
-    if (level != null && level > 0) return `${pretty} +${level}`;
-    return pretty;
-  }
-  function gearItemNameOnly(name) {
-    if (!name) return "(empty)";
-    return itemDisplayName(name);
-  }
-  function gearItemIconHtml(name, skin, size, title, opts) {
-    if (!name && !skin) {
-      return `<span class="ecu-meter-tt-gear-empty" style="width:${size}px;height:${size}px"></span>`;
-    }
-    if (opts && opts.instance && name) {
-      return itemInstanceHtml(name, {
-        skin,
-        level: opts.level,
-        size,
-        title,
-        nativeTitle: false
-      });
-    }
-    if (name) {
-      return itemIconHtml(name, {
-        skin,
-        size,
-        title,
-        nativeTitle: false
-      });
-    }
-    return itemIconHtml(skin, {
-      skin,
-      size,
-      title,
-      nativeTitle: false
-    });
-  }
-  function prettyKey(key) {
-    if (!key) return "?";
-    const cond = conditionDisplayName(key);
-    if (cond !== key) return cond;
-    const skill = skillDisplayName(key);
-    if (skill !== key) return skill;
-    return key.replace(/_/g, " ");
-  }
-  function blockIconHtml(b, size) {
-    if (b.kind === "death") {
-      return gameIconHtml("death", { kind: "death", size });
-    }
-    if (b.kind === "condition") {
-      return gameIconHtml(b.key, {
-        kind: "condition",
-        size,
-        title: b.label
-      });
-    }
-    if (b.kind === "gear") {
-      return gearItemIconHtml(
-        b.newName || b.oldName || b.key,
-        b.skin,
-        size,
-        b.label
-      );
-    }
-    return gameIconHtml(b.key, { kind: "auto", size, title: b.label });
-  }
-  function blockCategoryLabel(b) {
-    if (b.kind === "death") return "Death";
-    if (b.kind === "cast") return "Cooldown";
-    if (b.kind === "gear") return "Gear";
-    if (b.condKind === "debuff") return "Debuff";
-    return "Buff";
   }
 
   // src/ui/meter/views/timeline/timelineTipHtml.ts
@@ -58485,12 +58941,12 @@ ${parts.map(cssSlice).join("\n")}
     if (!name) return gearEmptySideHtml();
     const display = gearItemNameOnly(name);
     const tipTitle = gearItemLabel(name, level);
-    const icon = gearItemIconHtml(name, skin, GEAR_TT_ICON, tipTitle, {
+    const icon2 = gearItemIconHtml(name, skin, GEAR_TT_ICON, tipTitle, {
       level,
       instance: true
     });
     return `<div class="ecu-meter-tt-gear-side">
-    <span class="ecu-meter-tt-gear-ico">${icon}</span>
+    <span class="ecu-meter-tt-gear-ico">${icon2}</span>
     <span class="ecu-meter-tt-gear-text">
       <span class="ecu-meter-tt-gear-name">${escapeHtml(display)}</span>
       <span class="ecu-meter-tt-gear-key">${escapeHtml(name)}</span>
@@ -58580,10 +59036,12 @@ ${parts.map(cssSlice).join("\n")}
     let letter;
     switch (cat) {
       case "cast":
+      case "skill":
         cls = "is-cd";
         letter = "CD";
         break;
       case "buff":
+      case "aura":
         cls = "is-buff";
         letter = "Bf";
         break;
@@ -58608,13 +59066,14 @@ ${parts.map(cssSlice).join("\n")}
   }
   function tipEventRowHtml(b, muted, showAt, originMs) {
     const tone = muted ? " is-muted" : " is-primary";
-    const icon = blockIconHtml(b, METER_TT_ICON);
+    const icon2 = blockIconHtml(b, METER_TT_ICON);
     const elapsedSec = conditionElapsedSec(b);
-    const elapsed = b.kind === "condition" && elapsedSec > 0 ? `<span class="ecu-meter-tt-ev-elapsed">${elapsedSec.toFixed(1)}s</span>` : "";
+    const span = b.kind === "condition" && elapsedSec > 0 ? `${elapsedSec.toFixed(1)}s` : b.kind === "cast" && b.durationSec > 0 ? `${b.durationSec.toFixed(1)}s cooldown` : "";
+    const elapsed = span ? `<span class="ecu-meter-tt-ev-elapsed">${span}</span>` : "";
     const at = showAt ? `<span class="ecu-meter-tt-ev-at">${escapeHtml(tipAtLabel(originMs, b.atSec))}</span>` : "";
     return `<div class="ecu-meter-tt-ev-row${tone}">
     ${eventPillHtml(b)}
-    ${icon}
+    ${icon2}
     <span class="ecu-meter-tt-ev-main"><span class="ecu-meter-tt-ev-name">${escapeHtml(b.label)}</span>${elapsed}</span>
     ${at}
   </div>`;
@@ -58989,13 +59448,19 @@ ${parts.map(cssSlice).join("\n")}
     return { names, ctypes };
   }
   function fillCastNextSame(blocks) {
-    const nextAt = {};
+    const volleyAt = {};
+    const afterVolley = {};
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
       if (b.kind !== "cast") continue;
       const k = skillKey(b);
-      if (nextAt[k] != null) b.nextSameAtSec = nextAt[k];
-      nextAt[k] = b.atSec;
+      const later = volleyAt[k];
+      if (later == null || later - b.atSec >= TL_COALESCE_SEC) {
+        afterVolley[k] = later;
+      }
+      const next = afterVolley[k];
+      if (next != null) b.nextSameAtSec = next;
+      volleyAt[k] = b.atSec;
     }
   }
   function eventsInScope(items, idOf, seg, partyFocus) {
@@ -59163,6 +59628,7 @@ ${parts.map(cssSlice).join("\n")}
           startedAtMs: c.startedAt,
           isOpen: !c.endedAt,
           condKind: ck,
+          isLong: ck === "buff" && t1 - t0 >= TL_LONG_BUFF_SEC,
           source: lane.name,
           actorId: c.actorId
         });
@@ -59181,6 +59647,7 @@ ${parts.map(cssSlice).join("\n")}
           label: prettyKey(src),
           atSec: t0,
           durationSec: skillCooldownSec(src, c.attackMs),
+          isSkill: !sharesAttackCooldown(src),
           source: lane.name,
           actorId: c.actorId
         });
@@ -59483,6 +59950,7 @@ ${parts.map(cssSlice).join("\n")}
       trackW: -1,
       pps: -1,
       clock: null,
+      now: null,
       wall: null,
       scale: null,
       clockText: "",
@@ -59577,25 +60045,35 @@ ${parts.map(cssSlice).join("\n")}
       const elapsed = isLiveRef.current ? Math.max((Date.now() - startRef.current) / 1e3, 1 / ppsNow) : Math.max(elapsedSecRef.current, 1 / ppsNow);
       const horizon = isLiveRef.current ? Math.max(durSecRef.current, elapsed, 1 / ppsNow) : Math.max(durSecRef.current, 1 / ppsNow);
       const elapsedW = Math.ceil(elapsed * ppsNow);
-      const contentWR = Math.ceil(horizon * ppsNow);
-      const padR = freezePadRef.current != null ? freezePadRef.current : followRef.current ? Math.max(0, viewTrackW - elapsedW) : 0;
+      const growStep = isLiveRef.current ? TL_GROW_STEP_PX : 1;
+      const contentWR = Math.ceil(horizon * ppsNow / growStep) * growStep;
+      const padR = freezePadRef.current != null ? freezePadRef.current : followRef.current ? Math.ceil(Math.max(0, viewTrackW - elapsedW) / growStep) * growStep : 0;
       const trackWR = padR + contentWR;
       const followTarget = Math.max(0, padR + elapsedW - viewTrackW);
       followTargetRef.current = followTarget;
-      if (cache3.contentW !== contentWR || cache3.elapsedW !== elapsedW || cache3.pad !== padR || cache3.trackW !== trackWR) {
+      if (cache3.contentW !== contentWR || cache3.pad !== padR || cache3.trackW !== trackWR) {
         cache3.contentW = contentWR;
-        cache3.elapsedW = elapsedW;
         cache3.pad = padR;
         cache3.trackW = trackWR;
         root.style.setProperty("--tl-pad", `${padR}px`);
         root.style.setProperty("--tl-content-w", `${contentWR}px`);
-        root.style.setProperty("--tl-elapsed-w", `${elapsedW}px`);
         root.style.setProperty("--tl-track-w", `${trackWR}px`);
       }
       if (!cache3.clock || !root.contains(cache3.clock)) {
         cache3.clock = root.querySelector("[data-tl-clock]");
         cache3.wall = root.querySelector("[data-tl-wall]");
         cache3.scale = root.querySelector("[data-tl-scale]");
+      }
+      if (!cache3.now || !root.contains(cache3.now)) {
+        cache3.now = root.querySelector(".ecu-meter-tl-now");
+        cache3.elapsedW = -1;
+      }
+      if (cache3.now && cache3.elapsedW !== elapsedW) {
+        cache3.elapsedW = elapsedW;
+        cache3.now.style.setProperty(
+          "--tl-elapsed-w",
+          `${elapsedW}px`
+        );
       }
       const clockText = fmtClock(elapsed);
       if (cache3.clock && cache3.clockText !== clockText) {
@@ -59695,6 +60173,7 @@ ${parts.map(cssSlice).join("\n")}
         trackW: -1,
         pps: -1,
         clock: null,
+        now: null,
         wall: null,
         scale: null,
         clockText: "",
@@ -60067,6 +60546,13 @@ ${parts.map(cssSlice).join("\n")}
     });
   }
 
+  // src/meters/meterFace.ts
+  function meterFaceHtml(id, size, who) {
+    const themed = activeTheme().faceHtml;
+    if (themed) return themed(id, size, who);
+    return characterIconHtml(id, { size, ctype: who.ctype, name: who.name });
+  }
+
   // src/ui/meter/paintMetricCanvas.ts
   function transformValues2(series, opts) {
     let out = series.map((s) => ({
@@ -60231,7 +60717,15 @@ ${parts.map(cssSlice).join("\n")}
     }
     return series;
   }
+  function innerSize(el) {
+    const cs = getComputedStyle(el);
+    return {
+      w: el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0),
+      h: el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0)
+    };
+  }
   function MeterHistoryChart(props) {
+    var _a;
     const React = getReact();
     const wrapRef = React.useRef(null);
     const [box, setBox] = React.useState({ w: 280, h: 120 });
@@ -60239,9 +60733,10 @@ ${parts.map(cssSlice).join("\n")}
       const el = wrapRef.current;
       if (!el) return;
       const measure = () => {
+        const inner = innerSize(el);
         setBox({
-          w: Math.max(80, el.clientWidth),
-          h: Math.max(60, el.clientHeight)
+          w: Math.max(80, inner.w),
+          h: Math.max(60, inner.h)
         });
       };
       measure();
@@ -60260,6 +60755,21 @@ ${parts.map(cssSlice).join("\n")}
     const series = historyToSeries(props.result, void 0, void 0);
     const w = props.width || box.w;
     const h = props.height || box.h;
+    const points = props.result.points;
+    const onHoverSample = (ev, index) => {
+      var _a2, _b, _c, _d;
+      if (index == null) return hideMeterTooltip();
+      const meta2 = getPlayerMeta();
+      const lines = series.map((s) => ({ id: s.id, label: s.label, value: s.values[index] || 0 })).filter((line) => line.value > 0).sort((a, b) => b.value - a.value).map(
+        (line) => {
+          var _a3;
+          return `<div class="line"><span>${meterFaceHtml(line.id, 24, { ctype: (_a3 = meta2[line.id]) == null ? void 0 : _a3.ctype, name: line.label })} ${escapeHtml(line.label)}</span><b>${formatCompactNumber(line.value)}</b></div>`;
+        }
+      );
+      const first = (_b = (_a2 = points[0]) == null ? void 0 : _a2.at) != null ? _b : 0;
+      const at = (_d = (_c = points[Math.min(points.length - 1, index)]) == null ? void 0 : _c.at) != null ? _d : first;
+      showMeterTooltip(ev, `<h4>${Math.round((at - first) / 1e3)}s</h4>${lines.join("") || "\u2014"}`);
+    };
     return e(
       "div",
       { className: "ecu-meter-chart-fill", ref: wrapRef },
@@ -60271,10 +60781,12 @@ ${parts.map(cssSlice).join("\n")}
           height: h,
           series,
           emptyText: "No samples yet",
-          fill: props.fill,
+          // the area under each line is coloured, not left blank
+          fill: (_a = props.fill) != null ? _a : true,
           stack: props.stack,
           integrate: props.integrate,
-          normalize: props.normalize
+          normalize: props.normalize,
+          onHoverSample
         })
       )
     );
@@ -60314,14 +60826,9 @@ ${parts.map(cssSlice).join("\n")}
         p.instance.seriesEnabled,
         isCompare ? void 0 : win
       );
-      const width = Math.max(
-        200,
-        wrapRef.current && wrapRef.current.clientWidth || 280
-      );
-      const height = Math.max(
-        80,
-        wrapRef.current && wrapRef.current.clientHeight || 120
-      );
+      const inner = wrapRef.current ? innerSize(wrapRef.current) : { w: 280, h: 120 };
+      const width = Math.max(200, inner.w || 280);
+      const height = Math.max(80, inner.h || 120);
       paintMetricCanvas(canvas, {
         width,
         height,
@@ -60563,6 +61070,16 @@ ${parts.map(cssSlice).join("\n")}
       label
     );
   }
+  function pieShare(value, result) {
+    if (result.kind !== "pie") return "";
+    const sum = result.slices.reduce((total, slice) => total + slice.value, 0);
+    return sum > 0 ? `${(value / sum * 100).toFixed(1)}%` : "";
+  }
+  var PIE_FACE_MAX = 64;
+  var pieGeometry = (box) => {
+    const size = Math.max(64, Math.min(box.w, box.h) - 8);
+    return { size, radius: size * 0.46 };
+  };
   function MeterPieView(props) {
     const React = getReact();
     const wrapRef = React.useRef(null);
@@ -60572,10 +61089,8 @@ ${parts.map(cssSlice).join("\n")}
       const el = wrapRef.current;
       if (!el) return;
       const measure = () => {
-        setBox({
-          w: Math.max(80, el.clientWidth),
-          h: Math.max(80, el.clientHeight)
-        });
+        const inner = innerSize(el);
+        setBox({ w: Math.max(80, inner.w), h: Math.max(80, inner.h) });
       };
       measure();
       if (typeof ResizeObserver === "undefined") return;
@@ -60583,14 +61098,14 @@ ${parts.map(cssSlice).join("\n")}
       ro.observe(el);
       return () => ro.disconnect();
     }, []);
+    const slices = props.result.kind === "pie" ? props.result.slices : [];
+    const sum = slices.reduce((total, slice) => total + slice.value, 0);
+    const { size, radius } = pieGeometry(box);
     React.useEffect(() => {
       const canvas = canvasRef.current;
-      if (!canvas || props.result.kind !== "pie") return;
+      if (!canvas) return;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      const legendShare = 0.42;
-      const availW = Math.max(60, Math.floor(box.w * (1 - legendShare) - 10));
-      const size = Math.max(64, Math.min(availW, box.h - 8));
       const dpr = window.devicePixelRatio || 1;
       canvas.width = size * dpr;
       canvas.height = size * dpr;
@@ -60598,9 +61113,6 @@ ${parts.map(cssSlice).join("\n")}
       canvas.style.height = size + "px";
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
-      const slices = props.result.slices;
-      let sum = 0;
-      for (let i = 0; i < slices.length; i++) sum += slices[i].value;
       if (!(sum > 0)) {
         ctx.fillStyle = "#888";
         ctx.font = "12px sans-serif";
@@ -60608,24 +61120,61 @@ ${parts.map(cssSlice).join("\n")}
         ctx.fillText("Empty", size / 2, size / 2);
         return;
       }
-      const radius = size * 0.38;
       let angle = -Math.PI / 2;
       for (let i = 0; i < slices.length; i++) {
-        const slice = slices[i];
-        const frac = slice.value / sum;
-        const next = angle + frac * Math.PI * 2;
+        const next = angle + slices[i].value / sum * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(size / 2, size / 2);
         ctx.arc(size / 2, size / 2, radius, angle, next);
         ctx.closePath();
-        ctx.fillStyle = slice.color || "#666";
+        ctx.fillStyle = slices[i].color || "#666";
         ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
         angle = next;
       }
-    }, [props.result, box]);
+    }, [props.result, size]);
     if (props.result.kind !== "pie") {
       return e("div", { style: { padding: "8px", color: "#888" } }, "No pie");
     }
+    const faces = [];
+    let start = -Math.PI / 2;
+    for (const slice of slices) {
+      const sweep = sum > 0 ? slice.value / sum * Math.PI * 2 : 0;
+      const mid = start + sweep / 2;
+      start += sweep;
+      const ring = radius * 0.62;
+      const face = Math.min(PIE_FACE_MAX, radius * 0.45);
+      if (!slice.ctype || sweep * ring < face * 1.15) continue;
+      faces.push(
+        e("div", {
+          key: slice.id,
+          className: "ecu-meter-pie-face",
+          style: {
+            left: size / 2 + Math.cos(mid) * ring - face / 2,
+            top: size / 2 + Math.sin(mid) * ring - face / 2
+          },
+          dangerouslySetInnerHTML: {
+            __html: meterFaceHtml(slice.id, face, { ctype: slice.ctype, name: slice.name })
+          }
+        })
+      );
+    }
+    const sliceAt = (ev) => {
+      const rect = ev.currentTarget.getBoundingClientRect();
+      const x = ev.clientX - rect.left - size / 2;
+      const y = ev.clientY - rect.top - size / 2;
+      if (Math.hypot(x, y) > radius || !(sum > 0)) return null;
+      let turn = Math.atan2(y, x) + Math.PI / 2;
+      if (turn < 0) turn += Math.PI * 2;
+      let at = 0;
+      for (const slice of slices) {
+        at += slice.value / sum * Math.PI * 2;
+        if (turn <= at) return slice;
+      }
+      return slices[slices.length - 1];
+    };
     return e(
       "div",
       { className: "ecu-meter-chart-fill", ref: wrapRef },
@@ -60634,19 +61183,21 @@ ${parts.map(cssSlice).join("\n")}
         { className: "ecu-meter-pie" },
         e(
           "div",
-          { className: "ecu-meter-pie-canvas-wrap" },
-          e("canvas", { ref: canvasRef })
-        ),
-        e(
-          "div",
-          { className: "ecu-meter-pie-legend", style: { ...PIXEL_TEXT } },
-          ...props.result.slices.map(
-            (s) => e(
-              "div",
-              { key: s.id, style: { color: s.color || "#ccc" } },
-              `${s.name} ${Math.round(s.value)}`
-            )
-          )
+          { className: "ecu-meter-pie-canvas-wrap", style: { width: size, height: size } },
+          e("canvas", {
+            ref: canvasRef,
+            onMouseMove: (ev) => {
+              const slice = sliceAt(ev);
+              if (!slice) return hideMeterTooltip();
+              const face = slice.ctype ? meterFaceHtml(slice.id, 32, { ctype: slice.ctype, name: slice.name }) + " " : "";
+              showMeterTooltip(
+                ev.nativeEvent,
+                `<h4>${face}${escapeHtml(slice.name)}</h4><div class="line"><span>Total</span><b>${formatCompactNumber(slice.value)}</b></div><div class="line"><span>Share</span><b>${pieShare(slice.value, props.result)}</b></div>`
+              );
+            },
+            onMouseLeave: hideMeterTooltip
+          }),
+          ...faces
         )
       )
     );
@@ -60884,7 +61435,7 @@ ${parts.map(cssSlice).join("\n")}
         onPatch: onPatchInstance
       });
     }
-    if (pres === "line" || result.kind === "history") {
+    if (pres === "line" && activeQuery.kind !== "snapshot" || result.kind === "history") {
       const hist = result.kind === "history" ? result : runMeterQuery(
         { kind: "history" },
         {
@@ -60897,7 +61448,16 @@ ${parts.map(cssSlice).join("\n")}
     if (pres === "pie" || result.kind === "pie") {
       const metric = metricFromModeQuery(rootQuery(instance));
       const pieMetric = metric === "heal" || metric === "healing_required" ? "heal" : metric === "taken" ? "taken" : "damage";
-      const pie = result.kind === "pie" ? result : runMeterQuery(
+      const pie = result.kind === "pie" ? result : result.kind === "ranked" ? {
+        kind: "pie",
+        slices: result.rows.filter((r) => !r.id.startsWith("__") && r.value > 0).map((r) => ({
+          id: r.id,
+          name: r.name,
+          value: r.value,
+          color: classColors[r.ctype || ""] || "#666",
+          ctype: r.ctype
+        }))
+      } : runMeterQuery(
         { kind: "pie", metric: pieMetric },
         {
           segmentRef: selectedset,
@@ -61138,6 +61698,7 @@ ${parts.map(cssSlice).join("\n")}
     const items = [];
     for (let i = 0; i < VIEW_MODES.length; i++) {
       const vm = VIEW_MODES[i];
+      if (vm.id === "line" && rootQuery(ctx.instance).kind === "snapshot") continue;
       items.push({
         label: vm.label,
         selected: cur === vm.id,
@@ -69718,39 +70279,39 @@ html.ecu-phone-dock-on body {
     const size = bigIconSize(prefs.iconSize);
     const kids = [];
     for (let i = 0; i < icons2.length; i++) {
-      const icon = icons2[i];
-      const cd = formatAbilityCountdown(icon.ms);
+      const icon2 = icons2[i];
+      const cd = formatAbilityCountdown(icon2.ms);
       kids.push(
         e(
           "div",
           {
-            key: icon.key,
+            key: icon2.key,
             className: [
               "ecu-abil-bigicon",
-              icon.highlight === "crit" ? "ecu-abil-bigicon--crit" : "",
-              icon.highlight === "warn" ? "ecu-abil-bigicon--warn" : ""
+              icon2.highlight === "crit" ? "ecu-abil-bigicon--crit" : "",
+              icon2.highlight === "warn" ? "ecu-abil-bigicon--warn" : ""
             ].filter(Boolean).join(" "),
             ...abilityTimelineHover({
-              caster: icon.caster,
-              abilityId: icon.id,
-              abilityName: icon.skillName,
+              caster: icon2.caster,
+              abilityId: icon2.id,
+              abilityName: icon2.skillName,
               remainingLabel: cd || "ready",
-              cooldown: icon.cooldown
+              cooldown: icon2.cooldown
             })
           },
-          abilityIcon(icon.id, true, size, icon.mtype),
+          abilityIcon(icon2.id, true, size, icon2.mtype),
           e(
             "span",
             {
               className: [
                 "ecu-abil-bigicon-cd",
-                icon.highlight === "crit" ? "is-crit" : "",
-                icon.highlight === "warn" ? "is-warn" : ""
+                icon2.highlight === "crit" ? "is-crit" : "",
+                icon2.highlight === "warn" ? "is-warn" : ""
               ].filter(Boolean).join(" ")
             },
             cd
           ),
-          e("span", { className: "ecu-abil-bigicon-name" }, icon.name)
+          e("span", { className: "ecu-abil-bigicon-name" }, icon2.name)
         )
       );
     }
@@ -75222,8 +75783,8 @@ html.ecu-phone-dock-on body {
     const label = mobLabel(mob);
     const dt = mobDamageType(mob);
     const mtype = mobMtype(mob);
-    const icon = mtype ? monsterIconHtml(mtype, COOLTIP_MONSTER_ICON, label) : "";
-    return `<div class="line ecu-cooltip-mob"><span class="ecu-cooltip-mob-label">${icon}${icon ? " " : ""}${escapeCooltipHtml(label)}</span><b>${escapeCooltipHtml(dt)}</b></div>`;
+    const icon2 = mtype ? monsterIconHtml(mtype, COOLTIP_MONSTER_ICON, label) : "";
+    return `<div class="line ecu-cooltip-mob"><span class="ecu-cooltip-mob-label">${icon2}${icon2 ? " " : ""}${escapeCooltipHtml(label)}</span><b>${escapeCooltipHtml(dt)}</b></div>`;
   }
   function aggroCooltipHtml(opts) {
     const mobs = opts.mobs || [];
@@ -75704,10 +76265,10 @@ html.ecu-phone-dock-on body {
   }
   function effectCooltipHtml(args) {
     const m = buildEffectTipModel(args.effect, args.entity, args.remainingMs);
-    const icon = effectIconHtml(args.effect, m.id, m.name);
+    const icon2 = effectIconHtml(args.effect, m.id, m.name);
     const huntIcon = m.target ? monsterIconHtml(m.target.mtype, COOLTIP_MONSTER_ICON, m.target.name) : "";
     const lines = [
-      `<h4>${icon}${huntIcon ? ` ${huntIcon}` : ""} ${escapeCooltipHtml(m.name)} <span style="color:#9aa8bc;font-size:0.9em">(${escapeCooltipHtml(m.kind)})</span></h4>`
+      `<h4>${icon2}${huntIcon ? ` ${huntIcon}` : ""} ${escapeCooltipHtml(m.name)} <span style="color:#9aa8bc;font-size:0.9em">(${escapeCooltipHtml(m.kind)})</span></h4>`
     ];
     if (m.from) {
       lines.push(
@@ -77123,7 +77684,7 @@ html.ecu-phone-dock-on body {
         e(
           "div",
           {
-            className: "ecu-roster-party-name",
+            className: "ecu-roster-party-name is-party",
             style: {
               fontSize: TYPE.secondary,
               color: "#ccc",
@@ -77692,7 +78253,7 @@ html.ecu-phone-dock-on body {
       () => props.dummy ? "" : monsterSprite(props.mtype, { size: CARD_ICON_SIZE }),
       [props.mtype, props.dummy]
     );
-    const icon = iconHtml ? wrapIconHtml(iconHtml) : null;
+    const icon2 = iconHtml ? wrapIconHtml(iconHtml) : null;
     const tone = cardTone(props);
     const accent = props.borderColor.charAt(0) === "#" ? props.borderColor : void 0;
     const hoverLines = props.hoverLines || [];
@@ -77744,7 +78305,7 @@ html.ecu-phone-dock-on body {
       e(
         "div",
         { key: "head", className: "ecu-inst-card__head" },
-        icon ? e("div", { key: "icon", className: "ecu-inst-card__icon" }, icon) : void 0,
+        icon2 ? e("div", { key: "icon", className: "ecu-inst-card__icon" }, icon2) : void 0,
         e(
           "div",
           { key: "id", className: "ecu-inst-card__id" },
@@ -79210,6 +79771,7 @@ html.ecu-phone-dock-on body {
             key: enemyMtype,
             role: "button",
             title: `Target ${enemyMtype}`,
+            className: "ecu-enemies-more",
             style: {
               background: "rgba(0,0,0,0.55)",
               padding: "3px 8px",
@@ -79230,6 +79792,7 @@ html.ecu-phone-dock-on body {
       moreEnemiesCount ? e(
         "div",
         {
+          className: "ecu-enemies-more",
           style: {
             background: "rgba(0,0,0,0.55)",
             padding: "3px 8px",
@@ -81831,13 +82394,7 @@ ${ESTIMATE_HINT}`,
     );
   }
 
-  // src/ui/frames/EntityInfo.ts
-  function snapshotEntity(ent) {
-    const copy = Object.assign({}, ent);
-    if (ent.slots) copy.slots = Object.assign({}, ent.slots);
-    if (ent.s) copy.s = Object.assign({}, ent.s);
-    return copy;
-  }
+  // src/lib/maxXp.ts
   function resolveMaxXp(entity) {
     var _a, _b;
     if (entity.max_xp != null && entity.max_xp > 0) return entity.max_xp;
@@ -81845,6 +82402,14 @@ ${ESTIMATE_HINT}`,
     if (level == null) return void 0;
     const cap = (_b = (_a = getG()) == null ? void 0 : _a.levels) == null ? void 0 : _b[String(level)];
     return typeof cap === "number" && cap > 0 ? cap : void 0;
+  }
+
+  // src/ui/frames/EntityInfo.ts
+  function snapshotEntity(ent) {
+    const copy = Object.assign({}, ent);
+    if (ent.slots) copy.slots = Object.assign({}, ent.slots);
+    if (ent.s) copy.s = Object.assign({}, ent.s);
+    return copy;
   }
   function EntityInfo(props) {
     var _a, _b, _c;
@@ -82135,7 +82700,7 @@ ${ESTIMATE_HINT}`,
   function isOpen2(kind) {
     return kind === "buff" ? isBuffDialogOpen() : isItemDialogOpen();
   }
-  var LABELS = {
+  var LABELS2 = {
     buff: { label: "Buff info", hint: "Click a buff / condition" },
     item: { label: "Item info", hint: "Click a gear slot" }
   };
@@ -82174,7 +82739,7 @@ ${ESTIMATE_HINT}`,
         unsub2();
       };
     }, [kind]);
-    const meta2 = LABELS[kind];
+    const meta2 = LABELS2[kind];
     const showDummy = !!props.layoutEdit && !open;
     return e(
       "div",
@@ -82714,6 +83279,18 @@ ${ESTIMATE_HINT}`,
   function PlayerFrame(props) {
     const { observing, aggroMobs = [], layoutEdit } = props;
     const phone = props.compact === true;
+    const ThemedFrame = activeTheme().PlayerFrame;
+    if (observing && ThemedFrame && !phone) {
+      return e(ThemedFrame, {
+        key: `obs-${String(observing.id)}`,
+        entity: observing,
+        aggroCount: aggroMobs.length,
+        onOpen: () => {
+          setXTarget(observing);
+          props.setSelectedEntity(String(observing.id));
+        }
+      });
+    }
     if (observing) {
       return e(ObservedUnit, {
         key: `obs-${String(observing.id)}`,
@@ -83175,8 +83752,8 @@ ${ESTIMATE_HINT}`,
       () => monsterSprite(mtype, { size: MOB_ICON_SIZE }),
       [mtype]
     );
-    let icon = null;
-    if (html) icon = wrapIconHtml(html);
+    let icon2 = null;
+    if (html) icon2 = wrapIconHtml(html);
     const countBadge = e(
       "span",
       {
@@ -83198,7 +83775,7 @@ ${ESTIMATE_HINT}`,
       },
       `\xD7${count}`
     );
-    if (!icon) {
+    if (!icon2) {
       return e(
         "span",
         {
@@ -83232,7 +83809,7 @@ ${ESTIMATE_HINT}`,
           flexShrink: 0
         }
       },
-      icon,
+      icon2,
       countBadge
     );
   }
@@ -89627,7 +90204,23 @@ ${ESTIMATE_HINT}`,
   line-height: 16px;
   font-size: 12px;
 }
-` + phoneShellExpandCss("chat", "ecu-chat-shell-expanded", ".ecu-chat");
+` + phoneShellExpandCss("chat", "ecu-chat-shell-expanded", ".ecu-chat") + `
+/* Desktop expand: the chat window, large over the game, until restored. */
+[data-panel="chat"].ecu-chat-shell-wide {
+  position: fixed !important;
+  left: 12vw !important;
+  right: 12vw !important;
+  top: 8vh !important;
+  bottom: 14vh !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  transform: none !important;
+  z-index: 470 !important;
+}
+[data-panel="chat"].ecu-chat-shell-wide .ecu-chat { height: 100%; min-height: 0; }
+`;
   var injected13 = false;
   function ensureChatCss() {
     if (typeof document === "undefined") return;
@@ -90299,6 +90892,11 @@ ${ESTIMATE_HINT}`,
           return;
         }
         shell.classList.remove("ecu-chat-shell-expanded");
+        shell.classList.toggle("ecu-chat-shell-wide", expanded);
+        if (expanded) {
+          shell.setAttribute("data-ecu-suspend-frame-resize", "1");
+          return;
+        }
         shell.removeAttribute("data-ecu-suspend-frame-resize");
         syncPhoneSheetOpenClass();
         const saved = preExpandSizeRef.current;
@@ -90315,7 +90913,7 @@ ${ESTIMATE_HINT}`,
         if (timer) window.clearTimeout(timer);
         const shell = findPanelShell(rootRef.current, "chat");
         if (shell) {
-          shell.classList.remove("ecu-chat-shell-expanded");
+          shell.classList.remove("ecu-chat-shell-expanded", "ecu-chat-shell-wide");
           shell.removeAttribute("data-ecu-suspend-frame-resize");
         }
         syncPhoneSheetOpenClass();
@@ -95255,15 +95853,15 @@ ${ESTIMATE_HINT}`,
     if (!item) {
       mini.textContent = (opts == null ? void 0 : opts.emptyLabel) || "+";
     } else {
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: item.name,
         level: item.level,
         q: item.q,
         p: item.p,
         size: 36
       });
-      mini.appendChild(icon);
+      mini.appendChild(icon2);
       if ((opts == null ? void 0 : opts.showLevel) && item.level != null) {
         const lv = document.createElement("span");
         lv.className = "ecu-upg__mini-lv";
@@ -95292,15 +95890,15 @@ ${ESTIMATE_HINT}`,
   function paintTrialResult(trial, item, nextLevel) {
     trial.result.innerHTML = "";
     trial.result.classList.remove("is-empty");
-    const icon = document.createElement("span");
-    mountItemIcon(icon, {
+    const icon2 = document.createElement("span");
+    mountItemIcon(icon2, {
       name: item.name,
       level: nextLevel,
       q: item.q,
       p: item.p,
       size: 56
     });
-    trial.result.appendChild(icon);
+    trial.result.appendChild(icon2);
     trial.resultLevel.textContent = String(nextLevel);
     trial.result.appendChild(trial.resultLevel);
   }
@@ -95367,13 +95965,13 @@ ${ESTIMATE_HINT}`,
       btn.className = "ecu-upg__tile" + (s.recommended ? " is-rec" : "") + (s.buy ? " is-buy" : "") + (selectedId2 === id ? " is-on" : "");
       btn.disabled = cantAfford;
       btn.title = s.displayName + " \xB7 " + s.name + (s.type === "pscroll" ? " \xB7 stat scroll" : " \xB7 grade " + s.grade) + (s.recommended ? " \xB7 best match" : "") + (s.buy ? " \xB7 buy " + formatBuyGold(s.buyPrice || 0) + "g" + (cantAfford ? " \xB7 not enough gold" : "") : " \xB7 \xD7" + s.q);
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: s.name,
         q: s.buy ? void 0 : s.q,
         size: 40
       });
-      btn.appendChild(icon);
+      btn.appendChild(icon2);
       if (s.buy) {
         const badge = document.createElement("span");
         badge.className = "ecu-upg__tile-badge is-buy";
@@ -95428,13 +96026,13 @@ ${ESTIMATE_HINT}`,
       btn.className = "ecu-upg__tile" + (o.buy ? " is-buy" : "") + (selectedId2 === id ? " is-on" : "");
       btn.disabled = cantAfford;
       btn.title = o.displayName + " \xB7 " + o.name + (o.grade != null ? " \xB7 grade " + o.grade : "") + (o.buy ? " \xB7 buy " + formatBuyGold(o.buyPrice || 0) + "g" + (cantAfford ? " \xB7 not enough gold" : "") : " \xB7 \xD7" + o.q);
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: o.name,
         q: o.buy ? void 0 : o.q,
         size: 40
       });
-      btn.appendChild(icon);
+      btn.appendChild(icon2);
       if (o.buy) {
         const badge = document.createElement("span");
         badge.className = "ecu-upg__tile-badge is-buy";
@@ -95466,15 +96064,15 @@ ${ESTIMATE_HINT}`,
         level: p.level,
         p: p.p != null ? String(p.p) : void 0
       }) + " \xB7 bag slot " + p.slot;
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: p.name,
         level: p.level,
         q: p.q,
         p: p.p,
         size: 40
       });
-      btn.appendChild(icon);
+      btn.appendChild(icon2);
       btn.addEventListener("click", () => onToggle(p.slot));
       host6.appendChild(btn);
     }
@@ -100099,6 +100697,9 @@ ${ESTIMATE_HINT}`,
           {
             type: "button",
             disabled: busy || inBank,
+            // a theme may draw these four as icons: what each is, and the count for a badge
+            "data-ecu-bag-action": "upgrade",
+            "data-count": inBank ? void 0 : String(shrineCandidates.total),
             title: inBank ? "Cannot upgrade or compound inside the bank \u2014 leave the bank first." : "Available upgrades and compounds in your bag \u2014 click an item to open the shrine dialog.",
             onClick: (ev) => {
               ev.preventDefault();
@@ -100201,6 +100802,7 @@ ${ESTIMATE_HINT}`,
         "button",
         {
           type: "button",
+          "data-ecu-bag-action": "craft",
           title: "Open Crafting Workbench (filter by Bag / Bank mats + Queue)",
           onClick: (ev) => {
             ev.preventDefault();
@@ -100228,6 +100830,7 @@ ${ESTIMATE_HINT}`,
         {
           type: "button",
           disabled: busy,
+          "data-ecu-bag-action": "sort",
           title: "Sort inventory on the watched character (configure rules in Settings \u2192 Bag). Uses swap()/imove \u2014 may take several moves.",
           onClick: (ev) => {
             ev.preventDefault();
@@ -100255,6 +100858,7 @@ ${ESTIMATE_HINT}`,
         {
           type: "button",
           disabled: refreshing,
+          "data-ecu-bag-action": "refresh",
           title: "Reconnect observer for a fresh inventory snapshot. Stock /comm has no lighter inventory refresh \u2014 falls back to re-drawing the local snapshot if reconnect is unavailable.",
           onClick: (ev) => {
             ev.preventDefault();
@@ -112946,6 +113550,10 @@ ${ESTIMATE_HINT}`,
       frameTarget = resolveTarget(framePlayer);
     }
     const byTarget = deps.combat.byTarget;
+    const targetId = frameTarget ? String(frameTarget.id) : "";
+    if (targetId && activeTheme().hideBossTarget && deps.visible("bossBar") && activeBosses(snap.entities).some((boss) => String(boss.id) === targetId)) {
+      frameTarget = void 0;
+    }
     return [
       panel(
         "players",
@@ -115039,28 +115647,28 @@ ${ESTIMATE_HINT}`,
     dress.width = width + iconSpace;
     dress.height = Math.max(height, skins.length && iconSize);
     dress.shift = iconSpace / 2;
-    const seatIcon = (icon, index) => {
+    const seatIcon = (icon2, index) => {
       var _a2;
       const right = fontSize * ICON_TUCK - width / 2 - (skins.length - 1 - index) * iconSize;
-      icon.x = right - ((_a2 = icon.width) != null ? _a2 : iconSize) / 2;
-      icon.y = middle;
+      icon2.x = right - ((_a2 = icon2.width) != null ? _a2 : iconSize) / 2;
+      icon2.y = middle;
     };
     dress.seatIcon = seatIcon;
     if (skins.join() !== dress.skins) {
       const wanted = skins.join();
-      dress.icons.forEach((icon) => {
+      dress.icons.forEach((icon2) => {
         var _a2, _b2;
-        (_a2 = text.removeChild) == null ? void 0 : _a2.call(text, icon);
-        (_b2 = icon.destroy) == null ? void 0 : _b2.call(icon);
+        (_a2 = text.removeChild) == null ? void 0 : _a2.call(text, icon2);
+        (_b2 = icon2.destroy) == null ? void 0 : _b2.call(icon2);
       });
       Object.assign(dress, { skins: wanted, icons: [] });
       skins.forEach(
-        (skin, index) => withSkinIcon(skin, iconSize, !!dress.face, (icon) => {
+        (skin, index) => withSkinIcon(skin, iconSize, !!dress.face, (icon2) => {
           var _a2, _b2;
-          if (!text.parent || dress.skins !== wanted) return (_a2 = icon.destroy) == null ? void 0 : _a2.call(icon);
-          dress.icons[index] = icon;
-          (_b2 = text.addChild) == null ? void 0 : _b2.call(text, icon);
-          dress.seatIcon(icon, index);
+          if (!text.parent || dress.skins !== wanted) return (_a2 = icon2.destroy) == null ? void 0 : _a2.call(icon2);
+          dress.icons[index] = icon2;
+          (_b2 = text.addChild) == null ? void 0 : _b2.call(text, icon2);
+          dress.seatIcon(icon2, index);
         })
       );
     }
@@ -115935,7 +116543,7 @@ ${ESTIMATE_HINT}`,
     }
     return out;
   }
-  function tryMergeIntoExisting(list, message, colorName, args, nowMs4, hitAvg = 0, icon, mine, tag) {
+  function tryMergeIntoExisting(list, message, colorName, args, nowMs4, hitAvg = 0, icon2, mine, tag) {
     var _a, _b;
     const parsed = parseMergeableFloater(message);
     if (!parsed) return false;
@@ -115944,7 +116552,7 @@ ${ESTIMATE_HINT}`,
       const meta2 = live2 == null ? void 0 : live2.__ecuCombat;
       if (!live2 || !meta2) continue;
       if (!sameFloaterMergeLane(meta2.color, colorName)) continue;
-      if (meta2.icon !== icon) continue;
+      if (meta2.icon !== icon2) continue;
       if (!!meta2.mine !== !!mine) continue;
       if (((_a = meta2.tag) == null ? void 0 : _a.label) !== (tag == null ? void 0 : tag.label)) continue;
       if (meta2.critBg) continue;
@@ -115968,7 +116576,7 @@ ${ESTIMATE_HINT}`,
     }
     return false;
   }
-  function tryMergeClump(entity, message, colorName, args, nowMs4, hitAvg = 0, icon, mine, tag) {
+  function tryMergeClump(entity, message, colorName, args, nowMs4, hitAvg = 0, icon2, mine, tag) {
     if (tryMergeIntoExisting(
       ensureEntityTexts(entity),
       message,
@@ -115976,7 +116584,7 @@ ${ESTIMATE_HINT}`,
       args,
       nowMs4,
       hitAvg,
-      icon,
+      icon2,
       mine,
       tag
     )) {
@@ -115993,7 +116601,7 @@ ${ESTIMATE_HINT}`,
         args,
         nowMs4,
         hitAvg,
-        icon,
+        icon2,
         mine,
         tag
       )) {
@@ -116514,16 +117122,16 @@ ${ESTIMATE_HINT}`,
     const src = resolveHitSource(entity, msg, colorName, args, now);
     colorName = src.colorName;
     args = src.args;
-    const icon = src.icon;
+    const icon2 = src.icon;
     if (src.blast) {
       showBlastHeadline(src.blast, colorName, now, src.mine);
       return;
     }
     const mine = src.mine;
     const tag = wordTag != null ? wordTag : src.tag;
-    if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine, tag)) return;
+    if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon2, mine, tag)) return;
     const fresh = spawnOnEntityFresh(msg, entity, args, {
-      icon,
+      icon: icon2,
       mine,
       offTarget,
       smallHit,
@@ -116594,14 +117202,14 @@ ${ESTIMATE_HINT}`,
     const src = resolveHitSource(null, msg, resolveColorName(args), args, now);
     const colorName = src.colorName;
     args = src.args;
-    const icon = src.icon;
+    const icon2 = src.icon;
     const parsed = parseMergeableFloater(msg);
     if (parsed) {
       for (const live2 of orphanFloaters) {
         const meta3 = live2.__ecuCombat;
         if (!meta3) continue;
         if (!sameFloaterMergeLane(meta3.color, colorName)) continue;
-        if (meta3.icon !== icon) continue;
+        if (meta3.icon !== icon2) continue;
         if (meta3.blastCount != null || meta3.tag) continue;
         if (typeof meta3.mergeAmount !== "number") continue;
         const age = now - meta3.bornAt;
@@ -116634,7 +117242,7 @@ ${ESTIMATE_HINT}`,
     const text = createFloaterText(msg, colorName, args, {
       crowd: orphanFloaters.size,
       hitAvg: mapHitAvg,
-      icon
+      icon: icon2
     });
     if (!text || !text.__ecuCombat) return;
     let yy = y;
@@ -116711,11 +117319,11 @@ ${ESTIMATE_HINT}`,
     const c = blastCentroid(g);
     if (!c) return;
     const args = blastArgs(color, count);
-    const icon = combatTextPrefs2().healIcons ? g.icon : void 0;
+    const icon2 = combatTextPrefs2().healIcons ? g.icon : void 0;
     const text = createFloaterText(formatBlastFloater(total, count), color, args, {
       mine,
       critStyle,
-      icon,
+      icon: icon2,
       skill: g.skill,
       tag: g.tag
     });

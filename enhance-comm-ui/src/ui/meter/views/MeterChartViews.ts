@@ -1,6 +1,8 @@
 import { getReact, e } from "../../../host/react";
 import { MetricChart, type ChartSeries } from "../../chrome/MetricChart";
 import { classColors } from "../../../lib/colors";
+import { formatCompactNumber } from "../../../lib/format";
+import { meterFaceHtml } from "../../../meters/meterFace";
 import type { PartyFocus } from "../../../lib/settingsFocus";
 import { PIXEL_TEXT } from "../../../lib/typeScale";
 import { getPlayerMeta } from "../../../meters/meterEngine";
@@ -14,6 +16,7 @@ import type {
   SegmentRef,
 } from "../../../meters/meterTypes";
 import {
+  escapeHtml,
   hideMeterTooltip,
   showMeterTooltip,
 } from "../../../meters/meterTooltip";
@@ -54,6 +57,18 @@ function historyToSeries(
   return series;
 }
 
+/**
+ * Room inside `.ecu-meter-chart-fill`'s padding. Drawing to its clientWidth/Height made the
+ * canvas 8px too large, so the meter scrolled and cut the lines off at the right.
+ */
+function innerSize(el: HTMLElement): { w: number; h: number } {
+  const cs = getComputedStyle(el);
+  return {
+    w: el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0),
+    h: el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0),
+  };
+}
+
 export function MeterHistoryChart(props: {
   result: MeterResult;
   width?: number;
@@ -71,9 +86,10 @@ export function MeterHistoryChart(props: {
     const el = wrapRef.current;
     if (!el) return;
     const measure = () => {
+      const inner = innerSize(el);
       setBox({
-        w: Math.max(80, el.clientWidth),
-        h: Math.max(60, el.clientHeight),
+        w: Math.max(80, inner.w),
+        h: Math.max(60, inner.h),
       });
     };
     measure();
@@ -93,6 +109,23 @@ export function MeterHistoryChart(props: {
   const series = historyToSeries(props.result, undefined, undefined);
   const w = props.width || box.w;
   const h = props.height || box.h;
+  const points = props.result.points;
+  // everyone's value at the sample under the mouse, highest first, with their face
+  const onHoverSample = (ev: MouseEvent, index: number | null) => {
+    if (index == null) return hideMeterTooltip();
+    const meta = getPlayerMeta();
+    const lines = series
+      .map((s) => ({ id: (s as any).id as string, label: s.label, value: s.values[index] || 0 }))
+      .filter((line) => line.value > 0)
+      .sort((a, b) => b.value - a.value)
+      .map(
+        (line) =>
+          `<div class="line"><span>${meterFaceHtml(line.id, 24, { ctype: meta[line.id]?.ctype, name: line.label })} ${escapeHtml(line.label)}</span><b>${formatCompactNumber(line.value)}</b></div>`,
+      );
+    const first = points[0]?.at ?? 0;
+    const at = points[Math.min(points.length - 1, index)]?.at ?? first;
+    showMeterTooltip(ev, `<h4>${Math.round((at - first) / 1000)}s</h4>${lines.join("") || "—"}`);
+  };
   return e(
     "div",
     { className: "ecu-meter-chart-fill", ref: wrapRef },
@@ -104,10 +137,12 @@ export function MeterHistoryChart(props: {
         height: h,
         series,
         emptyText: "No samples yet",
-        fill: props.fill,
+        // the area under each line is coloured, not left blank
+        fill: props.fill ?? true,
         stack: props.stack,
         integrate: props.integrate,
         normalize: props.normalize,
+        onHoverSample,
       }),
     ),
   );
@@ -159,14 +194,9 @@ export function MeterSeriesView(props: {
       p.instance.seriesEnabled,
       isCompare ? undefined : win,
     );
-    const width = Math.max(
-      200,
-      (wrapRef.current && wrapRef.current.clientWidth) || 280,
-    );
-    const height = Math.max(
-      80,
-      (wrapRef.current && wrapRef.current.clientHeight) || 120,
-    );
+    const inner = wrapRef.current ? innerSize(wrapRef.current) : { w: 280, h: 120 };
+    const width = Math.max(200, inner.w || 280);
+    const height = Math.max(80, inner.h || 120);
     paintMetricCanvas(canvas, {
       width,
       height,
@@ -424,6 +454,20 @@ function toggleBtn(label: string, on: boolean, onClick: () => void): any {
   );
 }
 
+function pieShare(value: number, result: MeterResult): string {
+  if (result.kind !== "pie") return "";
+  const sum = result.slices.reduce((total, slice) => total + slice.value, 0);
+  return sum > 0 ? `${((value / sum) * 100).toFixed(1)}%` : "";
+}
+
+/** Faces sit on slices with room for them; smaller ones are left to the tooltip */
+const PIE_FACE_MAX = 64;
+
+const pieGeometry = (box: { w: number; h: number }) => {
+  const size = Math.max(64, Math.min(box.w, box.h) - 8);
+  return { size, radius: size * 0.46 };
+};
+
 export function MeterPieView(props: { result: MeterResult }): any {
   const React = getReact();
   const wrapRef = React.useRef(null as HTMLDivElement | null);
@@ -434,10 +478,8 @@ export function MeterPieView(props: { result: MeterResult }): any {
     const el = wrapRef.current;
     if (!el) return;
     const measure = () => {
-      setBox({
-        w: Math.max(80, el.clientWidth),
-        h: Math.max(80, el.clientHeight),
-      });
+      const inner = innerSize(el);
+      setBox({ w: Math.max(80, inner.w), h: Math.max(80, inner.h) });
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -446,15 +488,15 @@ export function MeterPieView(props: { result: MeterResult }): any {
     return () => ro.disconnect();
   }, []);
 
+  const slices = props.result.kind === "pie" ? props.result.slices : [];
+  const sum = slices.reduce((total, slice) => total + slice.value, 0);
+  const { size, radius } = pieGeometry(box);
+
   React.useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || props.result.kind !== "pie") return;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    // Leave room for legend (~42% width); chart is square in remaining space.
-    const legendShare = 0.42;
-    const availW = Math.max(60, Math.floor(box.w * (1 - legendShare) - 10));
-    const size = Math.max(64, Math.min(availW, box.h - 8));
     const dpr = window.devicePixelRatio || 1;
     canvas.width = size * dpr;
     canvas.height = size * dpr;
@@ -462,9 +504,6 @@ export function MeterPieView(props: { result: MeterResult }): any {
     canvas.style.height = size + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
-    const slices = props.result.slices;
-    let sum = 0;
-    for (let i = 0; i < slices.length; i++) sum += slices[i].value;
     if (!(sum > 0)) {
       ctx.fillStyle = "#888";
       ctx.font = "12px sans-serif";
@@ -472,25 +511,68 @@ export function MeterPieView(props: { result: MeterResult }): any {
       ctx.fillText("Empty", size / 2, size / 2);
       return;
     }
-    const radius = size * 0.38;
     let angle = -Math.PI / 2;
     for (let i = 0; i < slices.length; i++) {
-      const slice = slices[i];
-      const frac = slice.value / sum;
-      const next = angle + frac * Math.PI * 2;
+      const next = angle + (slices[i].value / sum) * Math.PI * 2;
       ctx.beginPath();
       ctx.moveTo(size / 2, size / 2);
       ctx.arc(size / 2, size / 2, radius, angle, next);
       ctx.closePath();
-      ctx.fillStyle = slice.color || "#666";
+      ctx.fillStyle = slices[i].color || "#666";
       ctx.fill();
+      // a dark seam between slices
+      ctx.strokeStyle = "rgba(0,0,0,0.6)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
       angle = next;
     }
-  }, [props.result, box]);
+  }, [props.result, size]);
 
   if (props.result.kind !== "pie") {
     return e("div", { style: { padding: "8px", color: "#888" } }, "No pie");
   }
+
+  // a face at the middle of each slice wide enough to hold it
+  const faces: any[] = [];
+  let start = -Math.PI / 2;
+  for (const slice of slices) {
+    const sweep = sum > 0 ? (slice.value / sum) * Math.PI * 2 : 0;
+    const mid = start + sweep / 2;
+    start += sweep;
+    const ring = radius * 0.62;
+    const face = Math.min(PIE_FACE_MAX, radius * 0.45);
+    if (!slice.ctype || sweep * ring < face * 1.15) continue;
+    faces.push(
+      e("div", {
+        key: slice.id,
+        className: "ecu-meter-pie-face",
+        style: {
+          left: size / 2 + Math.cos(mid) * ring - face / 2,
+          top: size / 2 + Math.sin(mid) * ring - face / 2,
+        },
+        dangerouslySetInnerHTML: {
+          __html: meterFaceHtml(slice.id, face, { ctype: slice.ctype, name: slice.name }),
+        },
+      }),
+    );
+  }
+
+  const sliceAt = (ev: any) => {
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const x = ev.clientX - rect.left - size / 2;
+    const y = ev.clientY - rect.top - size / 2;
+    if (Math.hypot(x, y) > radius || !(sum > 0)) return null;
+    // clockwise from the top, as drawn
+    let turn = Math.atan2(y, x) + Math.PI / 2;
+    if (turn < 0) turn += Math.PI * 2;
+    let at = 0;
+    for (const slice of slices) {
+      at += (slice.value / sum) * Math.PI * 2;
+      if (turn <= at) return slice;
+    }
+    return slices[slices.length - 1];
+  };
+
   return e(
     "div",
     { className: "ecu-meter-chart-fill", ref: wrapRef },
@@ -499,19 +581,25 @@ export function MeterPieView(props: { result: MeterResult }): any {
       { className: "ecu-meter-pie" },
       e(
         "div",
-        { className: "ecu-meter-pie-canvas-wrap" },
-        e("canvas", { ref: canvasRef }),
-      ),
-      e(
-        "div",
-        { className: "ecu-meter-pie-legend", style: { ...PIXEL_TEXT } },
-        ...props.result.slices.map((s) =>
-          e(
-            "div",
-            { key: s.id, style: { color: s.color || "#ccc" } },
-            `${s.name} ${Math.round(s.value)}`,
-          ),
-        ),
+        { className: "ecu-meter-pie-canvas-wrap", style: { width: size, height: size } },
+        e("canvas", {
+          ref: canvasRef,
+          onMouseMove: (ev: any) => {
+            const slice = sliceAt(ev);
+            if (!slice) return hideMeterTooltip();
+            const face = slice.ctype
+              ? meterFaceHtml(slice.id, 32, { ctype: slice.ctype, name: slice.name }) + " "
+              : "";
+            showMeterTooltip(
+              ev.nativeEvent,
+              `<h4>${face}${escapeHtml(slice.name)}</h4>` +
+                `<div class="line"><span>Total</span><b>${formatCompactNumber(slice.value)}</b></div>` +
+                `<div class="line"><span>Share</span><b>${pieShare(slice.value, props.result)}</b></div>`,
+            );
+          },
+          onMouseLeave: hideMeterTooltip,
+        }),
+        ...faces,
       ),
     ),
   );

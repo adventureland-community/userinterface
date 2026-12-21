@@ -24,10 +24,18 @@ export type TTheme = {
   PaperdollFigure?: (props: { entity: EntityLike }) => any;
   /** heading of the paperdoll's comparison with the watched character */
   PaperdollVersus?: (props: { entity: EntityLike; watching: EntityLike }) => any;
+  /** the watched character's frame, in place of ECU's bars (not on a phone) */
+  PlayerFrame?: (props: TPlayerFrameProps) => any;
   /** inside of a character's button in the bottom strip */
   CharacterHud?: (props: TCharacterHudProps) => any;
   /** how long an ended buff or debuff stays, as `.is-leaving`, for its exit animation */
   effectExitMs?: number;
+  /** SVG for the bottom-right buttons, by kind (`center`, `bag`, ...); the rest keep ECU's */
+  actionIcons?: Record<string, string>;
+  /** a character's face for meters and their tooltips, by id; ECU's icon when absent */
+  faceHtml?: (id: string, size: number, who: { ctype?: string; name?: string }) => string;
+  /** The target frame steps aside while the boss bar shows the same unit */
+  hideBossTarget?: boolean;
   /** image address of a skin's icon without its black backdrop; rejects when there is none */
   cutIconUrl?: (skin: string) => Promise<string>;
   combatText?: TCombatTextTheme;
@@ -70,4 +78,11 @@ export type TCombatTextTheme = {
   themePrefs: (prefs: CombatTextPrefs) => CombatTextPrefs;
   fontFamily: () => string;
   clampScale: (scale: number, message: string) => number;
+};
+
+export type TPlayerFrameProps = {
+  entity: EntityLike;
+  /** mobs that have the character as their target */
+  aggroCount: number;
+  onOpen: () => void;
 };

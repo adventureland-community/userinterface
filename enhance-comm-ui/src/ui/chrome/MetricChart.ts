@@ -20,7 +20,12 @@ export type MetricChartProps = {
   normalize?: boolean;
   /** Running sum per series. */
   integrate?: boolean;
+  /** The sample under the mouse, or null once it leaves */
+  onHoverSample?: (ev: MouseEvent, index: number | null) => void;
 };
+
+const PAD_L = 6;
+const PAD_R = 6;
 
 function transformValues(
   series: ChartSeries[],
@@ -119,8 +124,8 @@ export function MetricChart(props: MetricChartProps): any {
       return;
     }
 
-    const padL = 6;
-    const padR = 6;
+    const padL = PAD_L;
+    const padR = PAD_R;
     const padT = 8;
     const padB = 16;
     const plotW = width - padL - padR;
@@ -153,7 +158,15 @@ export function MetricChart(props: MetricChartProps): any {
         ctx.lineTo(lastX, padT + plotH);
         ctx.lineTo(padL, padT + plotH);
         ctx.closePath();
-        ctx.fillStyle = color;
+        // a lone area fades toward the floor; stacked ones stay solid so their bands read
+        if (props.stack) {
+          ctx.fillStyle = color;
+        } else {
+          const fade = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+          fade.addColorStop(0, color);
+          fade.addColorStop(1, "transparent");
+          ctx.fillStyle = fade;
+        }
         ctx.globalAlpha = 0.35;
         ctx.fill();
         ctx.globalAlpha = 1;
@@ -187,8 +200,19 @@ export function MetricChart(props: MetricChartProps): any {
     props.normalize,
   ]);
 
+  const onHover = props.onHoverSample;
+  const samples = series.reduce((most, s) => Math.max(most, s.values.length), 0);
   return e("canvas", {
     ref,
+    onMouseMove: onHover
+      ? (ev: any) => {
+          if (samples < 2) return onHover(ev.nativeEvent, null);
+          const rect = ev.currentTarget.getBoundingClientRect();
+          const at = (ev.clientX - rect.left - PAD_L) / (width - PAD_L - PAD_R);
+          onHover(ev.nativeEvent, Math.round(Math.min(1, Math.max(0, at)) * (samples - 1)));
+        }
+      : undefined,
+    onMouseLeave: onHover ? (ev: any) => onHover(ev.nativeEvent, null) : undefined,
     style: {
       display: "block",
       width,

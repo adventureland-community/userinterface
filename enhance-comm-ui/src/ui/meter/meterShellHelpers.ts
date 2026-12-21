@@ -22,7 +22,8 @@ import type { ToolbarIconId } from "./meterToolbarIcons";
 export function presentationFor(inst: MeterInstance): MeterPresentation {
   const p = (inst.presentation || "bars") as string;
   // Legacy ranked view modes removed — paint as bars.
-  if (p === "table") return "bars";
+  // Scoreboard was tried and taken out; meters saved with it paint as bars.
+  if (p === "table" || p === "scoreboard") return "bars";
   if ((p === "realtime" || p === "compare") && supportsViewModes(inst.query)) {
     return "bars";
   }

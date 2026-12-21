@@ -169,14 +169,39 @@ ${THEME} .ecu-meter-tt {
   border-color: transparent;
   font-family: var(--ecu-theme-font), pixel, sans-serif;
 }
-${THEME} .ecu-meter-cooltip,
-${THEME} .ecu-meter-tt { background: var(--cow-panel); outline: 0; border-radius: 0; }
-/* bars lean like every other bar */
-${THEME} .ecu-meter-row .ecu-meter-fill {
-  border-radius: 0;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+/*
+ * Laid out like the dialogs (Travel): one round panel with the black edge, a see-through head and
+ * foot with dashed lines, the title white italic with its accent dash. The window takes the same
+ * corners, so the outline of grouped meters follows them instead of leaving gaps.
+ */
+${THEME} .ecu-meter-shell {
+  border: 0 !important;
+  border-radius: var(--cow-corner);
+  background: var(--cow-dots), var(--cow-panel);
+  box-shadow: var(--cow-zine);
 }
-${THEME} .ecu-meter-statusbar { background: #000; border-top: 0; }
+${THEME} .comm-pos-panel.ecu-meter-frame { border-radius: var(--cow-corner); }
+${THEME} .ecu-meter-shell .ecu-meter-titlebar {
+  background: transparent;
+  border-bottom: 2px dashed rgb(255 255 255 / 0.16);
+  box-shadow: none;
+}
+${THEME} .ecu-meter-titlebar .ecu-meter-ttl-text {
+  padding-bottom: 3px;
+  padding-right: 0.25em;
+  background: linear-gradient(var(--cow-accent), var(--cow-accent)) left bottom / 22px 3px no-repeat;
+  color: #fff;
+  font-style: italic;
+  text-shadow: 2px 2px 0 #000;
+}
+${THEME} .ecu-meter-cooltip,
+${THEME} .ecu-meter-tt { background: var(--cow-panel); outline: 0; border-radius: var(--cow-corner-sm); }
+/* Bars view: a fill starts flush with the row's edge and ends round */
+${THEME} .ecu-meter-row .ecu-meter-fill {
+  inset: 1px auto 1px 0;
+  border-radius: 0 999px 999px 0;
+}
+${THEME} .ecu-meter-statusbar { background: transparent; border-top: 2px dashed rgb(255 255 255 / 0.16); }
 ${THEME} .ecu-meter-report-layout,
 ${THEME} .ecu-meter-shell.is-inspector .ecu-meter-inspector-body,
 ${THEME} .ecu-meter-shell.is-inspector .ecu-meter-player-tabs { background: #15181d; }
@@ -198,6 +223,142 @@ ${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked { background:
 ${THEME} .ecu-meter-opt-row input[type="checkbox"]:checked::after,
 ${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked::after { border-color: var(--cow-ink); }
 ${THEME} .ecu-meter-opt-row input[type="range"] { accent-color: var(--cow-accent); }
+`;
+
+/**
+ * Encounter Details: Time Line, Encounter and Deaths. A duration is a thin line in the HUD's colours
+ * (buff lime like HP, cooldown violet like MP, debuff monster pink); tabs are slanted plates.
+ */
+const ENCOUNTER_DETAILS = `
+${THEME} .ecu-meter-timeline {
+  background: var(--cow-ink);
+  color: #e8eef7;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+}
+${THEME} .ecu-meter-timeline-hd,
+${THEME} .ecu-meter-enc-head { background: #000; border-bottom: 2px solid var(--cow-accent); }
+${THEME} .ecu-meter-timeline-mark,
+${THEME} .ecu-meter-enc-title { color: var(--cow-accent); ${TEXT_OUTLINE} }
+${THEME} .ecu-meter-enc-title b { color: #fff; }
+${THEME} .ecu-meter-timeline-meta,
+${THEME} .ecu-meter-tl-legend { color: #9aa3ad; }
+${THEME} .ecu-meter-tl-mode {
+  border: 0;
+  border-radius: 999px;
+  padding-inline: 10px;
+  background: #22262d;
+  color: #c8d0dc;
+}
+${THEME} .ecu-meter-tl-mode:hover { background: #33373f; color: #fff; }
+${THEME} .ecu-meter-tl-mode.is-active { background: var(--cow-accent); color: var(--cow-ink); }
+
+${THEME} .ecu-meter-tl-gutter,
+${THEME} .ecu-meter-tl-gutter-ruler,
+${THEME} .ecu-meter-tl-ruler { background: #000; border-color: #22262d; }
+${THEME} .ecu-meter-tl-gutter-axis-lab,
+${THEME} .ecu-meter-tl-tick { color: #e8eef7; }
+${THEME} .ecu-meter-tl-gutter-axis-lab.is-clock,
+${THEME} .ecu-meter-tl-tick.is-wall { color: #7c8590; }
+${THEME} .ecu-meter-tl-name-txt { ${TEXT_OUTLINE} }
+${THEME} .ecu-meter-tl-now-btn { color: var(--cow-accent); }
+${THEME} .ecu-meter-tl-now-btn:hover { background: var(--cow-accent); color: var(--cow-ink); }
+
+${THEME} .ecu-meter-tl-gutter-lane,
+${THEME} .ecu-meter-tl-lane { background: var(--cow-ink); border-bottom-color: #1c2026; }
+${THEME} .ecu-meter-tl-gutter-lane.is-alt,
+${THEME} .ecu-meter-tl-lane.is-alt { background: #15181d; }
+${THEME} .ecu-meter-tl-gutter-lane:hover,
+${THEME} .ecu-meter-tl-lane:hover { background: #22262d; box-shadow: none; }
+${THEME} .ecu-meter-tl-gutter-lane.is-selected,
+${THEME} .ecu-meter-tl-lane.is-selected {
+  background: rgb(230 255 60 / 0.1);
+  box-shadow: inset 3px 0 0 var(--cow-accent);
+}
+${THEME} .ecu-meter-tl-gridline { background: rgb(255 255 255 / 0.07); }
+${THEME} .ecu-meter-tl-now {
+  width: 3px;
+  background: var(--cow-neon);
+  box-shadow: 0 0 0 1px var(--cow-ink), 0 0 10px rgb(246 255 0 / 0.6);
+}
+
+/*
+ * A duration is a dark capsule with a rim in its kind's colour, the icon at its start.
+ * Borders and outlines only: a filter or shadow per icon
+ * repaints every frame while the live track scrolls.
+ */
+${THEME} .ecu-meter-tl-block { --tl-cat: #a9a6ff; }
+${THEME} .ecu-meter-tl-block.is-buff { --tl-cat: #b4f51a; }
+${THEME} .ecu-meter-tl-block.is-debuff { --tl-cat: var(--cow-monster); }
+${THEME} .ecu-meter-tl-block.is-gear { --tl-cat: #ff9d2e; }
+${THEME} .ecu-meter-tl-block-bar,
+${THEME} .ecu-meter-tl-block.is-sub .ecu-meter-tl-block-bar {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--tl-cat);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tl-cat) 22%, #15181d);
+  box-shadow: none;
+  opacity: 1;
+}
+${THEME} .ecu-meter-tl-block:hover .ecu-meter-tl-block-bar {
+  filter: none;
+  background: color-mix(in srgb, var(--tl-cat) 40%, #15181d);
+}
+/*
+ * The icon keeps its whole square art (a circle cropped it too tightly), with a ring in its kind's
+ * colour. The ring is an outline: a border would shrink the box and push the sprite off centre.
+ */
+${THEME} .ecu-meter-tl-block-ico {
+  margin-left: 2px;
+  border-radius: 3px;
+  outline: 2px solid var(--tl-cat);
+  outline-offset: 0;
+  background: #000;
+}
+${THEME} .ecu-meter-tl-block-ico:hover { filter: none; outline-color: #fff; }
+${THEME} .ecu-meter-tl-death {
+  background: var(--cow-monster);
+  border-color: #000;
+  box-shadow: 0 0 6px rgb(255 79 109 / 0.7);
+}
+${THEME} .ecu-meter-tl-legend-swatch { border-radius: 999px; }
+${THEME} .ecu-meter-tl-legend-item.is-cd .ecu-meter-tl-legend-swatch { background: #a9a6ff; }
+${THEME} .ecu-meter-tl-legend-item.is-buff .ecu-meter-tl-legend-swatch { background: #b4f51a; }
+${THEME} .ecu-meter-tl-legend-item.is-debuff .ecu-meter-tl-legend-swatch,
+${THEME} .ecu-meter-tl-legend-item.is-death .ecu-meter-tl-legend-swatch { background: var(--cow-monster); }
+${THEME} .ecu-meter-tl-legend-item.is-gear .ecu-meter-tl-legend-swatch { background: var(--cow-xp-fill); }
+
+/* tooltips: the same colours as the bars */
+${THEME} .ecu-meter-tt-tl-cat { color: var(--cow-accent); }
+${THEME} .ecu-meter-tt-ev-pill { border-radius: 999px; color: var(--cow-ink); }
+${THEME} .ecu-meter-tt-ev-pill.is-cd { background: #a9a6ff; }
+${THEME} .ecu-meter-tt-ev-pill.is-buff { background: #b4f51a; }
+${THEME} .ecu-meter-tt-ev-pill.is-debuff,
+${THEME} .ecu-meter-tt-ev-pill.is-death { background: var(--cow-monster); }
+${THEME} .ecu-meter-tt-ev-pill.is-gear { background: #ff9d2e; }
+
+/* Encounter and Deaths tabs */
+${THEME} .ecu-meter-encounter,
+${THEME} .ecu-meter-death { background: var(--cow-ink); }
+${THEME} .ecu-meter-enc-grid { background: #000; }
+${THEME} .ecu-meter-enc-widget { background: #15181d; }
+${THEME} .ecu-meter-enc-widget-hd {
+  background: #000;
+  border-bottom: 0;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+  ${TEXT_OUTLINE}
+}
+${THEME} .ecu-meter-enc-deathname,
+${THEME} .ecu-meter-death-victim { color: var(--cow-monster); }
+${THEME} .ecu-meter-death-side button.active {
+  background: var(--cow-accent);
+  color: var(--cow-ink);
+  box-shadow: none;
+}
+${THEME} .ecu-meter-death-side button.active .ecu-meter-death-side-num,
+${THEME} .ecu-meter-death-side button.active .ecu-meter-death-side-time { color: inherit; }
 `;
 
 const ABILITY_TIMELINE = `
@@ -272,8 +433,7 @@ ${THEME} .comm-minimap-titlebar::before {
   inset: 0;
   z-index: -1;
   background: #000;
-  border-radius: 6px;
-  transform: skewX(-20deg);
+  border-radius: 999px;
 }
 ${THEME} .comm-minimap-title { color: #fff; }
 /* out of the tag, or the hidden buttons would squeeze the name */
@@ -283,7 +443,7 @@ ${THEME} .comm-minimap-tools {
   left: 50%;
   transform: translateX(-50%);
 }
-${THEME} .comm-minimap-tools button { background: #23262c; border-color: transparent; border-radius: 3px; }
+${THEME} .comm-minimap-tools button { background: #23262c; border-color: transparent; border-radius: 999px; }
 ${THEME} .comm-minimap-tools button:hover { background: #33363d; }
 ${THEME} .comm-minimap .comm-minimap-legend {
   right: auto;
@@ -294,7 +454,7 @@ ${THEME} .comm-minimap .comm-minimap-legend {
   max-width: 70%;
   background: var(--cow-panel);
   border-color: transparent;
-  border-radius: 6px;
+  border-radius: 999px;
   transform: translateX(-50%);
 }
 `;
@@ -308,29 +468,20 @@ const CHIPS = [
 ];
 const chips = (state: string) => CHIPS.map((chip) => `${THEME} ${chip}${state}`).join(',\n');
 
-/** Only the plate behind a chip leans, its text stays upright */
+/** Info chips are capsules with the zine edge, like the action tray */
 const SLANTED_CHIPS = `
 ${chips('')} {
-  position: relative;
-  isolation: isolate;
   padding: 4px 14px !important;
-  background: none !important;
+  background: var(--cow-ink) !important;
   border-width: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: var(--cow-ring);
 }
 ${THEME} .ecu-farm__gold-band { padding: 0 10px !important; }
-${chips('::before')} {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--cow-panel);
-  border-radius: 8px;
-  transform: skewX(-20deg);
-}
-/* a live event keeps its colour as a stripe */
-${THEME} .ecu-server-info > *::before { border-left: 4px solid; border-left-color: inherit; }
-${THEME} button.ecu-farm__chip:hover::before,
-${THEME} .ecu-server-info > button:hover::before { background: #33363d; }
+/* a live event keeps its colour as the capsule's ring */
+${THEME} .ecu-server-info > * { border-width: 2px !important; border-style: solid !important; }
+${THEME} button.ecu-farm__chip:hover,
+${THEME} .ecu-server-info > button:hover { background: #33363d !important; }
 `;
 
 /** The client's own badges on item slots: it sizes them for its thin pixel font */
@@ -339,7 +490,7 @@ ${THEME} #comm-ui :is(.iqui, .iuui, .truui, .trruui):not(.is-compact) {
   height: 14px;
   padding: 0 3px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 999px;
   background: rgb(0 0 0 / 0.8);
   font-size: 12px;
 }
@@ -361,7 +512,46 @@ ${THEME} #comm-ui .truui.ixu {
 `;
 
 const BAG = `
-${THEME} .comm-bag-panel__head { padding: 4px 8px; background: #000; border-bottom: 2px solid var(--cow-accent); }
+/* Upgrade, Craft, Sort and Refresh as round icons; the title says which, the count is a badge */
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action] {
+  position: relative;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 !important;
+  font-size: 0 !important;
+  border-radius: 999px;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action]::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action]:disabled { opacity: 0.45; }
+${THEME} .comm-bag-sync-chrome button[data-count]:not([data-count="0"])::after {
+  content: attr(data-count);
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  background: var(--cow-accent);
+  border-radius: 999px;
+  color: var(--cow-ink);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="upgrade"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M12 2l8 9h-5v10H9V11H4z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="craft"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M13 3l8 8-3.5 3.5-8-8z'/><path d='M11.5 9.5 2.5 18.5l3 3 9-9z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="sort"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M3 4h18v3.5H3zM3 10.25h12v3.5H3zM3 16.5h6V20H3z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="refresh"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M20 12a8 8 0 1 1-2.6-5.9'/><path d='M20 3v5h-5'/></svg>"); }
+${THEME} .comm-bag-panel__head { padding: 4px 8px; }
 ${THEME} .comm-bag-panel__title { color: #fff; }
 /* the panel has its own title */
 ${THEME} .comm-pos-bag .comm-pos-arrange-label { visibility: hidden; }
@@ -374,7 +564,7 @@ ${THEME} .comm-bag-sync-chrome > button,
 ${THEME} .comm-bag-sync-chrome > div > button {
   background: #23262c !important;
   border-color: transparent !important;
-  border-radius: 3px;
+  border-radius: 999px;
   color: #fff !important;
 }
 ${THEME} .comm-bag-sync-chrome > button:hover:enabled,
@@ -400,6 +590,7 @@ export const HUD_STYLES = [
   UNIT_FRAMES,
   EFFECTS,
   METERS,
+  ENCOUNTER_DETAILS,
   ABILITY_TIMELINE,
   SMALL_PANELS,
   MINIMAP,

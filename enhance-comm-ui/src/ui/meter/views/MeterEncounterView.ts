@@ -10,6 +10,7 @@ import type {
   SegmentRef,
 } from "../../../meters/meterTypes";
 import { injectMeterChromeCss } from "../meterChromeCss";
+import { fmtWall } from "./timeline/timelineFormat";
 import { MeterBarsView } from "../MeterBarRow";
 
 const pad = {
@@ -177,7 +178,7 @@ export function MeterEncounterView(props: {
                         e(
                           "span",
                           { className: "ecu-meter-enc-deathtime" },
-                          new Date(d.at).toLocaleTimeString(),
+                          fmtWall(d.at),
                         ),
                         e(
                           "span",

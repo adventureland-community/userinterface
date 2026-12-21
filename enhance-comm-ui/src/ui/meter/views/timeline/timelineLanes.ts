@@ -2,7 +2,7 @@
  * Time Line lane build, scope seed, and fight origin.
  */
 
-import { skillCooldownSec } from "../../../../lib/abilityIds";
+import { sharesAttackCooldown, skillCooldownSec } from "../../../../lib/abilityIds";
 import { conditionKind, itemSkin } from "../../../../lib/gameIcon";
 import type { PartyFocus } from "../../../../lib/settingsFocus";
 import { actorIdInScope } from "../../../../meters/meterQuery";
@@ -21,7 +21,12 @@ import type {
   SegmentRef,
 } from "../../../../meters/meterTypes";
 import type { TimelineBlock, TimelineLane, TlFilter } from "./timelineModel";
-import { laneCatsFromBlocks, skillKey } from "./timelineModel";
+import {
+  laneCatsFromBlocks,
+  skillKey,
+  TL_COALESCE_SEC,
+  TL_LONG_BUFF_SEC,
+} from "./timelineModel";
 import { gearItemLabel, prettyKey } from "./timelineFormat";
 
 export function buildActorMaps(segmentRef?: SegmentRef): {
@@ -60,14 +65,26 @@ export function buildActorMaps(segmentRef?: SegmentRef): {
   return { names, ctypes };
 }
 
+/**
+ * Clip each cast's bar at the next cast of the same skill. Casts closer than
+ * TL_COALESCE_SEC are one volley (5shot / 3shot send one action per arrow, each
+ * its own pid): they clip at the *next volley*, or the first arrow — the one
+ * icon shown after coalescing — clipped at its twin and lost its bar.
+ */
 export function fillCastNextSame(blocks: TimelineBlock[]): void {
-  const nextAt: Record<string, number> = {};
+  const volleyAt: Record<string, number> = {};
+  const afterVolley: Record<string, number | undefined> = {};
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i];
     if (b.kind !== "cast") continue;
     const k = skillKey(b);
-    if (nextAt[k] != null) b.nextSameAtSec = nextAt[k];
-    nextAt[k] = b.atSec;
+    const later = volleyAt[k];
+    if (later == null || later - b.atSec >= TL_COALESCE_SEC) {
+      afterVolley[k] = later;
+    }
+    const next = afterVolley[k];
+    if (next != null) b.nextSameAtSec = next;
+    volleyAt[k] = b.atSec;
   }
 }
 
@@ -323,6 +340,7 @@ export function buildLanes(
         startedAtMs: c.startedAt,
         isOpen: !c.endedAt,
         condKind: ck,
+        isLong: ck === "buff" && t1 - t0 >= TL_LONG_BUFF_SEC,
         source: lane.name,
         actorId: c.actorId,
       });
@@ -344,6 +362,7 @@ export function buildLanes(
         label: prettyKey(src),
         atSec: t0,
         durationSec: skillCooldownSec(src, c.attackMs),
+        isSkill: !sharesAttackCooldown(src),
         source: lane.name,
         actorId: c.actorId,
       });

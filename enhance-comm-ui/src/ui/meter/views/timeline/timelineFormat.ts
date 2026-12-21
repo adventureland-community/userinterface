@@ -10,6 +10,7 @@ import {
   itemInstanceHtml,
   skillDisplayName,
 } from "../../../../lib/gameIcon";
+import { toServerMs } from "../../../../lib/serverClock";
 import type { TimelineBlock } from "./timelineModel";
 
 export function fmtClock(sec: number): string {
@@ -26,9 +27,9 @@ export function fmtAt(sec: number): string {
   return `${m}m ${r}s`;
 }
 
-/** Local wall-clock HH:MM:SS from epoch ms. */
+/** Wall-clock HH:MM:SS of a local stamp, on the game server's clock. */
 export function fmtWall(ms: number): string {
-  const d = new Date(ms);
+  const d = new Date(toServerMs(ms));
   const h = String(d.getHours()).padStart(2, "0");
   const m = String(d.getMinutes()).padStart(2, "0");
   const s = String(d.getSeconds()).padStart(2, "0");

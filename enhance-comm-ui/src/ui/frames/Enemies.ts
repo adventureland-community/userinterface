@@ -310,6 +310,7 @@ export function Enemies(props: EnemiesProps): any {
           key: enemyMtype,
           role: "button",
           title: `Target ${enemyMtype}`,
+          className: "ecu-enemies-more",
           style: {
             background: "rgba(0,0,0,0.55)",
             padding: "3px 8px",
@@ -331,6 +332,7 @@ export function Enemies(props: EnemiesProps): any {
       ? e(
           "div",
           {
+            className: "ecu-enemies-more",
             style: {
               background: "rgba(0,0,0,0.55)",
               padding: "3px 8px",
