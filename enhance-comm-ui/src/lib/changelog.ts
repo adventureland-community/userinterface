@@ -118,6 +118,59 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.22.0",
+    title: "0.22.0",
+    date: "2026-12-22",
+    summary:
+      "Theme architecture starting with Cow Retro, plus configurable portraits on unit frames.",
+    highlights: [
+      {
+        label: "Themes & Cow Retro",
+        detail:
+          "Settings → Comm UI → Theme switches between ECU and Cow Retro at once, backed by a capability- and token-based theme system for adding future themes cleanly.",
+        kind: "feature",
+      },
+      {
+        label: "Unit frame portraits",
+        detail:
+          "Show or hide character and monster portraits per unit frame (Player, Target, Party, Enemies, Bosses) under Settings → Comm UI — works on both ECU and custom themes.",
+        kind: "feature",
+      },
+      {
+        label: "Cow Retro HUD & Paperdoll",
+        detail:
+          "Slanted HP/MP bars, round buff/debuff rings, squad-style character strip, round minimap, custom font picker, and paperdoll character preview with weapon glow.",
+        kind: "feature",
+      },
+    ],
+    items: [
+      {
+        label: "Buff tooltip layering",
+        detail:
+          "Buff and debuff tooltips now stay cleanly above buff icons and overflow popups on all themes.",
+        kind: "fix",
+      },
+      {
+        label: "Kills per minute in the background",
+        detail:
+          "Also counts mobs that come and go while the hub tab is hidden or its drawing is paused.",
+        kind: "fix",
+      },
+      {
+        label: "Open menus stay on top",
+        detail:
+          "The server list, search suggestions, and other open menus no longer hide behind panels.",
+        kind: "fix",
+      },
+      {
+        label: "Watched character highlight",
+        detail:
+          "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
     id: "0.21.3",
     title: "0.21.3",
     date: "2026-12-22",

@@ -6,12 +6,20 @@ import {
 } from "../host/al";
 import type { EntityLike } from "../host/globals";
 import { loadSettings, effectiveKillScope, type PartyScope } from "../lib/settings";
-import { onDamage, onKill, type DamageEvent, type KillEvent } from "../sockets/hub";
+import {
+  onDamage,
+  onKill,
+  onMonsters,
+  type DamageEvent,
+  type KillEvent,
+  type MonsterRow,
+} from "../sockets/hub";
 
 /** How long a hit/target link still counts toward kill credit. */
 const ATTRIBUTION_MS = 8_000;
 /** Soft range credit when monster was near a credited player. */
 const NEAR_RANGE = 400;
+const SEEN_MAX = 2_000;
 
 type TargetBlame = {
   at: number;
@@ -47,6 +55,7 @@ let watchedPartyKey = "";
 let playerParty = new Map<string, string>();
 let unsubKill: (() => void) | null = null;
 let unsubDmg: (() => void) | null = null;
+let unsubMonsters: (() => void) | null = null;
 
 export type MtypeKillRow = {
   mtype: string;
@@ -215,7 +224,37 @@ function attributionPartyKey(monsterId: string, now: number): string | undefined
   return undefined;
 }
 
+/**
+ * A hidden or paused tab stops the HUD tick, and the client itself then updates `entities`
+ * only every 15 s, so mobs are also learned from the packets.
+ */
+function noteMonsters(monsters: MonsterRow[]): void {
+  const now = Date.now();
+  for (const { id, type, target } of monsters) {
+    if (id == null || typeof type !== "string") continue;
+    const key = String(id);
+    const seen = lastSeen.get(key) || { mtype: type };
+    const party = target ? creditedPartyKey(String(target)) : undefined;
+    if (party) {
+      seen.nearAt = now;
+      seen.nearPartyKey = party;
+    }
+    lastSeen.set(key, seen);
+  }
+  // Mobs that died out of sight never report a death.
+  for (const key of lastSeen.keys()) {
+    if (lastSeen.size <= SEEN_MAX) break;
+    lastSeen.delete(key);
+  }
+}
+
 function handleKill(ev: KillEvent): void {
+  creditKill(ev);
+  blameByTarget.delete(ev.id);
+  lastSeen.delete(ev.id);
+}
+
+function creditKill(ev: KillEvent): void {
   const scope = killScope();
   const observingId = getObservingId();
 
@@ -247,8 +286,6 @@ function handleKill(ev: KillEvent): void {
   if (!sessionStartedAt) sessionStartedAt = ev.at;
   recentKillMtypes.push({ mtype, at: ev.at });
   while (recentKillMtypes.length > RECENT_KILL_MAX) recentKillMtypes.shift();
-  blameByTarget.delete(ev.id);
-  lastSeen.delete(ev.id);
 }
 
 /**
@@ -350,6 +387,7 @@ export function updateSeenMtypes(
 export function startSessionKills(): () => void {
   if (!unsubKill) unsubKill = onKill(handleKill);
   if (!unsubDmg) unsubDmg = onDamage(recordDamage);
+  if (!unsubMonsters) unsubMonsters = onMonsters(noteMonsters);
   return () => {
     if (unsubKill) {
       unsubKill();
@@ -358,6 +396,10 @@ export function startSessionKills(): () => void {
     if (unsubDmg) {
       unsubDmg();
       unsubDmg = null;
+    }
+    if (unsubMonsters) {
+      unsubMonsters();
+      unsubMonsters = null;
     }
   };
 }

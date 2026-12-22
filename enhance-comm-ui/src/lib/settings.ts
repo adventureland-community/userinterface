@@ -43,6 +43,11 @@ import {
   normalizeCombatTextPrefs,
   type CombatTextPrefs,
 } from "./combatTextSettings";
+import {
+  normalizeThemeFont,
+  normalizeThemeId,
+  type TThemeId,
+} from "../themes/const/theme";
 import { clampWorldFov } from "./worldFov";
 import { clampWorldZoom } from "./worldZoom";
 import {
@@ -135,6 +140,10 @@ export type PanelOpacityMap = Partial<Record<PanelId, number>>;
 export type FarmGlanceGrow = "right" | "down" | "left" | "up";
 
 export type CommUiSettings = {
+  /** Look of the bars, character strip, and combat text (src/themes). */
+  theme: TThemeId;
+  /** Font installed on this device for non-ECU themes; empty = game font. */
+  themeFont: string;
   partyScope: PartyScope;
   killScope: PartyScope;
   /** Farm glance chip grid grow direction. */
@@ -371,6 +380,8 @@ function normalizeFarmGlanceRows(raw: unknown): number {
 }
 
 const DEFAULTS: CommUiSettings = {
+  theme: "ecu",
+  themeFont: "",
   partyScope: "watched",
   killScope: "watched",
   farmGlanceGrow: "right",
@@ -681,6 +692,8 @@ function migrate(parsed: any): CommUiSettings {
   const next: CommUiSettings = {
     ...DEFAULTS,
     ...parsed,
+    theme: normalizeThemeId(parsed.theme),
+    themeFont: normalizeThemeFont(parsed.themeFont),
     farmGlanceGrow: normalizeFarmGlanceGrow(parsed.farmGlanceGrow),
     farmGlanceCols: normalizeFarmGlanceCols(parsed.farmGlanceCols),
     farmGlanceRows: normalizeFarmGlanceRows(parsed.farmGlanceRows),
@@ -957,6 +970,10 @@ export function patchSettings(partial: SettingsPatch): CommUiSettings {
     ...current,
     ...settingsPartial,
   };
+  if (partial.theme != null) next.theme = normalizeThemeId(partial.theme);
+  if (partial.themeFont != null) {
+    next.themeFont = normalizeThemeFont(partial.themeFont);
+  }
   if (partial.combatChannels) {
     next.combatChannels = normalizeChannels(partial.combatChannels);
   }

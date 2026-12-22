@@ -235,6 +235,7 @@ export function queryPie(
         name: a.name,
         value: actorMetric(a, metric),
         color: classColors[a.ctype || ""] || "#666",
+        ctype: a.ctype,
       }))
       .filter((s) => s.value > 0),
   };

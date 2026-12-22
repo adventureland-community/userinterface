@@ -5,6 +5,7 @@ import { getReact, e } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
 import { formatDurationCompact, syncEndsAt } from "../../lib/format";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { activeTheme } from "../../themes";
 import {
   dismissEffectCooltip,
   effectCooltipHandlers,
@@ -12,6 +13,7 @@ import {
   effectCooltipKey,
   refreshEffectCooltip,
 } from "./effectCooltip";
+import { syncRing, type EffectRing } from "./effectRing";
 import { effectBadgeText, type BuiltEffect } from "./effectsModel";
 
 /** Stock skill UI (`render_conditions`) uses a fixed 24s skidloader/progress span. */
@@ -303,6 +305,8 @@ export function EffectIcon(props: {
   hideRemainLabel?: boolean;
   /** Drop stock item_container grey border / padding (dense boss-bar icons). */
   bareIcon?: boolean;
+  /** Ended, and only here for a theme's exit animation. */
+  isLeaving?: boolean;
 }): any {
   const React = getReact();
   const iconRef = React.useRef(null);
@@ -314,10 +318,12 @@ export function EffectIcon(props: {
   const peakRemainRef = React.useRef(0);
   const lastExtendAtRef = React.useRef(0);
   const lastMsRef = React.useRef(0);
+  const ringRef = React.useRef(null as EffectRing | null);
   const paintedRef = React.useRef({
     text: "",
     color: "",
     show: false,
+    left: "",
   });
   const {
     effect,
@@ -326,6 +332,7 @@ export function EffectIcon(props: {
     iconSize,
     hideRemainLabel = false,
     bareIcon = false,
+    isLeaving = false,
   } = props;
   const effectRef = React.useRef(effect);
   effectRef.current = effect;
@@ -375,6 +382,16 @@ export function EffectIcon(props: {
       show && remaining > 0 ? formatDurationCompact(remaining / 1000) : "";
     const color = remaining <= 5000 ? "#ffcc66" : "#e8e8e8";
     const painted = paintedRef.current;
+    // For themes: how much of the effect is left, 0-1. Rounded, so a long one rarely repaints.
+    const full = Math.max(ef.duration || 0, peakRemainRef.current, remaining);
+    const left = ends > 0 ? (remaining / full).toFixed(2) : "1";
+    if (wrapRef.current && painted.left !== left) {
+      painted.left = left;
+      wrapRef.current.style.setProperty("--fx-left", left);
+    }
+    if (wrapRef.current && activeTheme().UnitVitals) {
+      ringRef.current = syncRing(wrapRef.current, ringRef.current, ends, full);
+    }
     const label = labelRef.current;
     if (label) {
       if (painted.text !== text) {
@@ -402,6 +419,17 @@ export function EffectIcon(props: {
     paintItemContainerIcon(el, effect.skin, iconSize, {
       bare: bareIcon,
     });
+    // A theme's cut out art takes the stock image's place; without one that stays.
+    const img = el.querySelector("img");
+    if (!img) return;
+    activeTheme()
+      .cutIconUrl?.(effect.skin)
+      .then((url) => {
+        img.style.cssText =
+          "display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated";
+        img.src = url;
+      })
+      .catch(() => undefined);
   };
 
   const hideTint = () => {
@@ -609,7 +637,10 @@ export function EffectIcon(props: {
     {
       ref: wrapRef,
       className:
-        `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : ""),
+        `comm-fx-icon ${hostClass}` +
+        (hideRemainLabel ? " is-dense" : "") +
+        (effect.debuff ? " is-debuff" : "") +
+        (isLeaving ? " is-leaving" : ""),
       "data-condition": effect.id,
       "data-entity": entityId,
       [INFO_SOURCE_ATTR]: clickable ? "" : undefined,
@@ -639,6 +670,7 @@ export function EffectIcon(props: {
         flex: "0 0 auto",
         cursor: clickable ? "pointer" : "help",
         pointerEvents: "auto",
+        "--fx-size": `${iconSize}px`,
       },
     },
     e("div", {

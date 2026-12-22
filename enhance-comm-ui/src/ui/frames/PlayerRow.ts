@@ -4,6 +4,7 @@ import { classColors } from "../../lib/colors";
 import { ObservedUnit } from "../chrome/ObservedUnit";
 import { FrameDummy } from "../chrome/FrameDummy";
 import type { EntityLike } from "../../host/globals";
+import { activeTheme } from "../../themes";
 
 /** Shared chrome size for playerFrame + targetFrame PositionedPanels. */
 export const UNIT_FRAME_STYLE: Record<string, any> = {
@@ -39,6 +40,19 @@ export type PlayerFrameProps = {
 export function PlayerFrame(props: PlayerFrameProps): any {
   const { observing, aggroMobs = [], layoutEdit } = props;
   const phone = props.compact === true;
+
+  const ThemedFrame = activeTheme().PlayerFrame;
+  if (observing && ThemedFrame && !phone) {
+    return e(ThemedFrame, {
+      key: `obs-${String(observing.id)}`,
+      entity: observing,
+      aggroCount: aggroMobs.length,
+      onOpen: () => {
+        setXTarget(observing);
+        props.setSelectedEntity(String(observing.id));
+      },
+    });
+  }
 
   if (observing) {
     return e(ObservedUnit, {

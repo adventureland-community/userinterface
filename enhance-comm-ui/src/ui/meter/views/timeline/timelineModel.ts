@@ -30,6 +30,13 @@ export const TL_PPS_MIN = 16;
 export const TL_PPS_MAX = 176;
 export const TL_ZOOM_STEP = 1.12;
 
+/**
+ * Live track width / follow pad grow in steps this wide. The widths are CSS
+ * vars on the timeline root, and a var change restyles every block under it
+ * (~27ms/frame at ~1.8k nodes); stepping makes that once per ~3s, not per frame.
+ */
+export const TL_GROW_STEP_PX = 256;
+
 /** Hide duration bars thinner than this (avoids 1–2px shimmer slivers). */
 export const TL_BAR_MIN_PX = 4;
 /** Gap so clipped same-skill CD bars do not touch / read as one strip. */
@@ -75,9 +82,16 @@ export const TL_ICON_Z = 10000;
  */
 export type TlFilter = "all" | "cds" | "debuffs" | "buffs" | "gear";
 
-export type TlCat = "cast" | "buff" | "debuff" | "gear";
+/**
+ * `cast`: attack and skills on its cooldown, which never overlap. `skill`: every other skill, so a
+ * 3s taunt does not pile on 1.2s cleaves over the attacks. `aura`: a buff of a minute or more.
+ */
+export type TlCat = "cast" | "skill" | "buff" | "debuff" | "aura" | "gear";
 
-export const TL_CAT_ORDER: TlCat[] = ["cast", "buff", "debuff", "gear"];
+export const TL_CAT_ORDER: TlCat[] = ["cast", "skill", "buff", "debuff", "aura", "gear"];
+
+/** A buff at least this long (predicted, else seen so far) goes to the aura lane. */
+export const TL_LONG_BUFF_SEC = 60;
 
 export type TimelineBlock = {
   kind: "condition" | "cast" | "death" | "gear";
@@ -97,6 +111,10 @@ export type TimelineBlock = {
   startedAtMs?: number;
   isOpen?: boolean;
   condKind?: "buff" | "debuff";
+  /** Buff of TL_LONG_BUFF_SEC+ — drawn on the aura sub-lane. */
+  isLong?: boolean;
+  /** Cast with its own cooldown (not attack-share) — drawn on the skill sub-lane. */
+  isSkill?: boolean;
   source: string;
   actorId: string;
   /** Gear swap — equipped slot name (mainhand, chest, …). */
@@ -123,17 +141,19 @@ export type TimelineLane = {
 
 export function blockCat(b: TimelineBlock): TlCat | "death" {
   if (b.kind === "death") return "death";
-  if (b.kind === "cast") return "cast";
+  if (b.kind === "cast") return b.isSkill ? "skill" : "cast";
   if (b.kind === "gear") return "gear";
   if (b.condKind === "debuff") return "debuff";
-  return "buff";
+  return b.isLong ? "aura" : "buff";
 }
 
 export function laneCatsFromBlocks(blocks: TimelineBlock[]): TlCat[] {
   const seen: Record<TlCat, boolean> = {
     cast: false,
+    skill: false,
     buff: false,
     debuff: false,
+    aura: false,
     gear: false,
   };
   for (let i = 0; i < blocks.length; i++) {

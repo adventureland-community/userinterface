@@ -1,7 +1,9 @@
 import { e, getReact } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
-import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { TYPE } from "../../lib/typeScale";
+import { useLeavingEffects } from "../hooks/useLeavingEffects";
 import { EffectIcon } from "./EffectIcon";
+import { EffectsOverflow } from "./EffectsOverflow";
 import {
   buildEntityEffects,
   stabilizeEffectOrder,
@@ -45,10 +47,6 @@ export function SharedPartyEffects(props: {
   const stabilized = stabilizeEffectOrder(collected, orderIdsRef.current);
   orderIdsRef.current = stabilized.orderIds;
   const entries = stabilized.effects;
-  if (!entries.length) {
-    orderIdsRef.current = [];
-    return null;
-  }
   const iconSize =
     typeof props.iconSize === "number" && props.iconSize > 0
       ? props.iconSize
@@ -59,7 +57,10 @@ export function SharedPartyEffects(props: {
     maxVisible > 0 && entries.length > maxVisible
       ? entries.length - maxVisible
       : 0;
-  const shown = overflow > 0 ? entries.slice(0, maxVisible) : entries;
+  const shown = useLeavingEffects(
+    overflow > 0 ? entries.slice(0, maxVisible) : entries,
+  );
+  if (!shown.length) return null;
   const hidden = overflow > 0 ? entries.slice(maxVisible) : [];
   const overflowTitle = hidden
     .map((ef) => {
@@ -86,7 +87,7 @@ export function SharedPartyEffects(props: {
         pointerEvents: "none",
       },
     },
-    ...shown.map((ef) => {
+    ...shown.map(({ effect: ef, leftAt }) => {
       // Host class is effect-id only — switching which member "owns" the
       // longest remaining must not change rid/hostClass (that would wipe paint).
       const hostClass = `comm-fx-shared-${ef.id}`.replace(
@@ -99,34 +100,16 @@ export function SharedPartyEffects(props: {
         hostClass,
         entity: ef.entity,
         iconSize,
+        isLeaving: leftAt != null,
       });
     }),
-    overflow > 0
-      ? e(
-          "div",
-          {
-            className: "comm-fx-overflow",
-            title: overflowTitle,
-            style: {
-              flex: "0 0 auto",
-              minWidth: `${Math.max(22, iconSize - 4)}px`,
-              height: `${iconSize}px`,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background: "rgba(20,20,20,0.9)",
-              border: "1px solid #555",
-              color: "#ccc",
-              fontSize: TYPE.countBadge,
-              lineHeight: 1,
-              ...PIXEL_TEXT,
-              cursor: "default",
-              boxSizing: "border-box",
-              pointerEvents: "auto",
-            },
-          },
-          `+${overflow}`,
-        )
-      : null,
+    e(EffectsOverflow, {
+      key: "overflow",
+      title: overflowTitle,
+      hiddenCount: overflow,
+      effects: entries,
+      iconSize,
+      fontSize: TYPE.countBadge,
+    }),
   );
 }

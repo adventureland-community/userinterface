@@ -1,0 +1,88 @@
+import type { EntityLike } from '../host/globals';
+import type { TextNodeLike } from '../host/nameplateStyle';
+import type { CombatTextPrefs } from '../lib/combatTextSettings';
+import type { VitalsColumnProps } from '../ui/chrome/VitalsColumn';
+import type { TThemeId } from './const/theme';
+
+/**
+ * What a theme may replace. Every part is optional, and what it leaves out keeps the ECU look.
+ * To add a theme: a folder here, its id in `const/theme.ts`, its object in `index.ts`.
+ */
+export type TTheme = {
+  id: TThemeId;
+  label: string;
+  help: string;
+  /** scope every rule to `html[data-ecu-theme='<id>']`, or to classes only this theme renders */
+  styles?: string;
+  /** name row and HP / MP bars of unit frames, roster, enemies, bosses and threat */
+  UnitVitals?: (props: VitalsColumnProps) => any;
+  /** name at the top of the paperdoll */
+  PaperdollTitle?: (props: { entity: EntityLike; name: string }) => any;
+  /** HP, MP and XP of the paperdoll */
+  PaperdollBars?: (props: { entity: EntityLike; maxXp?: number }) => any;
+  /** the character itself, beside its gear in the paperdoll */
+  PaperdollFigure?: (props: { entity: EntityLike }) => any;
+  /** heading of the paperdoll's comparison with the watched character */
+  PaperdollVersus?: (props: { entity: EntityLike; watching: EntityLike }) => any;
+  /** the watched character's frame, in place of ECU's bars (not on a phone) */
+  PlayerFrame?: (props: TPlayerFrameProps) => any;
+  /** inside of a character's button in the bottom strip */
+  CharacterHud?: (props: TCharacterHudProps) => any;
+  /** how long an ended buff or debuff stays, as `.is-leaving`, for its exit animation */
+  effectExitMs?: number;
+  /** SVG for the bottom-right buttons, by kind (`center`, `bag`, ...); the rest keep ECU's */
+  actionIcons?: Record<string, string>;
+  /** a character's face for meters and their tooltips, by id; ECU's icon when absent */
+  faceHtml?: (id: string, size: number, who: { ctype?: string; name?: string }) => string;
+  /** The target frame steps aside while the boss bar shows the same unit */
+  hideBossTarget?: boolean;
+  /** image address of a skin's icon without its black backdrop; rejects when there is none */
+  cutIconUrl?: (skin: string) => Promise<string>;
+  combatText?: TCombatTextTheme;
+  nameplate?: TNameplateTheme;
+};
+
+/** Names over the heads on the map */
+export type TNameplateTheme = {
+  /** stock measures the name in this font */
+  fontFamily: () => string;
+  /** restyles a fresh stock `name_tag`; called again for the same one after a zoom */
+  dressNameplate: (root: TextNodeLike, owner: { ctype?: string; isOwn: boolean }) => void;
+};
+
+export type TRosterCharacter = {
+  name: string;
+  level?: number;
+  ctype?: string;
+  skin?: string;
+  cx?: any;
+  rip?: boolean;
+  /** the server it is on, e.g. US III */
+  server: string;
+  isOnOtherServer: boolean;
+};
+
+export type TCharacterHudProps = {
+  character: TRosterCharacter;
+  /** missing while the character is out of sight: the roster carries no HP */
+  entity?: EntityLike;
+  isFocused: boolean;
+  /** ends of the strip, where the watched character leads */
+  isFirst: boolean;
+  isLast: boolean;
+};
+
+/** How combat text differs from ECU's; outlines, rims and game icons are the same in every theme */
+export type TCombatTextTheme = {
+  /** the user's prefs, with the theme's own defaults where they were left alone */
+  themePrefs: (prefs: CombatTextPrefs) => CombatTextPrefs;
+  fontFamily: () => string;
+  clampScale: (scale: number, message: string) => number;
+};
+
+export type TPlayerFrameProps = {
+  entity: EntityLike;
+  /** mobs that have the character as their target */
+  aggroCount: number;
+  onOpen: () => void;
+};

@@ -3,6 +3,7 @@ import { getReact, e } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
 import type { ControlState } from "../../lib/controlState";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { activeTheme } from "../../themes";
 import {
   controlCooltipHandlers,
   controlCooltipHtml,
@@ -16,25 +17,48 @@ export type ControlBadgeProps = {
   iconSize?: number;
   /** Tighter padding + smaller label (party chips). */
   compact?: boolean;
+  /** Only the icon, to sit inside another badge. */
+  bare?: boolean;
   /** Owner entity — fear pools / CC remaining. */
   entity?: EntityLike | null;
   /** Mobs on this unit — fear overflow context. */
   aggroMobs?: EntityLike[];
 };
 
-function ControlIcon(props: { state: ControlState; iconSize: number }): any {
+function ControlIcon(props: {
+  state: ControlState;
+  iconSize: number;
+  bare: boolean;
+}): any {
   const React = getReact();
   const ref = React.useRef(null);
-  const { state, iconSize } = props;
+  const { state, iconSize, bare } = props;
 
   React.useEffect(() => {
     const el = ref.current as HTMLElement | null;
     if (!el) return;
-    paintItemContainerIcon(el, state.skin, iconSize);
-    return () => {
-      if (el) el.innerHTML = "";
+    let alive = true;
+    const paintStock = () => {
+      if (alive) paintItemContainerIcon(el, state.skin, iconSize, { bare });
     };
-  }, [state.skin, state.label, iconSize]);
+    const cut = bare ? activeTheme().cutIconUrl : undefined;
+    if (cut) {
+      cut(state.skin)
+        .then((url) => {
+          if (!alive) return;
+          const img = document.createElement("img");
+          img.src = url;
+          img.alt = state.label;
+          img.style.cssText = `display:block;width:${iconSize}px;height:${iconSize}px;object-fit:contain;image-rendering:pixelated`;
+          el.replaceChildren(img);
+        })
+        .catch(paintStock);
+    } else paintStock();
+    return () => {
+      alive = false;
+      el.innerHTML = "";
+    };
+  }, [state.skin, state.label, iconSize, bare]);
 
   return e("div", {
     ref,
@@ -59,6 +83,7 @@ export function ControlBadge(props: ControlBadgeProps): any {
   const {
     states,
     compact = false,
+    bare = false,
     entity = null,
     aggroMobs = [],
   } = props;
@@ -110,7 +135,8 @@ export function ControlBadge(props: ControlBadgeProps): any {
             "comm-ctrl-badge" +
             (state.kind === "fear"
               ? ` is-fear is-${state.level}`
-              : ` is-hardcc is-${state.id}`),
+              : ` is-hardcc is-${state.id}`) +
+            (bare ? " is-bare" : ""),
           onMouseEnter: tipHandlers.onMouseEnter,
           onMouseMove: tipHandlers.onMouseMove,
           onMouseLeave: tipHandlers.onMouseLeave,
@@ -119,10 +145,10 @@ export function ControlBadge(props: ControlBadgeProps): any {
             alignItems: "center",
             gap: tight ? "3px" : "5px",
             flex: "0 0 auto",
-            padding: tight ? "1px 4px 1px 2px" : "2px 8px 2px 3px",
+            padding: bare ? 0 : tight ? "1px 4px 1px 2px" : "2px 8px 2px 3px",
             boxSizing: "border-box",
-            background: state.background,
-            border: `${tight ? 1 : 2}px solid ${state.border}`,
+            background: bare ? "none" : state.background,
+            border: bare ? 0 : `${tight ? 1 : 2}px solid ${state.border}`,
             color: state.color,
             fontSize: tight ? TYPE.micro : TYPE.badge,
             lineHeight: 1,
@@ -132,19 +158,21 @@ export function ControlBadge(props: ControlBadgeProps): any {
             maxHeight: "100%",
           },
         },
-        e(ControlIcon, { state, iconSize }),
-        e(
-          "span",
-          {
-            style: {
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              maxWidth: tight ? "5.5em" : "8em",
-            },
-          },
-          state.label,
-        ),
+        e(ControlIcon, { state, iconSize, bare }),
+        bare
+          ? null
+          : e(
+              "span",
+              {
+                style: {
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  maxWidth: tight ? "5.5em" : "8em",
+                },
+              },
+              state.label,
+            ),
       );
     }),
   );

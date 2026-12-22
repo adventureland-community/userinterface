@@ -432,29 +432,55 @@ function snapshotRows(
   entities: EntityLike[],
 ): MeterResult {
   if (mode === "pdps") {
-    const players = playersList(entities)
-      .filter((p) => (p.pdps || 0) > 0)
-      .sort((a, b) => (b.pdps || 0) - (a.pdps || 0));
-    let max = 0;
-    for (let i = 0; i < players.length; i++) {
-      max = Math.max(max, players[i].pdps || 0);
+    // The server counts pdps within a party, so players are only compared with their party.
+    const parties = new Map<string, EntityLike[]>();
+    for (const p of playersList(entities)) {
+      if (!((p.pdps || 0) > 0)) continue;
+      const party = p.party || p.name || String(p.id);
+      const members = parties.get(party) || [];
+      members.push(p);
+      parties.set(party, members);
     }
+    const sumOf = (members: EntityLike[]) =>
+      members.reduce((sum, p) => sum + (p.pdps || 0), 0);
+    const ordered = Array.from(parties.entries()).sort((a, b) => sumOf(b[1]) - sumOf(a[1]));
+    const label = (value: number) =>
+      value.toLocaleString(undefined, { maximumFractionDigits: 0 });
     const rows: RankedRow[] = [];
-    for (let i = 0; i < players.length; i++) {
-      const p = players[i];
-      const value = p.pdps || 0;
+    for (const [party, members] of ordered) {
+      members.sort((a, b) => (b.pdps || 0) - (a.pdps || 0));
+      const sum = sumOf(members);
+      const max = members[0].pdps || 1;
       rows.push({
-        id: String(p.id),
-        name: p.name || String(p.id),
-        ctype: p.ctype,
-        value,
+        id: `__party__${party}`,
+        name: `${party}'s party`,
+        value: sum,
         rate: null,
-        pct: max > 0 ? value / max : 0,
-        barMax: max || 1,
-        barValue: value,
+        pct: 1,
+        barMax: sum || 1,
+        barValue: sum,
         primary: "total",
-        label: value.toLocaleString(undefined, { maximumFractionDigits: 0 }),
+        label: label(sum),
         kind: "player",
+        party,
+      });
+      members.forEach((p, i) => {
+        const value = p.pdps || 0;
+        rows.push({
+          id: String(p.id),
+          name: p.name || String(p.id),
+          ctype: p.ctype,
+          value,
+          rate: null,
+          pct: value / max,
+          barMax: max,
+          barValue: value,
+          primary: "total",
+          label: label(value),
+          kind: "player",
+          rank: i + 1,
+          party,
+        });
       });
     }
     return { kind: "ranked", rows };

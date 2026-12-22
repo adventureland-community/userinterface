@@ -6,6 +6,7 @@ import { activeBosses, findEntity } from "../../queries/entities";
 import { ObservedUnit } from "../chrome/ObservedUnit";
 import { FrameDummy } from "../chrome/FrameDummy";
 import type { EntityLike } from "../../host/globals";
+import { activeTheme } from "../../themes";
 import { buildHpThresholdMarks } from "../../instance/monsterSpawns";
 
 /** Rolling TTK from damage landed on this boss (10s window), or null. */
@@ -68,6 +69,13 @@ const STACK_STYLE: Record<string, any> = {
  * Mechanic chips live on instance cards; ability CDs on the timeline.
  */
 export function BossBarPanel(props: BossBarPanelProps): any {
+  const themed = !!activeTheme().UnitVitals;
+  // ECU's thin boss bar has no room for MP.
+  const showMp = themed;
+  // The panel scrolls, so it would cut off the outlines of themed icons and plates.
+  const stackStyle = themed
+    ? { ...STACK_STYLE, boxSizing: "border-box", padding: "2px 4px 4px" }
+    : STACK_STYLE;
   const bosses = sortBosses(
     activeBosses(props.entities),
     props.observing && props.observing.id != null
@@ -83,12 +91,12 @@ export function BossBarPanel(props: BossBarPanelProps): any {
     if (!props.layoutEdit) return null;
     return e(
       "div",
-      { style: STACK_STYLE },
+      { style: stackStyle },
       e(FrameDummy, {
         label: "Boss",
         sampleName: "Cooperative Boss",
         hpColor: "#8a2a2a",
-        showMp: false,
+        showMp,
         showEffectsPlaceholder: true,
         showAggroInBar: true,
       }),
@@ -128,7 +136,7 @@ export function BossBarPanel(props: BossBarPanelProps): any {
           entity: boss,
           hpColor: onMe ? "#d43838" : "#c42a2a",
           fontSize: "22px",
-          showMp: false,
+          showMp,
           showEffects: true,
           // Name · TTK · … · buffs · aggro · HP% (bare icons, no under-timers).
           effectsBeside: true,
@@ -138,6 +146,7 @@ export function BossBarPanel(props: BossBarPanelProps): any {
           midLabel: bossTtkLabel(boss),
           trailing: getPercent(ratio, 1),
           aggroLabel,
+          aggroCtype: findEntity(props.entities, boss.target)?.ctype,
           aggroHot: onMe,
           hpThresholdMarks: marks.length ? marks : undefined,
           onSelect: (id: string) => {
@@ -149,5 +158,5 @@ export function BossBarPanel(props: BossBarPanelProps): any {
     );
   }
 
-  return e("div", { style: STACK_STYLE }, ...rows);
+  return e("div", { style: stackStyle }, ...rows);
 }

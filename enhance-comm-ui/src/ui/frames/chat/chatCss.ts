@@ -941,7 +941,24 @@ export const CHAT_PANEL_CSS = `
   font-size: 12px;
 }
 ` +
-  phoneShellExpandCss("chat", "ecu-chat-shell-expanded", ".ecu-chat");
+  phoneShellExpandCss("chat", "ecu-chat-shell-expanded", ".ecu-chat") +
+  `
+/* Desktop expand: the chat window, large over the game, until restored. */
+[data-panel="chat"].ecu-chat-shell-wide {
+  position: fixed !important;
+  left: 12vw !important;
+  right: 12vw !important;
+  top: 8vh !important;
+  bottom: 14vh !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  transform: none !important;
+  z-index: 470 !important;
+}
+[data-panel="chat"].ecu-chat-shell-wide .ecu-chat { height: 100%; min-height: 0; }
+`
 
 let injected = false;
 
