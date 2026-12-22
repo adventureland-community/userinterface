@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.21.1
+// @version      0.21.2
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -4139,12 +4139,18 @@ var EnhanceCommUI = (() => {
   var PANEL_CATALOG = {
     players: {
       label: "Players",
+      closable: true,
       framePersist: "w",
       autoSize: "default-on"
     },
-    enemies: { label: "Enemies", autoSize: "opt-in", emptyWhen: "enemies" },
-    serverInfo: { label: "Server info", framePersist: "none" },
-    mapInfo: { label: "Map info", framePersist: "none" },
+    enemies: {
+      label: "Enemies",
+      closable: true,
+      autoSize: "opt-in",
+      emptyWhen: "enemies"
+    },
+    serverInfo: { label: "Server info", closable: true, framePersist: "none" },
+    mapInfo: { label: "Map info", closable: true, framePersist: "none" },
     paperdoll: { label: "Paperdoll" },
     buffInfo: { label: "Buff info", autoSize: "default-on" },
     itemInfo: { label: "Item info", autoSize: "default-on" },
@@ -9676,6 +9682,20 @@ ${fightHoverTip(src)}`
     }
   ];
   var CHANGELOG = [
+    {
+      id: "0.21.2",
+      title: "0.21.2",
+      date: "2026-12-22",
+      summary: "Players, Enemies, Server Info, and Map Info can now be closed and reopened like other HUD panels.",
+      highlights: [
+        {
+          label: "Closable core HUD panels",
+          detail: "Players, Enemies, Server Info, and Map Info now have an \xD7 close button and can be hidden or reopened from Layout.",
+          kind: "improve"
+        }
+      ],
+      items: []
+    },
     {
       id: "0.21.1",
       title: "0.21.1",
@@ -35649,8 +35669,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.21.1" : "unknown";
-    const builtAt = true ? "2026-12-19T20:55:39.090Z" : "unknown";
+    const version = true ? "0.21.2" : "unknown";
+    const builtAt = true ? "2026-12-22T20:36:50.677Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,

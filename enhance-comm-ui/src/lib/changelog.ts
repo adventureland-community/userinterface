@@ -118,6 +118,22 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.21.2",
+    title: "0.21.2",
+    date: "2026-12-22",
+    summary:
+      "Players, Enemies, Server Info, and Map Info can now be closed and reopened like other HUD panels.",
+    highlights: [
+      {
+        label: "Closable core HUD panels",
+        detail:
+          "Players, Enemies, Server Info, and Map Info now have an × close button and can be hidden or reopened from Layout.",
+        kind: "improve",
+      },
+    ],
+    items: [],
+  },
+  {
     id: "0.21.1",
     title: "0.21.1",
     date: "2026-12-19",

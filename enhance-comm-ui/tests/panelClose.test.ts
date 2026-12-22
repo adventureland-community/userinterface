@@ -44,7 +44,7 @@ describe("panel chrome close", () => {
     assert.equal(panelCloseKind("paperdoll", deps()), "none");
     assert.equal(panelCloseKind("buffInfo", deps()), "none");
     assert.equal(panelCloseKind("itemInfo", deps()), "none");
-    assert.equal(panelHasChromeClose("players", deps()), false);
+    assert.equal(panelHasChromeClose("toggles", deps()), false);
   });
 
   it("paperdoll chrome close is available while an entity is selected", () => {
@@ -52,6 +52,13 @@ describe("panel chrome close", () => {
       panelHasChromeClose("paperdoll", deps({ selectedEntity: "Hero" })),
       true,
     );
+  });
+
+  it("players, enemies, server info, and map info are visibility-closable", () => {
+    assert.equal(panelCloseKind("players", deps()), "visibility");
+    assert.equal(panelCloseKind("enemies", deps()), "visibility");
+    assert.equal(panelCloseKind("serverInfo", deps()), "visibility");
+    assert.equal(panelCloseKind("mapInfo", deps()), "visibility");
   });
 
   it("player and target frames are visibility-closable", () => {

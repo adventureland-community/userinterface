@@ -66,12 +66,18 @@ export type ResolvedPanelDef = {
 export const PANEL_CATALOG: Record<PanelId, PanelDef> = {
   players: {
     label: "Players",
+    closable: true,
     framePersist: "w",
     autoSize: "default-on",
   },
-  enemies: { label: "Enemies", autoSize: "opt-in", emptyWhen: "enemies" },
-  serverInfo: { label: "Server info", framePersist: "none" },
-  mapInfo: { label: "Map info", framePersist: "none" },
+  enemies: {
+    label: "Enemies",
+    closable: true,
+    autoSize: "opt-in",
+    emptyWhen: "enemies",
+  },
+  serverInfo: { label: "Server info", closable: true, framePersist: "none" },
+  mapInfo: { label: "Map info", closable: true, framePersist: "none" },
   paperdoll: { label: "Paperdoll" },
   buffInfo: { label: "Buff info", autoSize: "default-on" },
   itemInfo: { label: "Item info", autoSize: "default-on" },
