@@ -118,39 +118,55 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "0.21.2",
-    title: "0.21.2",
-    date: "2026-12-20",
+    id: "0.21.3",
+    title: "0.21.3",
+    date: "2026-12-22",
     summary:
-      "Combat text polish — class-colored digs, true AoE compact packs, heals that sit above the spray.",
+      "Combat text rework — separate AoE skill packs from AoE crowd farming, plus Own spot motion, skill icons, and per-debuff toggles.",
     highlights: [
       {
-        label: "Class-colored hits",
+        label: "AoE skills vs. AoE crowd farming",
         detail:
-          "Your party's digs use the attacker's class color; mob hits stay white so sprays stay readable.",
+          "Configure true AoE skills (cleave, shadowstrike, explosion/splash, 3-Shot/5-Shot/Fan of Knives volleys) independently from crowd damage grouping (Off, Clump radius, or By mob type).",
         kind: "feature",
       },
       {
-        label: "Compact AoE packs",
+        label: "Class-colored hits & Own spot motion",
         detail:
-          "Cleave / aoe hits and each explosion or blast splash fold into one pack total per attack. A 3shot / 5shot volley never merges across arrows. Toggle under Settings → Drawings → Combat text → AoE blasts.",
-        kind: "improve",
+          "Party hits use the attacker's class color while mob hits stay white. Choose between Fountain arc or non-overlapping Own spot motion.",
+        kind: "feature",
       },
       {
-        label: "Heal layering",
+        label: "Skill icons, burn accumulator & debuff toggles",
         detail:
-          "Heal floats draw above ordinary digs so +HP is not buried under damage fountains.",
-        kind: "fix",
+          "Show game skill icons (and optional skill names), keep burn totals under entity feet until expiry, and pick which debuffs appear in combat text.",
+        kind: "improve",
       },
     ],
     items: [
       {
-        label: "Crit & burn",
+        label: "Heal layering & crit watermark",
         detail:
-          "Crits keep the gradient number with a 2X backdrop. Burn stays on the foot accumulator (running total + tick/intensity); when it ends the total pops once overhead and the foot clears.",
+          "Heal floats layer above damage sprays with source icons/sparkles; crits keep a gradient with a configurable 2X backdrop.",
         kind: "improve",
       },
     ],
+  },
+  {
+    id: "0.21.2",
+    title: "0.21.2",
+    date: "2026-12-22",
+    summary:
+      "Players, Enemies, Server Info, and Map Info can now be closed and reopened like other HUD panels.",
+    highlights: [
+      {
+        label: "Closable core HUD panels",
+        detail:
+          "Players, Enemies, Server Info, and Map Info now have an × close button and can be hidden or reopened from Layout.",
+        kind: "improve",
+      },
+    ],
+    items: [],
   },
   {
     id: "0.21.1",
