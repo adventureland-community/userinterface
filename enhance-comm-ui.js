@@ -32253,32 +32253,36 @@ html.ecu-phone-dock-on #${HOST_ID4} {
 
   // src/ui/chrome/UnitPortrait.ts
   function UnitPortrait(props) {
+    const React = getReact();
     const { entity, size = 38 } = props;
     const isMonster = entity.type === "monster";
     const mtype = isMonster ? entity.mtype : void 0;
-    const isHumanoidMob = !!mtype && isHumanoid(mtype);
-    const html = mtype && !isHumanoidMob ? monsterPortraitHtml(mtype, size) : characterPortraitHtml(
-      {
-        skin: isHumanoidMob ? mtype : entity.skin,
-        cx: entity.cx,
-        rip: !!entity.rip
-      },
-      size
+    const isWhole = !!mtype && !isHumanoid(mtype);
+    const skin = mtype != null ? mtype : entity.skin;
+    const cxKey = entity.cx ? JSON.stringify(entity.cx) : "";
+    const rip = !!entity.rip;
+    const html = React.useMemo(
+      () => isWhole ? monsterPortraitHtml(mtype, size) : characterPortraitHtml({ skin, cx: entity.cx, rip }, size),
+      [isWhole, mtype, skin, cxKey, rip, size]
     );
     if (!html) return null;
     const accent = resolveClassColor(entity.ctype, "#5b5e66");
     return e("div", {
-      className: "ecu-unit-portrait",
+      className: `ecu-unit-portrait${isWhole ? " is-monster" : ""}`,
       style: {
         flex: "0 0 auto",
         width: `${size}px`,
         height: `${size}px`,
         position: "relative",
         overflow: "hidden",
-        display: "flex",
-        alignItems: mtype && !isHumanoidMob ? "flex-end" : "flex-start",
-        justifyContent: "center",
-        background: "rgba(0, 0, 0, 0.7)",
+        lineHeight: 0,
+        imageRendering: "pixelated",
+        ...isWhole ? {
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "center"
+        } : { display: "block" },
+        background: `linear-gradient(160deg, ${accent}55, rgba(0, 0, 0, 0.8) 75%)`,
         border: `1px solid ${accent}`,
         borderRadius: "2px",
         boxSizing: "border-box",
@@ -40862,7 +40866,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-22T21:07:19.003Z" : "unknown";
+    const builtAt = true ? "2026-12-22T21:16:28.677Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
