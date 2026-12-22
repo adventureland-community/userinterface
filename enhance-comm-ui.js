@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.21.2
+// @version      0.22.0
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -546,6 +546,14 @@ var EnhanceCommUI = (() => {
   function startTick(cb) {
     return subscribeTick(cb);
   }
+
+  // src/lib/serverClock.ts
+  var offsetMs = 0;
+  function noteServerTime(serverTime) {
+    if (typeof serverTime === "number" && serverTime > 0) offsetMs = serverTime - Date.now();
+  }
+  var toServerMs = (localMs) => localMs + offsetMs;
+  var serverNow = () => toServerMs(Date.now());
 
   // src/host/mail/merge.ts
   function cloneRow(m) {
@@ -1182,7 +1190,8 @@ var EnhanceCommUI = (() => {
   var gameResponseCh = createChannel();
   var lootCh = createChannel();
   var uiCh = createChannel();
-  var lastSocketId = null;
+  var monstersCh = createChannel();
+  var lastSocket = null;
   var hubStarted = false;
   var pollTimer = null;
   function onDeath(data) {
@@ -1309,6 +1318,9 @@ var EnhanceCommUI = (() => {
       raw: data
     });
   }
+  function onEntities(data) {
+    if (Array.isArray(data == null ? void 0 : data.monsters)) monstersCh.emit(data.monsters);
+  }
   function onChatLog(data) {
     if (!data) return;
     pushAmbientChat({
@@ -1347,11 +1359,14 @@ var EnhanceCommUI = (() => {
       String(data.message)
     );
   }
+  function onServerInfo(data) {
+    noteServerTime(data && data.schedule && data.schedule.server_time);
+  }
   function maybeResubscribe() {
     const socket = getSocket();
     if (!socket || !socket.id) return;
-    if (socket.id === lastSocketId) return;
-    lastSocketId = socket.id;
+    if (socket === lastSocket) return;
+    lastSocket = socket;
     socket.on("death", onDeath);
     socket.on("hit", onHit);
     socket.on("action", onAction);
@@ -1359,11 +1374,13 @@ var EnhanceCommUI = (() => {
     socket.on("game_response", onGameResponse);
     socket.on("loot", onLoot);
     socket.on("ui", onUi);
+    socket.on("entities", onEntities);
     socket.on("chat_log", onChatLog);
     socket.on("game_chat_log", onGameChatLog);
     socket.on("game_chat", onGameChat);
     socket.on("pm", onPm);
     socket.on("partym", onPartym);
+    socket.on("server_info", onServerInfo);
   }
   var onKill = killCh.subscribe;
   var onDamage = damageCh.subscribe;
@@ -1372,6 +1389,7 @@ var EnhanceCommUI = (() => {
   var onGameResponseSubscribe = gameResponseCh.subscribe;
   var onLootSubscribe = lootCh.subscribe;
   var onUiSubscribe = uiCh.subscribe;
+  var onMonsters = monstersCh.subscribe;
   function startSocketHub() {
     if (hubStarted) {
       return () => {
@@ -1386,7 +1404,7 @@ var EnhanceCommUI = (() => {
         pollTimer = null;
       }
       hubStarted = false;
-      lastSocketId = null;
+      lastSocket = null;
     };
   }
 
@@ -2098,6 +2116,12 @@ var EnhanceCommUI = (() => {
     const mapped = HIT_SOURCE_TO_G[source.toLowerCase()];
     return mapped || source;
   }
+  function sharesAttackCooldown(source) {
+    var _a, _b, _c;
+    const id = canonicalAbilityId(source || "attack");
+    if (id === "attack") return true;
+    return ((_c = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[id]) == null ? void 0 : _c.share) === "attack";
+  }
   function attackMsFromFrequency(frequency) {
     if (typeof frequency !== "number" || !(frequency > 0)) return void 0;
     return Math.round(1e3 / frequency);
@@ -2218,6 +2242,12 @@ var EnhanceCommUI = (() => {
     const G = getG();
     const def = ((_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[gid]) || ((_b = G == null ? void 0 : G.conditions) == null ? void 0 : _b[key]);
     return !!(def && def.debuff);
+  }
+  function isConditionShownByClient(key) {
+    var _a, _b;
+    const G = getG();
+    const def = ((_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[canonicalAbilityId(key)]) || ((_b = G == null ? void 0 : G.conditions) == null ? void 0 : _b[key]);
+    return !!(def == null ? void 0 : def.ui);
   }
   function conditionKind(key) {
     return isConditionDebuff(key) ? "debuff" : "buff";
@@ -4124,14 +4154,14 @@ var EnhanceCommUI = (() => {
     command: migrateCommandFrame,
     market: migrateMarketFrame
   };
-  function applyFrameMigrations(layout, defaults) {
+  function applyFrameMigrations(layout2, defaults) {
     const ids = Object.keys(FRAME_MIGRATIONS);
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       const migrate2 = FRAME_MIGRATIONS[id];
       const def = defaults[id];
       if (!migrate2 || !def) continue;
-      layout[id] = migrate2(layout[id], def);
+      layout2[id] = migrate2(layout2[id], def);
     }
   }
 
@@ -6414,7 +6444,7 @@ var EnhanceCommUI = (() => {
   }
   function getALServerTime(timeOffset) {
     const offset = parseInt(String(timeOffset != null ? timeOffset : 0), 10) || 0;
-    const dt = new Date(Date.now() + offset * 3600 * 1e3);
+    const dt = new Date(serverNow() + offset * 3600 * 1e3);
     return dt.getUTCHours().toString().padStart(2, "0") + ":" + dt.getUTCMinutes().toString().padStart(2, "0");
   }
 
@@ -8241,7 +8271,8 @@ ${fightHoverTip(src)}`
         id: a.id,
         name: a.name,
         value: actorMetric(a, metric),
-        color: classColors[a.ctype || ""] || "#666"
+        color: classColors[a.ctype || ""] || "#666",
+        ctype: a.ctype
       })).filter((s) => s.value > 0)
     };
   }
@@ -8778,27 +8809,52 @@ ${fightHoverTip(src)}`
   function snapshotRows(mode, entities) {
     var _a, _b;
     if (mode === "pdps") {
-      const players = playersList(entities).filter((p) => (p.pdps || 0) > 0).sort((a, b) => (b.pdps || 0) - (a.pdps || 0));
-      let max2 = 0;
-      for (let i = 0; i < players.length; i++) {
-        max2 = Math.max(max2, players[i].pdps || 0);
+      const parties = /* @__PURE__ */ new Map();
+      for (const p of playersList(entities)) {
+        if (!((p.pdps || 0) > 0)) continue;
+        const party = p.party || p.name || String(p.id);
+        const members = parties.get(party) || [];
+        members.push(p);
+        parties.set(party, members);
       }
+      const sumOf = (members) => members.reduce((sum, p) => sum + (p.pdps || 0), 0);
+      const ordered = Array.from(parties.entries()).sort((a, b) => sumOf(b[1]) - sumOf(a[1]));
+      const label = (value) => value.toLocaleString(void 0, { maximumFractionDigits: 0 });
       const rows2 = [];
-      for (let i = 0; i < players.length; i++) {
-        const p = players[i];
-        const value = p.pdps || 0;
+      for (const [party, members] of ordered) {
+        members.sort((a, b) => (b.pdps || 0) - (a.pdps || 0));
+        const sum = sumOf(members);
+        const max2 = members[0].pdps || 1;
         rows2.push({
-          id: String(p.id),
-          name: p.name || String(p.id),
-          ctype: p.ctype,
-          value,
+          id: `__party__${party}`,
+          name: `${party}'s party`,
+          value: sum,
           rate: null,
-          pct: max2 > 0 ? value / max2 : 0,
-          barMax: max2 || 1,
-          barValue: value,
+          pct: 1,
+          barMax: sum || 1,
+          barValue: sum,
           primary: "total",
-          label: value.toLocaleString(void 0, { maximumFractionDigits: 0 }),
-          kind: "player"
+          label: label(sum),
+          kind: "player",
+          party
+        });
+        members.forEach((p, i) => {
+          const value = p.pdps || 0;
+          rows2.push({
+            id: String(p.id),
+            name: p.name || String(p.id),
+            ctype: p.ctype,
+            value,
+            rate: null,
+            pct: value / max2,
+            barMax: max2,
+            barValue: value,
+            primary: "total",
+            label: label(value),
+            kind: "player",
+            rank: i + 1,
+            party
+          });
         });
       }
       return { kind: "ranked", rows: rows2 };
@@ -9538,14 +9594,14 @@ ${fightHoverTip(src)}`
       }
     }
   }
-  function underChipBuffMaxVisible(mode) {
+  function underChipBuffMaxVisible(mode, fullMax = PARTY_BUFF_DEFAULT_MAX) {
     switch (mode) {
       case "compact":
         return PARTY_BUFF_COMPACT_MAX;
       case "all":
       case "auto":
       case "observed":
-        return PARTY_BUFF_DEFAULT_MAX;
+        return fullMax;
       case "shared":
       case "off":
         return 0;
@@ -9682,6 +9738,81 @@ ${fightHoverTip(src)}`
     }
   ];
   var CHANGELOG = [
+    {
+      id: "0.22.0",
+      title: "0.22.0",
+      date: "2026-12-22",
+      summary: "Theme architecture starting with Cow Retro, plus configurable portraits on unit frames.",
+      highlights: [
+        {
+          label: "Themes & Cow Retro",
+          detail: "Settings \u2192 Comm UI \u2192 Theme switches between ECU and Cow Retro at once, backed by a capability- and token-based theme system for adding future themes cleanly.",
+          kind: "feature"
+        },
+        {
+          label: "Unit frame portraits",
+          detail: "Show or hide character and monster portraits per unit frame (Player, Target, Party, Enemies, Bosses) under Settings \u2192 Comm UI \u2014 works on both ECU and custom themes.",
+          kind: "feature"
+        },
+        {
+          label: "Cow Retro HUD & Paperdoll",
+          detail: "Slanted HP/MP bars, round buff/debuff rings, squad-style character strip, round minimap, custom font picker, and paperdoll character preview with weapon glow.",
+          kind: "feature"
+        }
+      ],
+      items: [
+        {
+          label: "Buff tooltip layering",
+          detail: "Buff and debuff tooltips now stay cleanly above buff icons and overflow popups on all themes.",
+          kind: "fix"
+        },
+        {
+          label: "Kills per minute in the background",
+          detail: "Also counts mobs that come and go while the hub tab is hidden or its drawing is paused.",
+          kind: "fix"
+        },
+        {
+          label: "Open menus stay on top",
+          detail: "The server list, search suggestions, and other open menus no longer hide behind panels.",
+          kind: "fix"
+        },
+        {
+          label: "Watched character highlight",
+          detail: "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
+          kind: "fix"
+        }
+      ]
+    },
+    {
+      id: "0.21.3",
+      title: "0.21.3",
+      date: "2026-12-22",
+      summary: "Combat text rework \u2014 separate AoE skill packs from AoE crowd farming, plus Own spot motion, skill icons, and per-debuff toggles.",
+      highlights: [
+        {
+          label: "AoE skills vs. AoE crowd farming",
+          detail: "Configure true AoE skills (cleave, shadowstrike, explosion/splash, 3-Shot/5-Shot/Fan of Knives volleys) independently from crowd damage grouping (Off, Clump radius, or By mob type).",
+          kind: "feature"
+        },
+        {
+          label: "Class-colored hits & Own spot motion",
+          detail: "Party hits use the attacker's class color while mob hits stay white. Choose between Fountain arc or non-overlapping Own spot motion.",
+          kind: "feature"
+        },
+        {
+          label: "Skill icons, burn accumulator & debuff toggles",
+          detail: "Show game skill icons (and optional skill names), keep burn totals under entity feet until expiry, and pick which debuffs appear in combat text.",
+          kind: "improve"
+        }
+      ],
+      items: [
+        {
+          label: "Heal layering & crit watermark",
+          detail: "Heal floats layer above damage sprays with source icons/sparkles; crits keep a gradient with a configurable 2X backdrop.",
+          kind: "improve"
+        }
+      ]
+    },
     {
       id: "0.21.2",
       title: "0.21.2",
@@ -12432,8 +12563,10 @@ ${fightHoverTip(src)}`
   // src/lib/combatTextSettings.ts
   var COMBAT_TEXT_BASE_SIZE_REF = 14;
   var COMBAT_TEXT_PREFS_CURRENT = {
+    motion: "fountain",
     baseSize: 10,
     alpha: 0.85,
+    fadeShare: 0.28,
     offTargetEnabled: false,
     offTargetSize: 0.65,
     offTargetAlpha: 0.55,
@@ -12443,13 +12576,34 @@ ${fightHoverTip(src)}`
     hideHitsThreshold: 0,
     mergeWindowMs: 340,
     clumpMerge: false,
+    crowdMode: "off",
+    crowdRadius: 48,
+    crowdMinMobs: 4,
+    mergeCallouts: false,
+    blastMode: "compact",
+    packCleave: true,
+    packSplash: true,
+    packVolley: true,
+    splitCritPacks: false,
+    skillNames: false,
+    packMinTargets: 2,
+    blastMotion: "away",
+    effectIcons: true,
+    debuffs: {},
+    burnFootLabel: true,
+    healIcons: true,
+    critBackdropAlpha: 0.36,
+    classColors: true,
     showDamage: true,
     showHeal: true,
-    showMp: true
+    showMp: true,
+    edited: []
   };
   var COMBAT_TEXT_PREFS_QUIET_FARM = {
+    motion: "fountain",
     baseSize: 9,
     alpha: 0.75,
+    fadeShare: 0.28,
     offTargetEnabled: false,
     offTargetSize: 0.55,
     offTargetAlpha: 0.45,
@@ -12459,16 +12613,37 @@ ${fightHoverTip(src)}`
     hideHitsThreshold: 0,
     mergeWindowMs: 400,
     clumpMerge: false,
+    crowdMode: "off",
+    crowdRadius: 48,
+    crowdMinMobs: 4,
+    mergeCallouts: false,
+    blastMode: "compact",
+    packCleave: true,
+    packSplash: true,
+    packVolley: true,
+    splitCritPacks: false,
+    skillNames: false,
+    packMinTargets: 2,
+    blastMotion: "away",
+    effectIcons: true,
+    debuffs: {},
+    burnFootLabel: true,
+    healIcons: true,
+    critBackdropAlpha: 0.36,
+    classColors: true,
     showDamage: true,
     showHeal: true,
-    showMp: true
+    showMp: true,
+    edited: []
   };
   var COMBAT_TEXT_CLUMP_MERGE_RADIUS = 16;
+  var COMBAT_TEXT_CALLOUT_MERGE_RADIUS = 160;
   function clamp2(n, lo, hi) {
     if (!Number.isFinite(n)) return lo;
     return Math.min(hi, Math.max(lo, n));
   }
   function normalizeCombatTextPrefs(raw) {
+    var _a;
     const d = COMBAT_TEXT_PREFS_CURRENT;
     if (!raw || typeof raw !== "object") return { ...d };
     const o = raw;
@@ -12477,9 +12652,14 @@ ${fightHoverTip(src)}`
     if (o.smallHitsMode === "hide" && !(Number(o.smallHitsScale) > 0)) {
       smallHitsScale = 0.33;
     }
+    const crowdMode = o.crowdMode === "clump" || o.crowdMode === "mtype" || o.crowdMode === "off" ? o.crowdMode : o.clumpMerge === true ? "clump" : d.crowdMode;
+    const rawRadius = o.crowdRadius == null ? d.crowdRadius : Number(o.crowdRadius);
+    const crowdRadius = crowdMode === "mtype" && rawRadius === 0 ? 0 : Math.round(clamp2(rawRadius, 16, 320));
     return {
+      motion: o.motion === "seated" ? "seated" : "fountain",
       baseSize: clamp2(Number(o.baseSize), 8, 28),
       alpha: clamp2(Number(o.alpha), 0.2, 1),
+      fadeShare: clamp2(o.fadeShare == null ? d.fadeShare : Number(o.fadeShare), 0, 0.9),
       offTargetEnabled: o.offTargetEnabled === true,
       offTargetSize: clamp2(Number(o.offTargetSize), 0.3, 1),
       offTargetAlpha: clamp2(Number(o.offTargetAlpha), 0.2, 1),
@@ -12488,10 +12668,39 @@ ${fightHoverTip(src)}`
       smallHitsScale: clamp2(smallHitsScale, 0.33, 1),
       hideHitsThreshold: clamp2(Number(o.hideHitsThreshold), 0, 1e5),
       mergeWindowMs: Math.round(clamp2(Number(o.mergeWindowMs), 80, 500)),
-      clumpMerge: o.clumpMerge === true,
+      clumpMerge: crowdMode === "clump",
+      crowdMode,
+      crowdRadius,
+      crowdMinMobs: Math.round(
+        clamp2(o.crowdMinMobs == null ? d.crowdMinMobs : Number(o.crowdMinMobs), 2, 20)
+      ),
+      mergeCallouts: o.mergeCallouts === true,
+      blastMode: o.blastMode === "explicit" ? "explicit" : "compact",
+      packCleave: o.packCleave !== false,
+      packSplash: o.packSplash !== false,
+      packVolley: o.packVolley !== false,
+      splitCritPacks: o.splitCritPacks === true,
+      skillNames: o.skillNames === true,
+      packMinTargets: Math.round(
+        clamp2(o.packMinTargets == null ? d.packMinTargets : Number(o.packMinTargets), 2, 5)
+      ),
+      blastMotion: o.blastMotion === "alternate" || o.blastMotion === "arc" || o.blastMotion === "pinned" ? o.blastMotion : "away",
+      effectIcons: o.effectIcons !== false,
+      debuffs: Object.fromEntries(
+        Object.entries((_a = o.debuffs) != null ? _a : {}).filter(([, isShown]) => typeof isShown === "boolean")
+      ),
+      burnFootLabel: o.burnFootLabel !== false,
+      healIcons: o.healIcons !== false,
+      critBackdropAlpha: clamp2(
+        o.critBackdropAlpha == null ? d.critBackdropAlpha : Number(o.critBackdropAlpha),
+        0,
+        0.8
+      ),
+      classColors: o.classColors !== false,
       showDamage: o.showDamage !== false,
       showHeal: o.showHeal !== false,
-      showMp: o.showMp !== false
+      showMp: o.showMp !== false,
+      edited: Array.isArray(o.edited) ? o.edited.filter((key) => key in d) : []
     };
   }
   var COMBAT_TEXT_SMALL_HIT_AVG_MULT = 0.5;
@@ -12524,6 +12733,14 @@ ${fightHoverTip(src)}`
     if (r < 3.5) return 1.2;
     return 1.26;
   }
+
+  // src/themes/const/theme.ts
+  var THEME_IDS = ["ecu", "cow-retro"];
+  var DEFAULT_THEME_FONT = "Arial Black";
+  var GAME_FONT = "pixel";
+  var MAX_FONT_LENGTH = 64;
+  var normalizeThemeId = (value) => THEME_IDS.includes(value) ? value : "ecu";
+  var normalizeThemeFont = (value) => typeof value === "string" ? value.replace(/["'\\;,{}<>()\n\r]/g, "").trim().slice(0, MAX_FONT_LENGTH) : "";
 
   // src/lib/worldZoom.ts
   var WORLD_ZOOM_MIN = 1;
@@ -12616,12 +12833,12 @@ ${fightHoverTip(src)}`
       frameH: Math.max(w, def.frameH)
     };
   }
-  function applyAbilityTimelineOrientFrame(layout, orient) {
-    const pos = layout.abilityTimeline;
-    if (!pos) return layout;
+  function applyAbilityTimelineOrientFrame(layout2, orient) {
+    const pos = layout2.abilityTimeline;
+    if (!pos) return layout2;
     const size = abilityTimelineFrameForOrient(orient, pos);
-    if (!size) return layout;
-    return { ...layout, abilityTimeline: { ...pos, ...size } };
+    if (!size) return layout2;
+    return { ...layout2, abilityTimeline: { ...pos, ...size } };
   }
 
   // src/instance/abilityTimelinePrefs.ts
@@ -12757,9 +12974,9 @@ ${fightHoverTip(src)}`
       const keys = Object.keys(layouts);
       for (let i = 0; i < keys.length; i++) {
         const profile = keys[i];
-        const layout = layouts[profile];
-        if (layout) {
-          layouts[profile] = applyAbilityTimelineOrientFrame(layout, next.orient);
+        const layout2 = layouts[profile];
+        if (layout2) {
+          layouts[profile] = applyAbilityTimelineOrientFrame(layout2, next.orient);
         }
       }
       patchSettings({
@@ -13373,6 +13590,25 @@ ${fightHoverTip(src)}`
   // src/lib/settings.ts
   var KEY = "al-comm-ui-settings-v1";
   var PANEL_IDS_SET = new Set(PANEL_IDS);
+  var DEFAULT_UNIT_FRAME_PORTRAITS = {
+    player: true,
+    target: true,
+    players: false,
+    enemies: false,
+    bosses: false
+  };
+  function normalizeUnitFramePortraits(raw) {
+    const d = DEFAULT_UNIT_FRAME_PORTRAITS;
+    if (!raw || typeof raw !== "object") return { ...d };
+    const o = raw;
+    return {
+      player: typeof o.player === "boolean" ? o.player : d.player,
+      target: typeof o.target === "boolean" ? o.target : d.target,
+      players: typeof o.players === "boolean" ? o.players : d.players,
+      enemies: typeof o.enemies === "boolean" ? o.enemies : d.enemies,
+      bosses: typeof o.bosses === "boolean" ? o.bosses : d.bosses
+    };
+  }
   function normalizeCameraJoystickSide(raw) {
     if (raw === "right") return "right";
     if (raw === "left") return "left";
@@ -13405,6 +13641,9 @@ ${fightHoverTip(src)}`
     return Math.max(0, Math.min(8, Math.floor(n)));
   }
   var DEFAULTS = {
+    theme: "ecu",
+    themeFont: "",
+    unitFramePortraits: { ...DEFAULT_UNIT_FRAME_PORTRAITS },
     partyScope: "watched",
     killScope: "watched",
     farmGlanceGrow: "right",
@@ -13635,10 +13874,10 @@ ${fightHoverTip(src)}`
       const keys = Object.keys(panelLayoutsByProfile);
       for (let i = 0; i < keys.length; i++) {
         const profile = keys[i];
-        const layout = panelLayoutsByProfile[profile];
-        if (layout) {
+        const layout2 = panelLayoutsByProfile[profile];
+        if (layout2) {
           panelLayoutsByProfile[profile] = applyAbilityTimelineOrientFrame(
-            layout,
+            layout2,
             orient
           );
         }
@@ -13661,6 +13900,9 @@ ${fightHoverTip(src)}`
     const next = {
       ...DEFAULTS,
       ...parsed,
+      theme: normalizeThemeId(parsed.theme),
+      themeFont: normalizeThemeFont(parsed.themeFont),
+      unitFramePortraits: normalizeUnitFramePortraits(parsed.unitFramePortraits),
       farmGlanceGrow: normalizeFarmGlanceGrow(parsed.farmGlanceGrow),
       farmGlanceCols: normalizeFarmGlanceCols(parsed.farmGlanceCols),
       farmGlanceRows: normalizeFarmGlanceRows(parsed.farmGlanceRows),
@@ -13846,6 +14088,16 @@ ${fightHoverTip(src)}`
       ...current,
       ...settingsPartial
     };
+    if (partial.theme != null) next.theme = normalizeThemeId(partial.theme);
+    if (partial.themeFont != null) {
+      next.themeFont = normalizeThemeFont(partial.themeFont);
+    }
+    if (partial.unitFramePortraits != null) {
+      next.unitFramePortraits = normalizeUnitFramePortraits({
+        ...current.unitFramePortraits,
+        ...partial.unitFramePortraits
+      });
+    }
     if (partial.combatChannels) {
       next.combatChannels = normalizeChannels(partial.combatChannels);
     }
@@ -15019,6 +15271,7 @@ ${fightHoverTip(src)}`
   // src/kpi/sessionKills.ts
   var ATTRIBUTION_MS = 8e3;
   var NEAR_RANGE = 400;
+  var SEEN_MAX = 2e3;
   var mtypeCounts = {};
   var partyKillCounts = {};
   var mtypeTiming = {};
@@ -15034,6 +15287,7 @@ ${fightHoverTip(src)}`
   var playerParty = /* @__PURE__ */ new Map();
   var unsubKill2 = null;
   var unsubDmg = null;
+  var unsubMonsters = null;
   function soloKey2(id, name) {
     return `solo:${name || id}`;
   }
@@ -15158,7 +15412,30 @@ ${fightHoverTip(src)}`
     }
     return void 0;
   }
+  function noteMonsters(monsters) {
+    const now = Date.now();
+    for (const { id, type, target } of monsters) {
+      if (id == null || typeof type !== "string") continue;
+      const key = String(id);
+      const seen = lastSeen.get(key) || { mtype: type };
+      const party = target ? creditedPartyKey(String(target)) : void 0;
+      if (party) {
+        seen.nearAt = now;
+        seen.nearPartyKey = party;
+      }
+      lastSeen.set(key, seen);
+    }
+    for (const key of lastSeen.keys()) {
+      if (lastSeen.size <= SEEN_MAX) break;
+      lastSeen.delete(key);
+    }
+  }
   function handleKill2(ev) {
+    creditKill(ev);
+    blameByTarget.delete(ev.id);
+    lastSeen.delete(ev.id);
+  }
+  function creditKill(ev) {
     var _a, _b, _c;
     const scope = killScope();
     const observingId = getObservingId();
@@ -15184,8 +15461,6 @@ ${fightHoverTip(src)}`
     if (!sessionStartedAt) sessionStartedAt = ev.at;
     recentKillMtypes.push({ mtype, at: ev.at });
     while (recentKillMtypes.length > RECENT_KILL_MAX) recentKillMtypes.shift();
-    blameByTarget.delete(ev.id);
-    lastSeen.delete(ev.id);
   }
   function updateKillContext(entities) {
     const observingId = getObservingId();
@@ -15266,6 +15541,7 @@ ${fightHoverTip(src)}`
   function startSessionKills() {
     if (!unsubKill2) unsubKill2 = onKill(handleKill2);
     if (!unsubDmg) unsubDmg = onDamage(recordDamage);
+    if (!unsubMonsters) unsubMonsters = onMonsters(noteMonsters);
     return () => {
       if (unsubKill2) {
         unsubKill2();
@@ -15274,6 +15550,10 @@ ${fightHoverTip(src)}`
       if (unsubDmg) {
         unsubDmg();
         unsubDmg = null;
+      }
+      if (unsubMonsters) {
+        unsubMonsters();
+        unsubMonsters = null;
       }
     };
   }
@@ -16006,6 +16286,20 @@ ${fightHoverTip(src)}`
 .ecu-cooltip.is-open {
   display: block;
 }
+.ecu-cooltip.comm-fx-tip {
+  z-index: 9999;
+  min-width: 0;
+  max-width: 300px;
+  pointer-events: auto;
+}
+.ecu-cooltip.comm-fx-tip section + section {
+  margin-top: 10px;
+}
+.ecu-cooltip.comm-fx-tip .comm-fx-tip__icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .ecu-cooltip h4 {
   margin: 0 0 8px;
   font-size: var(--ecu-tt-title);
@@ -16015,10 +16309,26 @@ ${fightHoverTip(src)}`
   align-items: center;
   gap: var(--ecu-tt-gap);
 }
-.ecu-cooltip .ecu-meter-icon:not(.ecu-meter-icon-monster),
-.ecu-cooltip .ecu-meter-icon-clip {
+.ecu-cooltip .ecu-meter-icon:not(.ecu-meter-icon-monster) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  line-height: 0;
   width: var(--ecu-tt-icon) !important;
   height: var(--ecu-tt-icon) !important;
+}
+.ecu-cooltip .ecu-meter-icon-clip {
+  display: block;
+  overflow: hidden;
+  width: var(--ecu-tt-icon) !important;
+  height: var(--ecu-tt-icon) !important;
+}
+.ecu-cooltip .ecu-meter-icon-clip img {
+  display: block;
+  max-width: none !important;
+  image-rendering: pixelated;
 }
 .ecu-cooltip .ecu-meter-icon-monster {
   width: var(--ecu-tt-monster-w) !important;
@@ -16751,6 +17061,11 @@ ${BOTTOM_CHROME_HIT_TARGETS} {
   pointer-events: auto;
 }
 .ecu-server-dd.is-open .ecu-server-dd-menu { display: block; }
+/* An open menu cannot leave the layer of its strip or panel, so that layer comes up with it. */
+#bottom:has(.ecu-server-dd.is-open) { z-index: 270; }
+#comm-ui .comm-pos-panel:has(.ecu-qsearch-menu, .comm-mail__suggest, .comm-bag-shrine-popover, .comm-pos-wc-menu) {
+  z-index: 105 !important;
+}
 .ecu-server-dd-option {
   appearance: none;
   display: flex;
@@ -18066,13 +18381,21 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     );
     noteFollowSubjectSample(at, now);
     if (hardSnap) {
+      const needRetile = observedChanged || !hasFollowRetileMark || followShouldForceRetileAhead(
+        at.x,
+        at.y,
+        lastFollowRetileX,
+        lastFollowRetileY,
+        followRetileStepWorld(half.halfW, half.halfH)
+      );
       lockX = at.x;
       lockY = at.y;
       clearFollowRecenter();
       clearFollowIdleTracking();
       followSubjectLastX = at.x;
       followSubjectLastY = at.y;
-      forceFollowRetileAtLock();
+      if (needRetile) forceFollowRetileAtLock();
+      else hasFollowRetileMark = true;
       emitObserveHome();
       return;
     }
@@ -18450,6 +18773,7 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
   function onKeyDown(ev) {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (typingTarget(ev.target)) return;
+    if (typeof ev.key !== "string") return;
     const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
     let used = false;
     if (k === "w" || k === "ArrowUp") {
@@ -18471,6 +18795,7 @@ html.ecu-phone-dock-on .ecu-chrome-stack {
     ensureRaf();
   }
   function onKeyUp(ev) {
+    if (typeof ev.key !== "string") return;
     const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
     if (k === "w" || k === "ArrowUp") keyUp = false;
     else if (k === "s" || k === "ArrowDown") keyDown = false;
@@ -21581,8 +21906,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       host6.style.pointerEvents = "auto";
       return;
     }
-    const layout = mergeLayout(getSettings().panelLayout);
-    const p = pos || layout.bag;
+    const layout2 = mergeLayout(getSettings().panelLayout);
+    const p = pos || layout2.bag;
     const style = panelStyle(p, false);
     const hasGrid = !!host6.querySelector(".theinventory");
     host6.style.position = "fixed";
@@ -27272,8 +27597,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   function appendSuggestionChips(panel, suggestions, input, hintEl, initial) {
     const chipButtons = [];
     if (!suggestions || !suggestions.length) return chipButtons;
-    const chips = document.createElement("div");
-    chips.className = "ecu-trade-prompt__chips";
+    const chips2 = document.createElement("div");
+    chips2.className = "ecu-trade-prompt__chips";
     const setActiveChip = (price) => {
       for (let i = 0; i < chipButtons.length; i++) {
         chipButtons[i].classList.toggle(
@@ -27296,11 +27621,11 @@ html.ecu-phone-dock-on #${HOST_ID4} {
         input.focus();
       });
       chipButtons.push(btn);
-      chips.appendChild(btn);
+      chips2.appendChild(btn);
     }
     const actions = panel.querySelector(".ecu-trade-prompt__actions");
-    if (actions) panel.insertBefore(chips, actions);
-    else panel.appendChild(chips);
+    if (actions) panel.insertBefore(chips2, actions);
+    else panel.appendChild(chips2);
     setActiveChip(initial);
     return chipButtons;
   }
@@ -31129,6 +31454,4299 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     };
   }
 
+  // src/lib/floatTextStyle.ts
+  var FLOAT_TEXT_LIFE_MS = 2e3;
+  var FLOAT_STATUS_LIFE_MS = 2800;
+  function floatTextTint(color) {
+    const named = {
+      /** Neutral damage (mob hits, unknown attacker). */
+      damage: 16053492,
+      /** Stock hit path passes `color: "red"` for damage. */
+      red: 13107200,
+      hp: 43520,
+      green: 43520,
+      mp: 3240328,
+      heal: 43520,
+      /** Vampiric self-heal — red so it never reads as a priest heal. */
+      lifesteal: 14692410,
+      "+gold": 16766720,
+      gold: 16766720,
+      stun: 16750081,
+      crit: 13839697,
+      evade: 8424340,
+      freeze: 5489151,
+      burn: 16747039,
+      poison: 1348628,
+      burst: 2787994,
+      reflect: 7168674,
+      sugar: 14042992,
+      sneak: 2988865,
+      elixir: 14707299,
+      supershot: 10164014,
+      quickpunch: 4273035,
+      mentalburst: 5020384,
+      white: 16777215
+    };
+    if (!color) return 5000268;
+    if (named[color] !== void 0) return named[color];
+    if (color.startsWith("#") && (color.length === 7 || color.length === 4)) {
+      if (color.length === 4) {
+        const r = color[1];
+        const g = color[2];
+        const b = color[3];
+        const n2 = Number.parseInt(r + r + g + g + b + b, 16);
+        return Number.isFinite(n2) ? n2 : 5000268;
+      }
+      const n = Number.parseInt(color.slice(1), 16);
+      return Number.isFinite(n) ? n : 5000268;
+    }
+    return 5000268;
+  }
+  function tintToCssHex(tint) {
+    const n = tint >>> 0;
+    const hex = n.toString(16).padStart(6, "0");
+    return "#" + hex;
+  }
+  var FONT_FAMILY = "Verdana, Roboto, Arial, sans-serif";
+  function lightenTint(tint, amt) {
+    const ch = (shift) => {
+      const c = tint >> shift & 255;
+      return Math.round(c + (255 - c) * amt) << shift;
+    };
+    return ch(16) | ch(8) | ch(0);
+  }
+  var OUTLINE = "#16110d";
+  var OUTLINE_WIDTH = 3;
+  var MIN_LUMA = 130;
+  function brighten(color) {
+    const rgb = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+    const luma = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114;
+    if (!(luma < MIN_LUMA)) return color;
+    return tintToCssHex(
+      lightenTint(parseInt(color.slice(1), 16), (MIN_LUMA - luma) / (255 - luma))
+    );
+  }
+  function combatTextStylePatch(tint, fontSize = 14, quality = 1, crit = false) {
+    const fill = brighten(tintToCssHex(tint));
+    const base = {
+      fontFamily: FONT_FAMILY,
+      fontSize,
+      fontWeight: "bold",
+      fill,
+      align: "center",
+      stroke: OUTLINE,
+      strokeThickness: OUTLINE_WIDTH * quality,
+      lineJoin: "round",
+      dropShadow: false
+    };
+    if (!crit) return base;
+    return {
+      ...base,
+      fill: [brighten(tintToCssHex(lightenTint(tint, 0.55))), fill],
+      fillGradientStops: [0.15, 0.75]
+    };
+  }
+
+  // src/host/combatText/skinIcon.ts
+  var COINS = "coins";
+  var BACKDROP_MAX = 40;
+  var RIM_WIDTH = 2;
+  var images = /* @__PURE__ */ new Map();
+  var icons = /* @__PURE__ */ new Map();
+  var iconUrls = /* @__PURE__ */ new Map();
+  var sheetCellOf = (skin) => {
+    var _a, _b;
+    const G = getG();
+    if (skin === COINS) {
+      const file = (_b = (_a = G == null ? void 0 : G.animations) == null ? void 0 : _a.gold) == null ? void 0 : _b.file;
+      return file && { file, size: 20, column: 0, row: 0 };
+    }
+    const found = (G == null ? void 0 : G.positions) && G.imagesets && positionsForSkin(G, skin);
+    if (!found) return void 0;
+    const { pos, pack } = found;
+    return { file: pack.file, size: pack.size, column: pos[1], row: pos[2] };
+  };
+  var hasSkin = (skin) => !!skin && !!sheetCellOf(skin);
+  var loadImage = (file) => {
+    if (!images.has(file)) {
+      const loading = new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = file;
+      });
+      images.set(file, loading);
+    }
+    return images.get(file);
+  };
+  var clearBackdrop = ({ data }, size) => {
+    if (!data[3]) return;
+    const queue = [];
+    for (let i = 0; i < size; i++) queue.push([i, 0], [i, size - 1], [0, i], [size - 1, i]);
+    const seen = /* @__PURE__ */ new Set();
+    while (queue.length) {
+      const [x, y] = queue.pop();
+      const at = (y * size + x) * 4;
+      if (x < 0 || y < 0 || x >= size || y >= size || seen.has(at)) continue;
+      seen.add(at);
+      if (Math.max(data[at], data[at + 1], data[at + 2]) > BACKDROP_MAX) continue;
+      data[at + 3] = 0;
+      queue.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+    }
+  };
+  var withEdge = (picture, color, width) => {
+    const edged = document.createElement("canvas");
+    edged.width = picture.width + 2 * width;
+    edged.height = picture.height + 2 * width;
+    const context = edged.getContext("2d");
+    for (let dx = -width; dx <= width; dx++) {
+      for (let dy = -width; dy <= width; dy++) {
+        if (Math.hypot(dx, dy) <= width) context.drawImage(picture, width + dx, width + dy);
+      }
+    }
+    context.globalCompositeOperation = "source-in";
+    context.fillStyle = color;
+    context.fillRect(0, 0, edged.width, edged.height);
+    context.globalCompositeOperation = "source-over";
+    context.drawImage(picture, width, width);
+    return edged;
+  };
+  var cutIcon = (image, { size, column, row: row3 }) => {
+    const art = document.createElement("canvas");
+    art.width = art.height = size;
+    const artContext = art.getContext("2d");
+    artContext.drawImage(image, column * size, row3 * size, size, size, 0, 0, size, size);
+    const pixels = artContext.getImageData(0, 0, size, size);
+    clearBackdrop(pixels, size);
+    artContext.putImageData(pixels, 0, 0);
+    const solid = [...Array(size * size).keys()].filter((i) => pixels.data[i * 4 + 3]);
+    const xs = solid.length ? solid.map((i) => i % size) : [0, size - 1];
+    const ys = solid.length ? solid.map((i) => Math.floor(i / size)) : [0, size - 1];
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    const cropped = document.createElement("canvas");
+    cropped.width = Math.max(...xs) - left + 1;
+    cropped.height = Math.max(...ys) - top + 1;
+    cropped.getContext("2d").drawImage(art, -left, -top);
+    return withEdge(cropped, OUTLINE, 1);
+  };
+  var cutIconUrl = (skin) => {
+    const cell = sheetCellOf(skin);
+    if (!cell) return Promise.reject(new Error(`no icon for ${skin}`));
+    if (!iconUrls.has(skin)) {
+      iconUrls.set(
+        skin,
+        loadImage(cell.file).then((image) => cutIcon(image, cell).toDataURL())
+      );
+    }
+    return iconUrls.get(skin);
+  };
+  var loadIcon = (skin, hasRim, cell, PIXI) => {
+    const key = `${skin}|${hasRim}`;
+    if (!icons.has(key)) {
+      const loading = loadImage(cell.file).then((image) => {
+        const cut = cutIcon(image, cell);
+        const canvas = hasRim ? withEdge(cut, "#ffffff", RIM_WIDTH) : cut;
+        const texture = PIXI.Texture.from(canvas);
+        texture.baseTexture.scaleMode = PIXI.SCALE_MODES.NEAREST;
+        return { texture, width: canvas.width, height: canvas.height };
+      });
+      icons.set(key, loading);
+    }
+    return icons.get(key);
+  };
+  var withSkinIcon = (skin, size, hasRim, iconHandler) => {
+    var _a;
+    const PIXI = window.PIXI;
+    const cell = sheetCellOf(skin);
+    if (!cell || !((_a = PIXI == null ? void 0 : PIXI.Texture) == null ? void 0 : _a.from)) return;
+    loadIcon(skin, hasRim, cell, PIXI).then(({ texture, width, height }) => {
+      var _a2, _b;
+      const sprite = new PIXI.Sprite(texture);
+      const scale = size / Math.max(width, height);
+      sprite.width = width * scale;
+      sprite.height = height * scale;
+      (_b = (_a2 = sprite.anchor) == null ? void 0 : _a2.set) == null ? void 0 : _b.call(_a2, 0.5, 0.5);
+      const { destroy } = sprite;
+      sprite.destroy = () => destroy == null ? void 0 : destroy.call(sprite);
+      iconHandler(sprite);
+    }).catch(() => void 0);
+  };
+
+  // src/host/combatText/const.ts
+  var ICON_SIZE = 1.2;
+  var RIMMED_ICON_SIZE = 1.5;
+  var ICON_TUCK = 0.1;
+  var LIFESTEAL_EMOJI = "\u{1F9DB}";
+  var CONDITION_SKILL = {
+    tangled: "entangle",
+    fingered: "4fingers"
+  };
+
+  // src/host/combatText/floaterLabel.ts
+  var isCallout = (message) => !/\d/.test(message);
+  var debuffSkin = (debuff) => {
+    const skill = CONDITION_SKILL[debuff];
+    const skin = skill ? skillSkin(skill) : conditionSkin(debuff);
+    return hasSkin(skin) ? skin : void 0;
+  };
+  var potionSkin = ({ kind, amount }) => {
+    var _a, _b, _c;
+    const potion = Object.values((_b = (_a = getG()) == null ? void 0 : _a.items) != null ? _b : {}).find(
+      (item) => {
+        var _a2;
+        return (item == null ? void 0 : item.type) === "pot" && ((_a2 = item.gives) == null ? void 0 : _a2.some(([stat, given]) => stat === kind && given === amount));
+      }
+    );
+    return (_c = potion == null ? void 0 : potion.skin) != null ? _c : skillSkin(`regen_${kind}`);
+  };
+  var skinOf = (meta2) => {
+    if (meta2.status) return debuffSkin(meta2.status);
+    if (meta2.color === "gold" || meta2.color === "+gold") return COINS;
+    if (meta2.icon === LIFESTEAL_EMOJI) return conditionSkin("mlifesteal");
+    if (meta2.potion) return potionSkin(meta2.potion);
+    const isNamedSkill = meta2.skill && meta2.skill !== "attack";
+    return isNamedSkill && (meta2.icon || meta2.blastCount || meta2.tag) ? skillSkin(meta2.skill) : void 0;
+  };
+  var skinsOf = (meta2) => {
+    if (meta2.skins) return meta2.skins;
+    const skin = skinOf(meta2);
+    return hasSkin(skin) ? [skin] : [];
+  };
+  var debuffRowOf = (debuffs, emoji) => ({
+    raw: emoji.filter((_, index) => !debuffSkin(debuffs[index])).join(""),
+    skins: debuffs.flatMap((debuff) => {
+      var _a;
+      return (_a = debuffSkin(debuff)) != null ? _a : [];
+    })
+  });
+  var formatLabel = (meta2, hasIcon) => {
+    var _a;
+    let label = (_a = meta2.raw) != null ? _a : "";
+    if (hasIcon && meta2.icon) label = label.replace(meta2.icon, "");
+    if (hasIcon && meta2.status) label = label.slice(label.indexOf(" ") + 1);
+    return label.replace(/(\d+)\u{1F47E} (\S+)/u, `\xD7$1${meta2.critPack ? " crit" : ""} $2`).replace(/ \(\+\d+\)$/, "").replace(/\d{4,}/g, (digits) => Number(digits).toLocaleString("en-US")).concat(meta2.repeats ? ` \xD7${meta2.repeats + 1}` : "");
+  };
+
+  // src/themes/helpers/themeFont.ts
+  var themeFont = () => getSettings().themeFont || DEFAULT_THEME_FONT;
+
+  // src/themes/cow-retro/helpers/pixiFont.ts
+  var pixiFont = () => `${themeFont()}, pixel`;
+
+  // src/themes/cow-retro/combatText/const.ts
+  var MIN_SCALE = 0.9;
+  var MAX_SCALE = 1.5;
+  var MAX_CALLOUT_SCALE = 1.1;
+  var THEME_PREFS = {
+    // each number on a spot of its own, as on caracAL
+    motion: "seated",
+    alpha: 1,
+    // the longest the module allows: fewer, larger totals
+    mergeWindowMs: 500,
+    // a freeze on a whole raid filled the screen with one word
+    mergeCallouts: true,
+    // the faint "2X" behind crits reads as a second number
+    critBackdropAlpha: 0
+  };
+
+  // src/themes/cow-retro/combatText/index.ts
+  var themePrefs = (prefs) => {
+    const untouched = Object.entries(THEME_PREFS).filter(
+      ([key]) => prefs[key] === COMBAT_TEXT_PREFS_CURRENT[key] && !prefs.edited.includes(key)
+    );
+    return { ...prefs, ...Object.fromEntries(untouched) };
+  };
+  var combatText = {
+    themePrefs,
+    fontFamily: pixiFont,
+    clampScale: (scale, message) => Math.max(MIN_SCALE, Math.min(isCallout(message) ? MAX_CALLOUT_SCALE : MAX_SCALE, scale))
+  };
+
+  // src/themes/cow-retro/const/actionIcons.ts
+  var icon = (body) => `<svg class="ecu-btn-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true" focusable="false">${body}</svg>`;
+  var ACTION_ICONS = {
+    center: icon(
+      '<path d="M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0-20zM12 6a6 6 0 1 0 0 12a6 6 0 0 0 0-12z"/><circle cx="12" cy="12" r="3"/>'
+    ),
+    follow: icon(
+      '<circle cx="9.5" cy="7" r="4"/><path d="M2 21c0-4.4 3.3-7 7.5-7s7.5 2.6 7.5 7z"/><path d="M17 5.5l5.5 4.5-5.5 4.5z"/>'
+    ),
+    travel: icon('<path d="M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0-20zM16.5 7.5l-3 6-6 3 3-6z"/>'),
+    bag: icon(
+      '<path d="M5 8h14l1.2 11a2 2 0 0 1-2 2.2H5.8a2 2 0 0 1-2-2.2z"/><path d="M8.5 9V6.5a3.5 3.5 0 0 1 7 0V9" fill="none" stroke="currentColor" stroke-width="2.4"/>'
+    ),
+    chat: icon(
+      '<path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4.5V17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9.6 10a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 0 1 3.2 0zM13.6 10a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 0 1 3.2 0zM17.6 10a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 0 1 3.2 0z"/>'
+    ),
+    // the gap between flap and body draws the fold
+    mail: icon(
+      '<path d="M3 6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v.6l-9 6.6-9-6.6z"/><path d="M3 9.2l9 6.6 9-6.6V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>'
+    ),
+    market: icon(
+      '<path d="M3 3h18l1 6a3 3 0 0 1-5 1.6a3 3 0 0 1-5 0a3 3 0 0 1-5 0A3 3 0 0 1 2 9z"/><path d="M4 13h16v8H4zM10 16h4v5h-4z"/>'
+    ),
+    bank: icon('<path d="M12 2L2 7v2h20V7z"/><path d="M4 10h3v8H4zM10.5 10h3v8h-3zM17 10h3v8h-3zM2 19h20v3H2z"/>'),
+    command: icon(
+      '<path d="M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM6.3 8.3l1.4-1.4 5.1 5.1-5.1 5.1-1.4-1.4L10 12zM13 15.5h5v2h-5z"/>'
+    ),
+    docs: icon(
+      '<path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM14 3.5V8h4.5zM7 12h10v2H7zM7 16h7v2H7z"/>'
+    ),
+    mainframe: icon(
+      '<path d="M3 3h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4.5 5.5v9h15v-9z"/><path d="M7 8h10v2H7zM7 11.5h7v2H7zM11 17h2v2h-2zM8 19h8v2H8z"/>'
+    )
+  };
+
+  // src/themes/cow-retro/helpers/portraitHtml.ts
+  var SHOWN_HEIGHT = 28;
+  var FULL_HEIGHT = 42;
+  var MONSTER_SCALE = 1.5;
+  var MONSTER_BASE_SIZE = 48;
+  var FACING_DOWN = 0;
+  var FACING_RIGHT = 2;
+  var MORE_HUMANOIDS = /* @__PURE__ */ new Set([
+    "mummy",
+    "nerfedmummy",
+    "skeletor",
+    "zombie",
+    "ghoul",
+    "dryad",
+    "goblin",
+    "gredpro",
+    "ggreenpro",
+    "gbluepro",
+    "gpurplepro",
+    "d_wiz",
+    "mrpumpkin",
+    "mrgreen"
+  ]);
+  var isHumanoid = (mtype) => {
+    var _a, _b, _c;
+    return MORE_HUMANOIDS.has(mtype) || !!((_c = (_b = (_a = getG()) == null ? void 0 : _a.monsters) == null ? void 0 : _b[mtype]) == null ? void 0 : _c.humanoid);
+  };
+  var characterPortraitHtml = ({ skin, cx, rip }, size) => {
+    if (!skin || typeof window.sprite !== "function") return "";
+    const scale = size / SHOWN_HEIGHT;
+    const options = {
+      // sprite() edits the cx it is given
+      cx: typeof cx === "string" ? cx : { ...cx },
+      rip,
+      scale,
+      width: size,
+      height: rip ? size : Math.round(FULL_HEIGHT * scale),
+      j: rip ? FACING_DOWN : FACING_RIGHT
+    };
+    return window.sprite(skin, options) || "";
+  };
+  var characterDollHtml = ({ skin, cx, rip }, scale, isSideways = false) => {
+    if (!skin || typeof window.sprite !== "function") return "";
+    const options = {
+      // sprite() edits the cx it is given
+      cx: typeof cx === "string" ? cx : { ...cx },
+      rip,
+      scale,
+      // room for wings
+      width: 40 * scale,
+      height: (FULL_HEIGHT + 4) * scale,
+      j: isSideways && !rip ? FACING_RIGHT : FACING_DOWN
+    };
+    return window.sprite(skin, options) || "";
+  };
+  var monsterPortraitHtml = (mtype, size) => {
+    if (typeof window.sprite !== "function") return "";
+    const scale = MONSTER_SCALE * Math.max(1, size / MONSTER_BASE_SIZE);
+    const options = { scale, full: true, overflow: true, j: FACING_RIGHT };
+    const html = window.sprite(mtype, options) || "";
+    const box = /height: ?([\d.]+)px; width: ?([\d.]+)px/.exec(html);
+    if (!box) return html;
+    const fit = Math.min(1, size * 0.9 / Math.max(Number(box[1]), Number(box[2])));
+    return `<div style="transform: scale(${fit}); transform-origin: 50% 100%">${html}</div>`;
+  };
+
+  // src/themes/cow-retro/helpers/weaponGlow.ts
+  var ICON_SIZE2 = 20;
+  var MAP_SCALE = 2;
+  var GLOW_PADDING = 24;
+  var weaponGlow = (level, grade) => {
+    if (level + grade < 10) return void 0;
+    const above = Math.min(level, 13) - 10;
+    return {
+      distance: 8 + (above + [1, 1.5, 2, 2, 2][grade]) * 3,
+      strength: 4 + (above + [1.5, 1.75, 2, 2, 2][grade]) * 2
+    };
+  };
+  var glowPixels = (alpha, size, { distance: distance2, strength }, color) => {
+    const weights2 = /* @__PURE__ */ new Map();
+    const add = (x, y, weight) => {
+      var _a;
+      return weights2.set(`${x},${y}`, ((_a = weights2.get(`${x},${y}`)) != null ? _a : 0) + weight);
+    };
+    let total = 0;
+    for (let angle = 0; angle <= Math.PI * 2; angle += 10 / distance2) {
+      for (let reach = 1; reach <= distance2; reach++) {
+        const [x, y] = [Math.cos(angle) * reach, Math.sin(angle) * reach];
+        const [left, top] = [Math.floor(x), Math.floor(y)];
+        const [dx, dy] = [x - left, y - top];
+        const weight = distance2 - reach;
+        add(left, top, weight * (1 - dx) * (1 - dy));
+        add(left + 1, top, weight * dx * (1 - dy));
+        add(left, top + 1, weight * (1 - dx) * dy);
+        add(left + 1, top + 1, weight * dx * dy);
+        total += weight * 255;
+      }
+    }
+    const neighbours = [...weights2].map(([key, weight]) => [...key.split(",").map(Number), weight]);
+    const hits = new Float32Array(size * size);
+    alpha.forEach((solid, i) => {
+      if (!solid) return;
+      for (const [dx, dy, weight] of neighbours) {
+        const x = i % size - dx;
+        const y = Math.floor(i / size) - dy;
+        if (x >= 0 && y >= 0 && x < size && y < size) hits[y * size + x] += solid * weight;
+      }
+    });
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      const glow = hits[i] / total * strength;
+      const boost = Math.max(1, glow);
+      for (let channel = 0; channel < 3; channel++) pixels[i * 4 + channel] = color[channel] * boost;
+      pixels[i * 4 + 3] = glow * 255;
+    }
+    return pixels;
+  };
+  var drawGlow = async (skin, itemScale, glow, accent) => {
+    const cell = sheetCellOf(skin);
+    if (!cell) throw new Error(`no icon for ${skin}`);
+    const image = await loadImage(cell.file);
+    const iconSize = Math.round(ICON_SIZE2 * MAP_SCALE * itemScale);
+    const size = iconSize + 2 * GLOW_PADDING;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    context.imageSmoothingEnabled = false;
+    context.drawImage(
+      image,
+      cell.column * cell.size,
+      cell.row * cell.size,
+      cell.size,
+      cell.size,
+      GLOW_PADDING,
+      GLOW_PADDING,
+      iconSize,
+      iconSize
+    );
+    const { data } = context.getImageData(0, 0, size, size);
+    const alpha = data.filter((_, i) => i % 4 === 3);
+    const color = [1, 3, 5].map((start) => parseInt(accent.slice(start, start + 2), 16));
+    const result = context.createImageData(size, size);
+    result.data.set(glowPixels(alpha, size, glow, color));
+    context.putImageData(result, 0, 0);
+    return canvas.toDataURL();
+  };
+  var glowUrls = /* @__PURE__ */ new Map();
+  var glowUrl = (skin, itemScale, glow, accent) => {
+    const key = [skin, itemScale, glow.distance, glow.strength, accent].join();
+    if (!glowUrls.has(key)) glowUrls.set(key, drawGlow(skin, itemScale, glow, accent));
+    return glowUrls.get(key);
+  };
+
+  // src/themes/cow-retro/helpers/weaponPose.ts
+  var AT_REST = { turn: 0, isBehind: true };
+  var RIGHT = { isSideways: true };
+  var R0 = { x: -2, y: 6, ...AT_REST, ...RIGHT };
+  var F0 = { x: 0, y: 6, ...AT_REST };
+  var LARGE = { ...R0, x: -4 };
+  var STAFF = { x: 6, y: 2, turn: 4.5, isMirrored: true, ...RIGHT };
+  var BURNING_STAFF = { x: 4, y: 2.5, turn: 13.5, isMirrored: true, ...RIGHT };
+  var SWORD = { x: 5, y: 3, turn: -45 };
+  var MAGIC_BLADE = { x: 2, y: 1.5, turn: 0, turnTo: 45, isMirrored: true, ...RIGHT };
+  var DART_GUN = { x: 0, y: 10, turn: 54, isMirrored: true, ...RIGHT };
+  var PICKAXE = {
+    x: 1,
+    y: 4.5,
+    turn: 0,
+    isMirrored: true,
+    isBehind: true,
+    ...RIGHT
+  };
+  var BROOM = { x: -7, y: 1, turn: 45, isMirrored: true, isFlying: true, ...RIGHT };
+  var POSE_OF_WTYPE = {
+    dagger: { x: -1, y: 12, turn: 162 },
+    fist: { x: -1, y: 12, turn: 99 },
+    stars: { x: 2, y: 13, turn: 135 },
+    staff: STAFF,
+    wblade: MAGIC_BLADE,
+    wand: { x: 0, y: 8, turn: -90, isBehind: true, ...RIGHT },
+    bow: { x: 2, y: 5, turn: 4.5, isMirrored: true, ...RIGHT },
+    sword: SWORD,
+    axe: LARGE,
+    basher: LARGE,
+    dartgun: DART_GUN,
+    rod: { x: -8, y: 9, turn: 45, isBehind: true, ...RIGHT },
+    pickaxe: PICKAXE
+  };
+  var weaponPose = (weapon) => {
+    const { name, wtype, isBurning, isMainhand = true, isDual } = weapon;
+    if (name === "broom") return BROOM;
+    if (wtype === "staff" && isBurning) return BURNING_STAFF;
+    if (wtype === "sword" && !isMainhand) return F0;
+    const pose = wtype && POSE_OF_WTYPE[wtype];
+    return pose || (isDual || !wtype ? F0 : R0);
+  };
+
+  // src/themes/cow-retro/helpers/weaponHtml.ts
+  var OUTLINE_FILTER = ["2px 0", "-2px 0", "0 2px", "0 -2px"].map((offset) => `drop-shadow(${offset} 0 #444)`).join(" ");
+  var defOf = (item) => {
+    var _a, _b;
+    return (item == null ? void 0 : item.name) && ((_b = (_a = getG()) == null ? void 0 : _a.items) == null ? void 0 : _b[item.name]);
+  };
+  var skinOf2 = (def) => def.skin_c || def.skin;
+  var weaponGlowUrl = (item) => {
+    var _a, _b, _c;
+    const def = defOf(item);
+    if (!def) return void 0;
+    const grade = Math.min(4, Number((_a = window.calculate_item_grade) == null ? void 0 : _a.call(window, def)) || 0);
+    const glow = weaponGlow((_b = item.level) != null ? _b : 0, grade);
+    const { scale = 1, accent = "#DBDBBF" } = (_c = def.cx) != null ? _c : {};
+    return glow && glowUrl(skinOf2(def), scale, glow, accent);
+  };
+  var weaponPoses = (mainhand, offhand) => {
+    var _a;
+    const isDual = ((_a = defOf(offhand)) == null ? void 0 : _a.type) === "weapon";
+    const poseOf = (item, isMainhand) => {
+      const def = defOf(item);
+      const isBurning = !!(def == null ? void 0 : def.skin_r);
+      return weaponPose({ name: item == null ? void 0 : item.name, wtype: def == null ? void 0 : def.wtype, isBurning, isMainhand, isDual });
+    };
+    return { mainhand: poseOf(mainhand, true), offhand: poseOf(offhand, false) };
+  };
+  var weaponHtml = (item, { pose, isMainhand, scale, glow }) => {
+    var _a, _b;
+    const def = defOf(item);
+    if (!def || !(def.type === "weapon" || isMainhand && def.type === "tool")) return "";
+    const iconSize = ICON_SIZE2 * scale;
+    const icon2 = skinSheetHtml(skinOf2(def), iconSize, void 0, { nativeTitle: false });
+    if (!icon2) return "";
+    const itemScale = (_b = (_a = def.cx) == null ? void 0 : _a.scale) != null ? _b : 1;
+    const margin = GLOW_PADDING / MAP_SCALE / itemScale * scale;
+    const glowSize = iconSize + 2 * margin;
+    const glowHtml = `<img class="cow-doll__glow" alt="" src="${glow}" style="left: ${-margin}px; top: ${-margin}px; width: ${glowSize}px; height: ${glowSize}px">`;
+    const { x, y, turn, turnTo, isMirrored, isBehind } = pose;
+    const side = isMainhand ? 1 : -1;
+    const style = [
+      `left: calc(50% + ${side * x * scale - iconSize / 2}px)`,
+      `bottom: ${y * scale}px`,
+      "transform-origin: 50% 100%",
+      `transform: scaleX(${side}) rotate(${turn}deg) scale(${isMirrored ? -itemScale : itemScale}, ${itemScale})`
+    ].join("; ");
+    const swing = turnTo == null ? "" : `--swing: ${side * (turnTo - turn)}deg; `;
+    const className = `cow-doll__weapon ${swing && "is-swinging"}`;
+    const place = `class="${className}" style="${swing}${style}; width: ${iconSize}px; height: ${iconSize}px`;
+    const look = `z-index: ${isBehind ? 0 : 1}; filter: ${glow ? "none" : OUTLINE_FILTER}`;
+    return (glow ? `<div ${place}">${glowHtml}</div>` : "") + `<div ${place}; ${look}">${icon2}</div>`;
+  };
+
+  // src/themes/cow-retro/hooks/useWeaponGlow.ts
+  var useWeaponGlow = (item) => {
+    const React = getReact();
+    const [url, setUrl] = React.useState("");
+    React.useEffect(() => {
+      var _a;
+      let isCurrent = true;
+      setUrl("");
+      (_a = weaponGlowUrl(item)) == null ? void 0 : _a.then((drawn) => isCurrent && setUrl(drawn)).catch(() => void 0);
+      return () => {
+        isCurrent = false;
+      };
+    }, [item == null ? void 0 : item.name, item == null ? void 0 : item.level]);
+    return url;
+  };
+
+  // src/themes/cow-retro/components/CharacterDoll/index.tsx
+  var SCALE = 4;
+  var CharacterDoll = ({ entity }) => {
+    const React = getReact();
+    const { skin, cx, rip, slots, ctype } = entity;
+    const { mainhand, offhand } = slots != null ? slots : {};
+    const mainhandGlow = useWeaponGlow(mainhand);
+    const offhandGlow = useWeaponGlow(offhand);
+    const poses = weaponPoses(mainhand, offhand);
+    const { isSideways, isFlying } = poses.mainhand;
+    const html = React.useMemo(() => {
+      const body = characterDollHtml({ skin, cx, rip }, SCALE, isSideways);
+      const isArmed = body && !rip;
+      const weapons = isArmed ? weaponHtml(mainhand, {
+        pose: poses.mainhand,
+        isMainhand: true,
+        scale: SCALE,
+        glow: mainhandGlow
+      }) + weaponHtml(offhand, {
+        pose: poses.offhand,
+        isMainhand: false,
+        scale: SCALE,
+        glow: offhandGlow
+      }) : "";
+      return weapons + body;
+    }, [skin, JSON.stringify(cx), rip, JSON.stringify([mainhand, offhand]), mainhandGlow, offhandGlow]);
+    if (!html) return null;
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: "cow-doll",
+        "aria-hidden": "true",
+        style: { "--doll-color": resolveClassColor(ctype, "#888888") }
+      },
+      /* @__PURE__ */ e(
+        "div",
+        {
+          className: `cow-doll__figure ${isFlying && !rip ? "is-flying" : ""}`,
+          dangerouslySetInnerHTML: { __html: html }
+        }
+      )
+    );
+  };
+
+  // src/ui/chrome/hpThresholdCooltip.ts
+  function hpThresholdCooltipKey(markKey) {
+    return `hp-phase:${markKey}`;
+  }
+  function liveSkillExplanation(abilityId) {
+    var _a, _b, _c, _d;
+    const skill = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[abilityId];
+    if (skill && typeof skill.explanation === "string" && skill.explanation) {
+      return skill.explanation;
+    }
+    const cond = (_d = (_c = getG()) == null ? void 0 : _c.conditions) == null ? void 0 : _d[abilityId];
+    if (cond && typeof cond.explanation === "string" && cond.explanation) {
+      return cond.explanation;
+    }
+    return "";
+  }
+  function liveMonsterExplanation(mtype) {
+    var _a, _b;
+    const def = (_b = (_a = getG()) == null ? void 0 : _a.monsters) == null ? void 0 : _b[mtype];
+    if (def && typeof def.explanation === "string" && def.explanation) {
+      return def.explanation;
+    }
+    return "";
+  }
+  function hpThresholdCooltipHtml(mark) {
+    const pct = Math.round(mark.ratio * 100);
+    const lines = [];
+    if (mark.abilityId) {
+      const icon3 = skillIconHtml(mark.abilityId, COOLTIP_ICON);
+      lines.push(
+        `<h4>${icon3} ${escapeCooltipHtml(mark.title)}</h4>`
+      );
+      lines.push(
+        `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
+      );
+      if (mark.fired) {
+        lines.push(
+          `<div class="line"><span>Status</span><b>Passed</b></div>`
+        );
+      }
+      const detail2 = mark.detail || liveSkillExplanation(mark.abilityId);
+      if (detail2) {
+        lines.push(
+          `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail2)}</div>`
+        );
+      }
+      return lines.join("");
+    }
+    const child = mark.mtype || "";
+    const icon2 = child ? monsterIconHtml(child, COOLTIP_MONSTER_ICON, mark.childName || child) : "";
+    lines.push(
+      `<h4>${icon2}${icon2 ? " " : ""}${escapeCooltipHtml(mark.title)}</h4>`
+    );
+    lines.push(
+      `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
+    );
+    if (mark.count != null && mark.count > 0 && child) {
+      lines.push(
+        `<div class="line"><span>Spawns</span><b>${mark.count}\xD7 ${escapeCooltipHtml(mark.childName || child)}</b></div>`
+      );
+    }
+    if (mark.fired) {
+      lines.push(
+        `<div class="line"><span>Status</span><b>Passed</b></div>`
+      );
+    }
+    const detail = mark.detail || (child ? liveMonsterExplanation(child) : "") || "";
+    if (detail) {
+      lines.push(
+        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail)}</div>`
+      );
+    }
+    return lines.join("");
+  }
+  function hpThresholdCooltipHandlers(mark) {
+    const key = hpThresholdCooltipKey(mark.key);
+    return cooltipHandlers(key, () => hpThresholdCooltipHtml(mark));
+  }
+  function dismissHpThresholdCooltip(markKey) {
+    dismissCooltip(
+      markKey != null ? hpThresholdCooltipKey(markKey) : void 0
+    );
+  }
+
+  // src/ui/chrome/HpThresholdMarkChip.ts
+  var HIT_W = 12;
+  function HpThresholdMarkChip(props) {
+    const React = getReact();
+    const { mark } = props;
+    const tipKey = hpThresholdCooltipKey(mark.key);
+    const tipHandlers = hpThresholdCooltipHandlers(mark);
+    React.useEffect(() => {
+      return () => {
+        dismissHpThresholdCooltip(mark.key);
+      };
+    }, [tipKey, mark.key]);
+    const stopAnd = (fn) => (ev) => {
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      fn(ev);
+    };
+    const lineW = mark.abilityId ? 3 : 2;
+    return e(
+      "span",
+      {
+        className: "comm-hp-threshold" + (mark.fired ? " comm-hp-threshold--fired" : "") + (mark.abilityId ? " is-ability" : ""),
+        "data-ecu-hp-phase": mark.key,
+        onMouseEnter: stopAnd(tipHandlers.onMouseEnter),
+        onMouseMove: stopAnd(tipHandlers.onMouseMove),
+        onMouseLeave: () => {
+          tipHandlers.onMouseLeave();
+        },
+        style: {
+          position: "absolute",
+          top: "-4px",
+          bottom: "-4px",
+          left: `${mark.leftPct}%`,
+          width: `${HIT_W}px`,
+          marginLeft: `${-HIT_W / 2}px`,
+          boxSizing: "border-box",
+          // Transparent hit pad; the visible tick is the ::after-like child.
+          background: "transparent",
+          pointerEvents: "auto",
+          cursor: "help",
+          zIndex: 6
+        }
+      },
+      e("span", {
+        className: "comm-hp-threshold__tick",
+        style: {
+          position: "absolute",
+          top: "2px",
+          bottom: "2px",
+          left: "50%",
+          width: `${lineW}px`,
+          marginLeft: `${-lineW / 2}px`,
+          background: mark.fired ? "#666" : mark.abilityId ? "#8cf" : "#c88",
+          opacity: mark.fired ? 0.5 : 0.95,
+          boxShadow: mark.abilityId ? "0 0 0 1px rgba(0,0,0,0.55)" : void 0,
+          pointerEvents: "none"
+        }
+      })
+    );
+  }
+
+  // src/lib/courage.ts
+  var poolCache = createFpCache(64);
+  function applyCourageProp(pools, attrs, prop) {
+    if (!prop) return;
+    if (typeof prop.courage === "number") pools.courage += prop.courage;
+    if (typeof prop.mcourage === "number") pools.mcourage += prop.mcourage;
+    if (typeof prop.pcourage === "number") pools.pcourage += prop.pcourage;
+    if (typeof prop.str === "number") attrs.str += prop.str;
+    if (typeof prop.int === "number") attrs.int += prop.int;
+  }
+  function levelStat(base, per, level) {
+    let v = base + level * per;
+    if (level > 40) v += (level - 40) * per;
+    if (level > 55) v += (level - 55) * per;
+    if (level > 65) v += (level - 65) * per;
+    if (level > 80) v -= (level - 80) * per;
+    return Math.floor(v);
+  }
+  function baseStrInt(classDef, level) {
+    const stats = classDef.stats || {};
+    const lstats = classDef.lstats || {};
+    return {
+      str: levelStat(stats.str || 0, lstats.str || 0, level),
+      int: levelStat(stats.int || 0, lstats.int || 0, level)
+    };
+  }
+  function estimateCouragePools(entity, G = getG()) {
+    if (!G || !G.classes || !G.items) return null;
+    const ctype = playerCtype(entity);
+    if (!ctype) return null;
+    const classDef = G.classes[ctype];
+    if (!classDef) return null;
+    const level = typeof entity.level === "number" ? entity.level : 1;
+    const pools = {
+      courage: classDef.courage || 0,
+      mcourage: classDef.mcourage || 0,
+      pcourage: classDef.pcourage || 0
+    };
+    const attrs = baseStrInt(classDef, level);
+    const walked = visitEquippedStatBags(
+      entity,
+      (bag) => {
+        var _a, _b, _c;
+        applyCourageProp(pools, attrs, bag.prop);
+        if (bag.slotName === "mainhand" && ((_a = bag.itemDef) == null ? void 0 : _a.wtype)) {
+          const wtype = bag.itemDef.wtype;
+          const dh = classDef.doublehand && classDef.doublehand[wtype];
+          const mh = classDef.mainhand && classDef.mainhand[wtype];
+          applyCourageProp(pools, attrs, dh || mh || void 0);
+        }
+        if (bag.slotName === "offhand") {
+          const key = ((_b = bag.itemDef) == null ? void 0 : _b.wtype) || ((_c = bag.itemDef) == null ? void 0 : _c.type);
+          const oh = key && classDef.offhand && classDef.offhand[key];
+          applyCourageProp(pools, attrs, oh);
+        }
+      },
+      G
+    );
+    if (!walked) return null;
+    if (ctype === "warrior") pools.courage += Math.round(attrs.str / 30);
+    if (ctype === "priest") pools.mcourage += Math.round(attrs.int / 30);
+    if (ctype === "paladin") {
+      pools.pcourage += Math.round(attrs.str / 30 + attrs.int / 30);
+    }
+    return pools;
+  }
+  function estimateCouragePoolsCached(entity) {
+    const id = entity.id != null ? String(entity.id) : "";
+    if (!id) return estimateCouragePools(entity);
+    const fp = equippedFingerprint(entity);
+    const hit = poolCache.get(id, fp);
+    if (hit) return hit;
+    const pools = estimateCouragePools(entity);
+    if (pools) poolCache.set(id, fp, pools);
+    else poolCache.delete(id);
+    return pools;
+  }
+
+  // src/lib/fear.ts
+  function estimateFearFromAggro(pools, aggro) {
+    return Math.max(
+      0,
+      aggro.physical - pools.courage,
+      aggro.magical - pools.mcourage,
+      aggro.pure - pools.pcourage
+    );
+  }
+  function monsterDamageType(ent) {
+    const live2 = ent.damage_type;
+    if (live2 === "magical" || live2 === "pure" || live2 === "physical") return live2;
+    const G = getG();
+    const key = String(ent.mtype || "");
+    const def = G && G.monsters && key ? G.monsters[key] : void 0;
+    const dt = def && def.damage_type;
+    if (dt === "magical" || dt === "pure" || dt === "physical") return dt;
+    return "physical";
+  }
+  function aggroByDamageFromMobs(mobs) {
+    const out = { physical: 0, magical: 0, pure: 0 };
+    for (let i = 0; i < mobs.length; i++) {
+      const dt = monsterDamageType(mobs[i]);
+      if (dt === "magical") out.magical++;
+      else if (dt === "pure") out.pure++;
+      else out.physical++;
+    }
+    return out;
+  }
+  function estimatePlayerFear(player, aggroMobs) {
+    const pools = estimateCouragePoolsCached(player);
+    if (!pools) return void 0;
+    return estimateFearFromAggro(pools, aggroByDamageFromMobs(aggroMobs));
+  }
+
+  // src/lib/controlState.ts
+  var HARD_CC = [
+    {
+      id: "stoned",
+      severity: 5,
+      fallbackSkin: "condition_neutral",
+      fallbackLabel: "Stoned",
+      color: "#d8d0c0",
+      border: "#a09070",
+      background: "rgba(60,50,30,0.9)"
+    },
+    {
+      id: "deepfreezed",
+      severity: 5,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Deepfreezed",
+      color: "#b8e0ff",
+      border: "#5a9ec8",
+      background: "rgba(20,40,70,0.9)"
+    },
+    {
+      id: "stunned",
+      severity: 4,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Stunned",
+      color: "#ffd0a0",
+      border: "#c87830",
+      background: "rgba(70,40,10,0.9)"
+    },
+    {
+      id: "fingered",
+      severity: 4,
+      fallbackSkin: "condition_neutral",
+      fallbackLabel: "Deep Meditation",
+      color: "#e0d0ff",
+      border: "#8860b0",
+      background: "rgba(40,20,60,0.9)"
+    },
+    {
+      id: "sleeping",
+      severity: 3,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Sleeping",
+      color: "#d0d8e8",
+      border: "#7080a0",
+      background: "rgba(30,35,50,0.9)"
+    }
+  ];
+  var FEAR_SKIN = "skill_scare";
+  var FEAR_STYLE = {
+    // Colors from stock fear logs (#B03736 / #B04157 / gray) — borders must
+    // stay high-contrast; they are the main severity cue on the name pill.
+    scared: {
+      severity: 1,
+      label: "Scared",
+      color: "#e0e0e0",
+      border: "#a0a0a0",
+      background: "rgba(48,48,48,0.95)"
+    },
+    terrified: {
+      severity: 2,
+      label: "Terrified",
+      color: "#ffd0d8",
+      border: "#e05570",
+      background: "rgba(90,22,40,0.95)"
+    },
+    petrified: {
+      severity: 3,
+      label: "Petrified",
+      color: "#ffc8c0",
+      border: "#ff4a3a",
+      background: "rgba(100,18,18,0.95)"
+    }
+  };
+  function fearLevelFromValue(fear) {
+    if (!(fear > 0)) return null;
+    if (fear > 2) return "petrified";
+    if (fear > 1) return "terrified";
+    return "scared";
+  }
+  function getFearState(entity, aggroMobs) {
+    if (!entity || !isFocusablePlayer(entity)) return null;
+    const estimated = estimatePlayerFear(entity, aggroMobs);
+    if (typeof estimated !== "number") return null;
+    const level = fearLevelFromValue(estimated);
+    if (!level) return null;
+    const style = FEAR_STYLE[level];
+    return {
+      kind: "fear",
+      level,
+      fear: estimated,
+      label: style.label,
+      severity: style.severity,
+      color: style.color,
+      border: style.border,
+      background: style.background,
+      skin: FEAR_SKIN
+    };
+  }
+  function getHardCcState(entity) {
+    var _a;
+    if (!entity || !entity.s) return null;
+    const G = getG();
+    let best = null;
+    for (let i = 0; i < HARD_CC.length; i++) {
+      const def = HARD_CC[i];
+      const actual = entity.s[def.id];
+      if (!actual) continue;
+      const prop = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[def.id];
+      const skin = typeof actual.skin === "string" && actual.skin || typeof (prop == null ? void 0 : prop.skin) === "string" && prop.skin || def.fallbackSkin;
+      const label = typeof (prop == null ? void 0 : prop.name) === "string" && prop.name || def.fallbackLabel;
+      const next = {
+        kind: "hardcc",
+        id: def.id,
+        label,
+        severity: def.severity,
+        color: def.color,
+        border: def.border,
+        background: def.background,
+        skin
+      };
+      if (!best || next.severity > best.severity) best = next;
+    }
+    return best;
+  }
+  function getControlStates(entity, aggroMobs) {
+    const out = [];
+    const hard = getHardCcState(entity);
+    const fear = getFearState(entity, aggroMobs);
+    if (hard) out.push(hard);
+    if (fear) out.push(fear);
+    return out;
+  }
+  function controlBorderTint(states) {
+    if (!states.length) return void 0;
+    let best = states[0];
+    for (let i = 1; i < states.length; i++) {
+      const s = states[i];
+      const bestRank = best.kind === "fear" ? best.severity + 10 : best.severity;
+      const rank = s.kind === "fear" ? s.severity + 10 : s.severity;
+      if (rank > bestRank) best = s;
+    }
+    return best.border;
+  }
+  var PROMOTED_HARD_CC_IDS = HARD_CC.map((d) => d.id);
+  function hardCcFallbackSkin(id) {
+    for (let i = 0; i < HARD_CC.length; i++) {
+      if (HARD_CC[i].id === id) return HARD_CC[i].fallbackSkin;
+    }
+    return void 0;
+  }
+
+  // src/ui/chrome/couragePoolLine.ts
+  function couragePoolLine(label, aggro, capacity) {
+    const over = aggro > capacity;
+    const cls = over ? "line ecu-cooltip-over" : "line";
+    return `<div class="${cls}"><span>${escapeCooltipHtml(label)}</span><b>${aggro}/${capacity}</b></div>`;
+  }
+
+  // src/ui/chrome/controlCooltip.ts
+  var FEAR_EXPLAIN = {
+    scared: "Attack damage \xD70.6 while courage is overrun by 1.",
+    terrified: "Attack damage \xD70.4 while courage is overrun by 2.",
+    petrified: "Attack damage \xD70.2 while courage is overrun by 3+."
+  };
+  function controlCooltipKey(ownerId, state3) {
+    if (state3.kind === "fear") return `ctrl:${ownerId}:fear-${state3.level}`;
+    return `ctrl:${ownerId}:cc-${state3.id}`;
+  }
+  function fearCooltipHtml(state3, entity, aggroMobs) {
+    const lines = [
+      `<h4>${escapeCooltipHtml(state3.label)} (Fear)</h4>`
+    ];
+    const explain = FEAR_EXPLAIN[state3.level];
+    if (explain) {
+      lines.push(`<div class="ecu-cooltip-foot">${escapeCooltipHtml(explain)}</div>`);
+    }
+    lines.push(
+      `<div class="line"><span>Overflow</span><b>${state3.fear}</b></div>`,
+      `<div class="line"><span>Tier</span><b>${escapeCooltipHtml(state3.level)}</b></div>`
+    );
+    const pools = entity ? estimateCouragePoolsCached(entity) : null;
+    const by = aggroByDamageFromMobs(aggroMobs);
+    if (pools) {
+      lines.push(
+        couragePoolLine("Physical", by.physical, pools.courage),
+        couragePoolLine("Magical", by.magical, pools.mcourage),
+        couragePoolLine("Pure", by.pure, pools.pcourage)
+      );
+    } else if (aggroMobs.length) {
+      lines.push(
+        `<div class="line"><span>Aggro P/M/U</span><b>${by.physical}/${by.magical}/${by.pure}</b></div>`
+      );
+    }
+    return lines.join("");
+  }
+  function hardCcCooltipHtml(state3, entity) {
+    var _a;
+    const G = getG();
+    const def = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[state3.id];
+    const lines = [
+      `<h4>${escapeCooltipHtml(state3.label)} (CC)</h4>`
+    ];
+    const explanation = def && typeof def.explanation === "string" ? def.explanation : void 0;
+    if (explanation) {
+      lines.push(
+        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(explanation)}</div>`
+      );
+    }
+    const live2 = entity && entity.s && entity.s[state3.id];
+    const ms = live2 && typeof live2.ms === "number" ? live2.ms : 0;
+    if (ms > 0) {
+      const sec = Math.max(1, Math.ceil(ms / 1e3));
+      lines.push(
+        `<div class="line"><span>Remaining</span><b>${sec}s</b></div>`
+      );
+    }
+    return lines.join("");
+  }
+  function controlCooltipHtml(opts) {
+    if (opts.state.kind === "fear") {
+      return fearCooltipHtml(
+        opts.state,
+        opts.entity,
+        opts.aggroMobs || []
+      );
+    }
+    return hardCcCooltipHtml(opts.state, opts.entity);
+  }
+  function controlCooltipHandlers(key, rebuild) {
+    const base = cooltipHandlers(key, rebuild);
+    return {
+      onMouseEnter: (ev) => {
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        base.onMouseEnter(ev);
+      },
+      onMouseMove: (ev) => {
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        base.onMouseMove(ev);
+      },
+      onMouseLeave: () => {
+        base.onMouseLeave();
+      }
+    };
+  }
+  function dismissControlCooltip(key) {
+    dismissCooltip(key);
+  }
+
+  // src/ui/chrome/UnitPortrait.ts
+  var CC_FILTER = {
+    stoned: "grayscale(1) sepia(0.35) contrast(0.8)",
+    deepfreezed: "grayscale(1) sepia(1) hue-rotate(165deg) saturate(2.5) brightness(1.15)",
+    sleeping: "brightness(0.6)"
+  };
+  var CC_OVERLAY = {
+    stunned: { text: "\u2605\u2605\u2605", color: "#ffd83d", top: "2px" },
+    sleeping: { text: "zZ", color: "#d0d8e8", top: "2px" }
+  };
+  function UnitPortrait(props) {
+    var _a;
+    const React = getReact();
+    const { entity, size = 38 } = props;
+    const isMonster = entity.type === "monster";
+    const mtype = isMonster ? entity.mtype : void 0;
+    const isWhole = !!mtype && !isHumanoid(mtype);
+    const skin = mtype != null ? mtype : entity.skin;
+    const cxKey = entity.cx ? JSON.stringify(entity.cx) : "";
+    const rip = !!entity.rip;
+    const status = getHardCcState(entity);
+    const drawSize = isWhole ? size : Math.round(size * 1.15);
+    const html = React.useMemo(
+      () => isWhole ? monsterPortraitHtml(mtype, size) : characterPortraitHtml({ skin, cx: entity.cx, rip }, drawSize),
+      [isWhole, mtype, skin, cxKey, rip, size, drawSize]
+    );
+    if (!html) return null;
+    const accent = (_a = status == null ? void 0 : status.border) != null ? _a : resolveClassColor(entity.ctype, "#5b5e66");
+    const filter = status ? CC_FILTER[status.id] : void 0;
+    const overlay = status ? CC_OVERLAY[status.id] : void 0;
+    const tipHandlers = status ? controlCooltipHandlers(
+      controlCooltipKey(entity.id != null ? String(entity.id) : "anon", status),
+      () => controlCooltipHtml({ state: status, entity })
+    ) : void 0;
+    return e(
+      "div",
+      {
+        className: "ecu-unit-portrait" + (isWhole ? " is-monster" : "") + (status ? ` is-${status.id}` : ""),
+        role: status ? "img" : void 0,
+        "aria-label": status == null ? void 0 : status.label,
+        onMouseEnter: tipHandlers == null ? void 0 : tipHandlers.onMouseEnter,
+        onMouseMove: tipHandlers == null ? void 0 : tipHandlers.onMouseMove,
+        onMouseLeave: tipHandlers == null ? void 0 : tipHandlers.onMouseLeave,
+        style: {
+          flex: "0 0 auto",
+          width: `${size}px`,
+          height: `${size}px`,
+          position: "relative",
+          overflow: "hidden",
+          lineHeight: 0,
+          imageRendering: "pixelated",
+          display: "block",
+          background: (status == null ? void 0 : status.id) === "fingered" ? "radial-gradient(circle at 50% 60%, #d9b3ff 25%, #8f4dff 65%, rgba(0,0,0,0.85))" : `linear-gradient(160deg, ${accent}55, rgba(0, 0, 0, 0.8) 75%)`,
+          border: `1px solid ${accent}`,
+          borderRadius: "2px",
+          boxSizing: "border-box",
+          pointerEvents: status ? "auto" : "none",
+          cursor: status ? "help" : void 0
+        }
+      },
+      e("div", {
+        style: {
+          position: "absolute",
+          ...isWhole ? {
+            inset: 0,
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "center"
+          } : {
+            top: rip ? "0px" : `${-Math.round(size * 0.28)}px`,
+            left: "50%",
+            transform: "translateX(-50%)"
+          },
+          filter
+        },
+        dangerouslySetInnerHTML: { __html: html }
+      }),
+      overlay ? e(
+        "span",
+        {
+          style: {
+            position: "absolute",
+            top: overlay.top,
+            left: 0,
+            right: 0,
+            textAlign: "center",
+            fontSize: `${Math.max(9, Math.round(size * 0.28))}px`,
+            lineHeight: 1,
+            color: overlay.color,
+            textShadow: "0 1px 2px #000, 0 0 3px #000",
+            pointerEvents: "none"
+          }
+        },
+        overlay.text
+      ) : null
+    );
+  }
+
+  // src/ui/chrome/VitalsColumn.ts
+  function hpGhostSpans(props) {
+    const MIN_GHOST_PCT = 0.02;
+    const max = props.maxHp > 0 ? props.maxHp : 1;
+    const cur = Math.max(0, props.hp || 0);
+    const hpPct2 = cur / max;
+    const ghosts = getHpBarGhosts(props.entityId);
+    const damage = Math.min(cur, Math.max(0, ghosts.pendingDamage));
+    const damageWidth = damage > 0 ? Math.max(damage / max, Math.min(MIN_GHOST_PCT, hpPct2)) : 0;
+    const heal = Math.min(
+      Math.max(0, max - cur),
+      Math.max(0, ghosts.pendingHeal)
+    );
+    const healWidth = heal > 0 ? Math.max(heal / max, Math.min(MIN_GHOST_PCT, 1 - hpPct2)) : 0;
+    return {
+      damageStart: hpPct2 - damageWidth,
+      damageWidth,
+      healStart: hpPct2,
+      healWidth
+    };
+  }
+  function hpBarHeightPx(nameStyle) {
+    const fs = nameStyle && nameStyle.fontSize;
+    let px = 21;
+    if (typeof fs === "number" && Number.isFinite(fs) && fs > 0) {
+      px = fs;
+    } else if (typeof fs === "string") {
+      const m = /^(\d+(?:\.\d+)?)px$/i.exec(fs.trim());
+      if (m) px = parseFloat(m[1]);
+    }
+    return Math.max(30, Math.round(px * 1.25 + 10));
+  }
+  function VitalsColumn(props) {
+    var _a;
+    const themed = activeTheme().UnitVitals;
+    if (themed) return e(themed, { ...props, key: props.entityId });
+    const {
+      hp,
+      maxHp,
+      mp,
+      maxMp,
+      hpColor = "red",
+      showMp = true,
+      children,
+      onClick,
+      nameStyle,
+      hpThresholdMarks
+    } = props;
+    const max = maxHp > 0 ? maxHp : 1;
+    const cur = Math.max(0, hp || 0);
+    const hpPct2 = cur / max;
+    const mpPct2 = maxMp && maxMp > 0 ? (mp || 0) / maxMp : 0;
+    const barH = hpBarHeightPx(nameStyle);
+    const marks = hpThresholdMarks || [];
+    const {
+      damageStart: pendingStartPct,
+      damageWidth: pendingDmgW,
+      healWidth: healGhostW
+    } = hpGhostSpans(props);
+    const barsCol = e(
+      "div",
+      {
+        style: {
+          display: "flex",
+          flex: "1 1 auto",
+          width: "100%",
+          flexDirection: "column",
+          minWidth: 0,
+          pointerEvents: "none"
+        }
+      },
+      e(
+        "div",
+        {
+          style: {
+            background: "black",
+            position: "relative",
+            width: "100%",
+            height: `${barH}px`,
+            minHeight: `${barH}px`,
+            maxHeight: `${barH}px`,
+            boxSizing: "border-box",
+            // Fear pill may paint slightly outside; do not clip to an L-shape.
+            overflow: "visible"
+          }
+        },
+        e("div", {
+          style: {
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: getPercent(hpPct2, 1),
+            background: hpColor
+          }
+        }),
+        pendingDmgW > 5e-4 ? e("div", {
+          className: "comm-hp-ghost is-pending-damage",
+          style: {
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: getPercent(pendingStartPct, 1),
+            width: getPercent(pendingDmgW, 1),
+            // Incoming — amber on the trailing edge of remaining HP.
+            background: "rgba(255, 200, 50, 0.85)",
+            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.35)",
+            pointerEvents: "none",
+            zIndex: 0
+          }
+        }) : null,
+        healGhostW > 5e-4 ? e("div", {
+          className: "comm-hp-ghost is-heal",
+          style: {
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: getPercent(hpPct2, 1),
+            width: getPercent(healGhostW, 1),
+            // Into missing HP (black track).
+            background: "rgba(70, 220, 120, 0.75)",
+            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.25)",
+            pointerEvents: "none",
+            zIndex: 0
+          }
+        }) : null,
+        e(
+          "div",
+          {
+            style: Object.assign(
+              {
+                padding: "0 10px",
+                whiteSpace: "nowrap",
+                overflow: "visible",
+                position: "relative",
+                textShadow: "none",
+                fontWeight: "normal",
+                cursor: onClick ? "pointer" : void 0,
+                width: "100%",
+                height: "100%",
+                boxSizing: "border-box",
+                display: "flex",
+                alignItems: "center",
+                lineHeight: "1.25",
+                zIndex: 1,
+                pointerEvents: onClick ? "auto" : "none"
+              },
+              nameStyle || {}
+            ),
+            onClick
+          },
+          children
+        ),
+        ...marks.map((m) => e(HpThresholdMarkChip, { key: m.key, mark: m }))
+      ),
+      showMp ? e(
+        "div",
+        {
+          style: {
+            background: "black",
+            width: "100%",
+            height: "5px",
+            boxSizing: "border-box"
+          }
+        },
+        e("div", {
+          style: {
+            background: "#3a5fd4",
+            height: "100%",
+            width: getPercent(mpPct2, 1)
+          }
+        })
+      ) : null
+    );
+    if (!props.showPortrait || !props.entity) return barsCol;
+    const portraitPx = (_a = props.portraitSize) != null ? _a : barH + (showMp ? 5 : 0);
+    return e(
+      "div",
+      {
+        className: "ecu-vitals-with-portrait",
+        style: {
+          display: "flex",
+          alignItems: "stretch",
+          gap: "4px",
+          width: "100%",
+          minWidth: 0,
+          pointerEvents: "none"
+        }
+      },
+      e(UnitPortrait, { entity: props.entity, size: portraitPx }),
+      barsCol
+    );
+  }
+
+  // src/themes/cow-retro/helpers/healPluses.ts
+  var MIN_COUNT = 2;
+  var MAX_COUNT = 3;
+  var MAX_DELAY_MS = 350;
+  var MIN_GAP_MS = 800;
+  var COLORS = ["#3dff7a", "#7dffa8", "#b8ffd0", "#ff6fc2", "#ff9ad5", "#ffc2e6"];
+  var between = (from, to) => from + Math.random() * (to - from);
+  var anyOf = (items) => items[Math.floor(Math.random() * items.length)];
+  var isHealHit = ({ heal, source, evade, miss, avoid }) => heal !== void 0 && source !== "selfheal" && !evade && !miss && !avoid;
+  var nextHealPluses = (last, now) => {
+    if (last && now - last.startedAt < MIN_GAP_MS) return last;
+    const count = Math.round(between(MIN_COUNT, MAX_COUNT));
+    const pluses = Array.from({ length: count }, (_, index) => ({
+      // one in each part of the bars, or they bunch up
+      left: (index + between(0.2, 0.8)) / count * 100,
+      delay: between(0, MAX_DELAY_MS),
+      size: between(10, 14),
+      color: anyOf(COLORS)
+    }));
+    return { startedAt: now, pluses };
+  };
+
+  // src/themes/cow-retro/hooks/useHealPluses.ts
+  var useHealPluses = (id) => {
+    const React = getReact();
+    const [last, setLast] = React.useState(null);
+    React.useEffect(
+      () => onDamage((hit) => {
+        if (hit.target !== id || !isHealHit(hit)) return;
+        setLast((shown) => nextHealPluses(shown, hit.at));
+      }),
+      [id]
+    );
+    return last;
+  };
+
+  // src/themes/cow-retro/components/HealPluses/index.tsx
+  var HealPluses = ({ id }) => {
+    const heal = useHealPluses(id);
+    return /* @__PURE__ */ e("div", { className: "cow-heal-pluses", "aria-hidden": "true" }, heal == null ? void 0 : heal.pluses.map(({ left, delay: delay2, size, color }, index) => /* @__PURE__ */ e(
+      "span",
+      {
+        key: `${heal.startedAt}-${index}`,
+        style: { left: `${left}%`, color, "--size": `${size}px`, animationDelay: `${delay2}ms` }
+      }
+    )));
+  };
+
+  // src/themes/cow-retro/helpers/barSlide.ts
+  var SLIDE_MS = 600;
+  var MIN_SLIDE = 0.01;
+  var nextBarSlide = (last, value, max, now) => {
+    if (last && last.value === value && last.max === max) return last;
+    const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+    if (!last || last.max !== max) return { value, max, ratio, from: ratio, startedAt: now };
+    const left = Math.max(0, 1 - (now - last.startedAt) / SLIDE_MS);
+    const shown = last.ratio + (last.from - last.ratio) * left;
+    const isTurning = (ratio - last.ratio) * (last.ratio - last.from) < 0;
+    const isNewStart = isTurning && Math.abs(ratio - last.ratio) >= MIN_SLIDE;
+    const start = isNewStart ? last.ratio : shown;
+    const from = Math.abs(start - ratio) < MIN_SLIDE ? ratio : start;
+    return { value, max, ratio, from, startedAt: now };
+  };
+
+  // src/themes/cow-retro/hooks/useBarSlide.ts
+  var useBarSlide = (value = 0, max = 0) => {
+    const last = getReact().useRef(null);
+    last.current = nextBarSlide(last.current, value, max, Date.now());
+    return last.current;
+  };
+
+  // src/themes/cow-retro/components/PlateBar/index.tsx
+  var HpGhost = ({ kind, start, width }) => width > 0 && /* @__PURE__ */ e(
+    "div",
+    {
+      className: `cow-plate-bar__ghost is-${kind}`,
+      style: { left: `${start * 100}%`, width: `${width * 100}%` }
+    }
+  );
+  var PlateBar = ({ kind, value, max, hasLabel, children }) => {
+    const { ratio, from, startedAt } = useBarSlide(value, max);
+    return /* @__PURE__ */ e("div", { className: `cow-plate-bar is-${kind}` }, /* @__PURE__ */ e("div", { className: "cow-plate-bar__fill", style: { transform: `scaleX(${ratio.toFixed(3)})` } }), from !== ratio && /* @__PURE__ */ e(
+      "div",
+      {
+        key: startedAt,
+        className: `cow-plate-bar__slide is-${from > ratio ? "loss" : "gain"}`,
+        style: {
+          left: `${Math.min(from, ratio) * 100}%`,
+          width: `${Math.abs(from - ratio) * 100}%`
+        }
+      }
+    ), children, hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, Math.max(0, Math.round(value != null ? value : 0)), "/", max));
+  };
+
+  // src/themes/cow-retro/components/Portrait/index.tsx
+  var Portrait = ({ look, size }) => {
+    const React = getReact();
+    const { mtype, cx, rip } = look;
+    const isWhole = !!mtype && !isHumanoid(mtype);
+    const skin = mtype != null ? mtype : look.skin;
+    const html = React.useMemo(
+      () => isWhole ? monsterPortraitHtml(mtype, size) : characterPortraitHtml({ skin, cx, rip }, size),
+      [isWhole, skin, JSON.stringify(cx), rip, size]
+    );
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: `cow-portrait ${isWhole ? "is-monster" : ""}`,
+        style: { width: size, height: size },
+        dangerouslySetInnerHTML: { __html: html }
+      }
+    );
+  };
+
+  // src/themes/cow-retro/components/PlateFace/index.tsx
+  var PlateFace = ({ color, entity, ...portrait }) => {
+    var _a;
+    const status = getHardCcState(entity);
+    const tipHandlers = status ? controlCooltipHandlers(
+      controlCooltipKey((entity == null ? void 0 : entity.id) != null ? String(entity.id) : "anon", status),
+      () => controlCooltipHtml({ state: status, entity })
+    ) : void 0;
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: `cow-plate-face ${status ? `is-${status.id}` : ""}`,
+        style: {
+          "--class-color": (_a = status == null ? void 0 : status.border) != null ? _a : color,
+          pointerEvents: status ? "auto" : void 0,
+          cursor: status ? "help" : void 0
+        },
+        role: status ? "img" : void 0,
+        "aria-label": status == null ? void 0 : status.label,
+        onMouseEnter: tipHandlers == null ? void 0 : tipHandlers.onMouseEnter,
+        onMouseMove: tipHandlers == null ? void 0 : tipHandlers.onMouseMove,
+        onMouseLeave: tipHandlers == null ? void 0 : tipHandlers.onMouseLeave
+      },
+      /* @__PURE__ */ e(Portrait, { ...portrait })
+    );
+  };
+
+  // src/themes/cow-retro/components/CharacterHud/index.tsx
+  var PORTRAIT_SIZE = { focused: 112, idle: 70 };
+  var CharacterHud = ({
+    character,
+    entity,
+    isFocused,
+    isFirst,
+    isLast
+  }) => {
+    var _a, _b, _c, _d, _e;
+    const className = [
+      "cow-character-hud",
+      isFocused && "is-focused",
+      isFirst && "is-first",
+      isLast && "is-last"
+    ].filter(Boolean).join(" ");
+    const ghosts = entity && hpGhostSpans({ hp: (_a = entity.hp) != null ? _a : 0, maxHp: (_b = entity.max_hp) != null ? _b : 1, entityId: entity.id });
+    return /* @__PURE__ */ e("div", { className }, /* @__PURE__ */ e("div", { className: "cow-character-hud__title" }, /* @__PURE__ */ e(
+      "span",
+      {
+        className: "cow-character-hud__name",
+        style: { color: resolveClassColor(character.ctype) }
+      },
+      character.name
+    )), /* @__PURE__ */ e("div", { className: "cow-character-hud__plate" }, isFocused && /* @__PURE__ */ e("div", { className: "cow-character-hud__foot" }), /* @__PURE__ */ e(
+      PlateFace,
+      {
+        entity,
+        look: character,
+        size: PORTRAIT_SIZE[isFocused ? "focused" : "idle"],
+        color: resolveClassColor(character.ctype)
+      }
+    ), /* @__PURE__ */ e("div", { className: "cow-character-hud__bars" }, entity && ghosts && /* @__PURE__ */ e(PlateBar, { kind: "hp", value: entity.hp, max: entity.max_hp }, /* @__PURE__ */ e(HpGhost, { kind: "heal", start: ghosts.healStart, width: ghosts.healWidth })), entity && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: entity.mp, max: entity.max_mp }), entity && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) }), !entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__missing" }, "Missing"), isFocused && entity && /* @__PURE__ */ e("div", { className: "cow-character-hud__numbers" }, Math.max(0, Math.round((_c = entity.hp) != null ? _c : 0)), " / ", entity.max_hp)), /* @__PURE__ */ e("div", { className: "cow-character-hud__where" }, /* @__PURE__ */ e("span", null, "Lv ", (_e = (_d = entity == null ? void 0 : entity.level) != null ? _d : character.level) != null ? _e : "?"), /* @__PURE__ */ e(
+      "span",
+      {
+        className: `cow-character-hud__server ${character.isOnOtherServer ? "is-other" : ""}`
+      },
+      character.server
+    ))));
+  };
+
+  // src/themes/cow-retro/components/PaperdollBars/index.tsx
+  var PORTRAIT_SIZE2 = { character: 124, monster: 84 };
+  var MONSTER_FACE_COLOR = "#5b5e66";
+  var PaperdollBars = ({ entity, maxXp }) => {
+    const { hp, max_hp: maxHp, mp, max_mp: maxMp, xp } = entity;
+    const { skin, cx, rip } = entity;
+    const isMonster = entity.type === "monster";
+    const hasXp = xp != null && !!maxXp;
+    const className = [
+      "cow-unit-vitals cow-paperdoll-bars",
+      isMonster && "is-monster",
+      !maxMp && "has-no-mp",
+      !hasXp && "has-no-xp"
+    ].filter(Boolean).join(" ");
+    return /* @__PURE__ */ e("div", { className }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__plate" }, /* @__PURE__ */ e(
+      PlateFace,
+      {
+        entity,
+        look: { mtype: isMonster ? entity.mtype : void 0, skin, cx, rip },
+        size: PORTRAIT_SIZE2[isMonster ? "monster" : "character"],
+        color: resolveClassColor(entity.ctype, MONSTER_FACE_COLOR)
+      }
+    ), /* @__PURE__ */ e("div", { className: "cow-paperdoll-bars__stack" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__bars" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(PlateBar, { kind: isMonster ? "monster" : "hp", value: hp, max: maxHp, hasLabel: true })), !!maxMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: true }), !isMonster && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) })), hasXp && /* @__PURE__ */ e(PlateBar, { kind: "xp", value: xp, max: maxXp }, /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, "XP ", formatCompactNumber(xp), " / ", formatCompactNumber(maxXp))))));
+  };
+
+  // src/themes/cow-retro/const/classIcons.ts
+  var CLASS_ICON_PATH = {
+    warrior: "M216,32H152a8,8,0,0,0-6.34,3.12l-64,83.21L72,108.69a16,16,0,0,0-22.64,0l-8.69,8.7a16,16,0,0,0,0,22.63l22,22-32,32a16,16,0,0,0,0,22.63l8.69,8.68a16,16,0,0,0,22.62,0l32-32,22,22a16,16,0,0,0,22.64,0l8.69-8.7a16,16,0,0,0,0-22.63l-9.64-9.64,83.21-64A8,8,0,0,0,224,104V40A8,8,0,0,0,216,32Zm-8,68.06-81.74,62.88L115.32,152l50.34-50.34a8,8,0,0,0-11.32-11.31L104,140.68,93.07,129.74,155.94,48H208Z",
+    mage: "M248,152a8,8,0,0,1-8,8H224v16a8,8,0,0,1-16,0V160H192a8,8,0,0,1,0-16h16V128a8,8,0,0,1,16,0v16h16A8,8,0,0,1,248,152ZM56,72H72V88a8,8,0,0,0,16,0V72h16a8,8,0,0,0,0-16H88V40a8,8,0,0,0-16,0V56H56a8,8,0,0,0,0,16ZM184,192h-8v-8a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0v-8h8a8,8,0,0,0,0-16ZM219.31,80,80,219.31a16,16,0,0,1-22.62,0L36.68,198.63a16,16,0,0,1,0-22.63L176,36.69a16,16,0,0,1,22.63,0l20.68,20.68A16,16,0,0,1,219.31,80ZM208,68.69,187.31,48l-32,32L176,100.69Z",
+    priest: "M216,56H176V48a24,24,0,0,0-24-24H104A24,24,0,0,0,80,48v8H40A16,16,0,0,0,24,72V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V72A16,16,0,0,0,216,56Zm-64,88H136v16a8,8,0,0,1-16,0V144H104a8,8,0,0,1,0-16h16V112a8,8,0,0,1,16,0v16h16a8,8,0,0,1,0,16Zm8-88H96V48a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Z",
+    paladin: "M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-37,87.43-30.31,12.12L158.4,163.2a8,8,0,1,1-12.8,9.6L128,149.33,110.4,172.8a8,8,0,1,1-12.8-9.6l17.74-23.65L85,127.43A8,8,0,1,1,91,112.57l29,11.61V96a8,8,0,0,1,16,0v28.18l29-11.61A8,8,0,1,1,171,127.43Z",
+    ranger: "M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-32,16h7.6A80.15,80.15,0,0,1,136,207.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16Zm-32-8a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z",
+    rogue: "M236,49a25,25,0,0,0-42.63-17.66L143.16,81.54,18.34,206.4a8,8,0,0,0,3.86,13.45A160.67,160.67,0,0,0,58.4,224c32.95,0,65.91-10.2,96.94-30.23,31.76-20.5,50.19-43.82,51-44.8a8,8,0,0,0-.64-10.59L181.31,114l47.38-47.39A24.84,24.84,0,0,0,236,49ZM146.23,180.6c-34.43,22.1-69.94,30.92-105.76,26.3L146,101.34l43.09,43.1A220.09,220.09,0,0,1,146.23,180.6Z",
+    merchant: "M184,89.57V84c0-25.08-37.83-44-88-44S8,58.92,8,84v40c0,20.89,26.25,37.49,64,42.46V172c0,25.08,37.83,44,88,44s88-18.92,88-44V132C248,111.3,222.58,94.68,184,89.57ZM56,146.87C36.41,141.4,24,132.39,24,124V109.93c8.16,5.78,19.09,10.44,32,13.57Zm80-23.37c12.91-3.13,23.84-7.79,32-13.57V124c0,8.39-12.41,17.4-32,22.87Zm-16,71.37C100.41,189.4,88,180.39,88,172v-4.17c2.63.1,5.29.17,8,.17,3.88,0,7.67-.13,11.39-.35A121.92,121.92,0,0,0,120,171.41Zm0-44.62A163,163,0,0,1,96,152a163,163,0,0,1-24-1.75V126.46A183.74,183.74,0,0,0,96,128a183.74,183.74,0,0,0,24-1.54Zm64,48a165.45,165.45,0,0,1-48,0V174.4a179.48,179.48,0,0,0,24,1.6,183.74,183.74,0,0,0,24-1.54ZM232,172c0,8.39-12.41,17.4-32,22.87V171.5c12.91-3.13,23.84-7.79,32-13.57Z"
+  };
+
+  // src/themes/cow-retro/components/NameRow/index.tsx
+  var MONSTER_COLOR = "#f4f4f4";
+  var ClassIcon = ({ ctype }) => /* @__PURE__ */ e("svg", { className: "cow-name-row__class", viewBox: "0 0 256 256", "aria-hidden": "true" }, /* @__PURE__ */ e("path", { fill: "currentColor", d: CLASS_ICON_PATH[ctype] }));
+  var NameRow = ({ ctype, level, isCompact, onClick, children }) => {
+    const color = resolveClassColor(ctype, MONSTER_COLOR);
+    return /* @__PURE__ */ e(
+      "div",
+      {
+        className: `cow-name-row ${isCompact ? "is-compact" : ""} ${onClick ? "is-clickable" : ""}`,
+        style: { color },
+        onClick
+      },
+      !!level && /* @__PURE__ */ e("span", { className: "cow-name-row__level", style: { background: color } }, isCompact ? level : `Lv.${level}`),
+      !isCompact && ctype && CLASS_ICON_PATH[ctype] && /* @__PURE__ */ e(ClassIcon, { ctype }),
+      children
+    );
+  };
+
+  // src/themes/cow-retro/components/PaperdollTitle/index.tsx
+  var PaperdollTitle = ({ entity, name }) => {
+    var _a;
+    return /* @__PURE__ */ e(NameRow, { ctype: entity.ctype, level: (_a = entity.level) != null ? _a : 1 }, /* @__PURE__ */ e("span", { className: "cow-paperdoll-name" }, name));
+  };
+
+  // src/themes/cow-retro/components/VersusTitle/index.tsx
+  var PORTRAIT_SIZE3 = 56;
+  var Face = ({ entity }) => {
+    const { skin, cx, rip } = entity;
+    return /* @__PURE__ */ e(
+      PlateFace,
+      {
+        look: { skin, cx, rip },
+        size: PORTRAIT_SIZE3,
+        color: resolveClassColor(entity.ctype)
+      }
+    );
+  };
+  var VersusTitle = ({ entity, watching }) => /* @__PURE__ */ e("div", { className: "cow-versus" }, /* @__PURE__ */ e("div", { className: "cow-versus__plate" }, /* @__PURE__ */ e(Face, { entity }), /* @__PURE__ */ e("span", { className: "cow-versus__word" }, "VS"), /* @__PURE__ */ e(Face, { entity: watching })), /* @__PURE__ */ e("span", { className: "cow-versus__name", style: { color: resolveClassColor(watching.ctype) } }, watching.name || watching.id));
+
+  // src/themes/cow-retro/components/UnitVitals/index.tsx
+  var PORTRAIT_SIZE4 = { full: 78, compact: 56, boss: 72 };
+  var MONSTER_FACE_COLOR2 = "#5b5e66";
+  var CROSSHAIR = "M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10M8 0v5M8 11v5M0 8h5M11 8h5";
+  var TargetLine = ({ name, ctype }) => /* @__PURE__ */ e("div", { className: "cow-unit-vitals__target", style: { color: resolveClassColor(ctype, "#f4f4f4") } }, /* @__PURE__ */ e("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, /* @__PURE__ */ e("path", { d: CROSSHAIR, stroke: "var(--cow-ink)", strokeWidth: "5" }), /* @__PURE__ */ e("path", { d: CROSSHAIR, stroke: "currentColor", strokeWidth: "2" })), "\u2192 ", name);
+  var UnitVitals = (props) => {
+    var _a;
+    const { hp, maxHp, mp, maxMp, showMp = true, hpThresholdMarks = [], onClick, children } = props;
+    const { isCompact, isBoss, isFocused, frameColor } = props;
+    const entity = props.entity;
+    const isMonster = (entity == null ? void 0 : entity.type) === "monster";
+    const hasFace = !!entity && props.showPortrait !== false;
+    const hasMp = showMp && !!maxMp;
+    const variant = isCompact ? "compact" : isBoss ? "boss" : "full";
+    const ghosts = hpGhostSpans(props);
+    const className = [
+      "cow-unit-vitals",
+      `is-${variant}`,
+      hasFace && "has-face",
+      !hasMp && "has-no-mp",
+      isFocused && "is-watched"
+    ].filter(Boolean).join(" ");
+    return /* @__PURE__ */ e("div", { className, style: frameColor && { "--frame-color": frameColor } }, /* @__PURE__ */ e(
+      NameRow,
+      {
+        ctype: entity == null ? void 0 : entity.ctype,
+        level: entity == null ? void 0 : entity.level,
+        isCompact,
+        onClick
+      },
+      children
+    ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__plate" }, hasFace && entity && /* @__PURE__ */ e(
+      PlateFace,
+      {
+        entity,
+        look: {
+          mtype: isMonster ? entity.mtype : void 0,
+          skin: entity.skin,
+          cx: entity.cx,
+          rip: !!entity.rip
+        },
+        size: (_a = props.portraitSize) != null ? _a : PORTRAIT_SIZE4[variant],
+        color: resolveClassColor(entity.ctype, MONSTER_FACE_COLOR2)
+      }
+    ), /* @__PURE__ */ e("div", { className: "cow-unit-vitals__bars" }, /* @__PURE__ */ e("div", { className: "cow-unit-vitals__hp" }, /* @__PURE__ */ e(
+      PlateBar,
+      {
+        kind: isMonster ? "monster" : "hp",
+        value: hp,
+        max: maxHp,
+        hasLabel: !isCompact
+      },
+      /* @__PURE__ */ e(HpGhost, { kind: "damage", start: ghosts.damageStart, width: ghosts.damageWidth }),
+      /* @__PURE__ */ e(HpGhost, { kind: "heal", start: ghosts.healStart, width: ghosts.healWidth })
+    ), hpThresholdMarks.map((mark) => /* @__PURE__ */ e(HpThresholdMarkChip, { key: mark.key, mark }))), hasMp && /* @__PURE__ */ e(PlateBar, { kind: "mp", value: mp, max: maxMp, hasLabel: !isCompact }), (entity == null ? void 0 : entity.type) === "character" && /* @__PURE__ */ e(HealPluses, { id: String(entity.id) }))), isBoss && /* @__PURE__ */ e("div", { className: "cow-unit-vitals__below" }, props.effects, props.target && /* @__PURE__ */ e(TargetLine, { ...props.target })));
+  };
+
+  // src/themes/cow-retro/const/styles.ts
+  var SLANT = "20deg";
+  var TEXT_OUTLINE = "-webkit-text-stroke: 3px var(--cow-ink); paint-order: stroke fill;";
+  var EFFECT_FADE_MS = 200;
+
+  // src/themes/cow-retro/helpers/faceHtml.ts
+  var faceHtml = (id, size, who) => {
+    var _a;
+    const look = resolveCharacterLook(id, who);
+    const portrait = look ? characterPortraitHtml(look, size) : "";
+    const color = resolveClassColor((_a = look == null ? void 0 : look.ctype) != null ? _a : who.ctype);
+    return `<span class="cow-face" style="width:${size}px;height:${size}px;--class-color:${color}"><span class="cow-portrait" style="width:${size}px;height:${size}px">${portrait}</span></span>`;
+  };
+
+  // src/host/nameplateStyle.ts
+  var STOCK_NAME_BORDER = 7433580;
+  var STOCK_NAME_FILL = 2105119;
+  var NAMEPLATE_FONT_FAMILIES = [
+    "Consolas",
+    "Menlo",
+    "Monaco",
+    "Courier New",
+    "monospace"
+  ];
+  function resolveNameplateFontFamily(profile) {
+    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
+    if (p === "phone") {
+      if (typeof window !== "undefined") {
+        const sz = window.SZ;
+        if (sz && typeof sz.font === "string" && sz.font.trim()) return sz.font;
+      }
+      return "pixel";
+    }
+    const faces = NAMEPLATE_FONT_FAMILIES;
+    const fonts = typeof document !== "undefined" ? document.fonts : void 0;
+    if (fonts && typeof fonts.check === "function") {
+      for (let i = 0; i < faces.length; i++) {
+        const face = faces[i];
+        try {
+          if (fonts.check('12px "' + face + '"') || fonts.check("12px " + face)) {
+            return face;
+          }
+        } catch (e2) {
+        }
+      }
+    }
+    return faces[0] || "Consolas";
+  }
+  function hexLuminance(hex) {
+    const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || "").trim());
+    if (!m) return 1;
+    const n = parseInt(m[1], 16);
+    const toLin = (c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    const r = toLin(n >> 16 & 255);
+    const g = toLin(n >> 8 & 255);
+    const b = toLin(n & 255);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function mixHexTowardBlack(hex, t) {
+    const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || "").trim());
+    if (!m) return "#0a0c12";
+    const n = parseInt(m[1], 16);
+    const amt = Math.max(0, Math.min(1, t));
+    const shade = (c) => Math.round(c * (1 - amt));
+    const r = shade(n >> 16 & 255);
+    const g = shade(n >> 8 & 255);
+    const b = shade(n & 255);
+    const h = (r << 16 | g << 8 | b).toString(16).padStart(6, "0");
+    return "#" + h;
+  }
+  var NAMEPLATE_GHOST_ALPHA_BASE = 0.34;
+  var NAMEPLATE_PHONE_GHOST_ALPHA = 0;
+  function luminanceToNameplateBand(L) {
+    if (!(typeof L === "number") || !Number.isFinite(L)) return "mid";
+    if (L >= 0.42) return "bright";
+    if (L <= 0.2) return "dark";
+    return "mid";
+  }
+  function ghostAlphaForLuminanceBand(band, base = NAMEPLATE_GHOST_ALPHA_BASE) {
+    const b = typeof base === "number" && Number.isFinite(base) ? Math.max(0, Math.min(0.75, base)) : NAMEPLATE_GHOST_ALPHA_BASE;
+    if (band === "bright") return Math.min(0.78, b + 0.2);
+    if (band === "dark") return Math.max(0.22, b - 0.1);
+    return b;
+  }
+  function srgbLuminance(r, g, b) {
+    const toLin = (c) => {
+      const s = Math.max(0, Math.min(255, c)) / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+  }
+  function ghostPlateForClassColor(classHex) {
+    const raw = String(classHex || "").trim() || "#ffffff";
+    const key = raw.charAt(0) === "#" ? raw : "#" + raw;
+    const phone = typeof window !== "undefined" && detectViewportProfile() === "phone";
+    const alpha = phone ? NAMEPLATE_PHONE_GHOST_ALPHA : NAMEPLATE_GHOST_ALPHA_BASE;
+    if (key.toLowerCase() === "#ffffff" || hexLuminance(key) > 0.85) {
+      return { color: 526864, alpha };
+    }
+    const L = hexLuminance(key);
+    const darken = L > 0.4 ? 0.58 : L > 0.3 ? 0.4 : L > 0.2 ? 0.28 : 0.18;
+    const mixed = mixHexTowardBlack(key, darken);
+    const n = parseInt(mixed.slice(1), 16);
+    return { color: n >>> 0, alpha };
+  }
+  function ghostPlateRimForClassColor(classHex) {
+    const raw = String(classHex || "").trim() || "#ffffff";
+    const key = raw.charAt(0) === "#" ? raw : "#" + raw;
+    if (key.toLowerCase() === "#ffffff" || hexLuminance(key) > 0.85) {
+      return { color: 131844, alpha: 0.42 };
+    }
+    const mixed = mixHexTowardBlack(key, 0.72);
+    const n = parseInt(mixed.slice(1), 16);
+    return { color: n >>> 0, alpha: 0.44 };
+  }
+  function softPlateFill(stockColor, classHex) {
+    const c = stockColor >>> 0;
+    if (c === STOCK_NAME_BORDER) {
+      if (detectViewportProfile() === "phone") {
+        return { color: 0, alpha: 0 };
+      }
+      return ghostPlateRimForClassColor(classHex);
+    }
+    if (c === STOCK_NAME_FILL) return ghostPlateForClassColor(classHex);
+    return null;
+  }
+  function isNameBandShape(y, height) {
+    if (!(height > 0) || !(height <= 10)) return false;
+    return y >= 0 && y < 8;
+  }
+  function nameplateFillForClass(_ctype) {
+    return "#ffffff";
+  }
+  function nameplatePlateClassColor(ctype) {
+    return resolveClassColor(ctype, "#ffffff");
+  }
+  function softTextStylePatch(fillColor, profile, dense) {
+    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
+    const phone = p === "phone";
+    const d = typeof dense === "number" && dense > 0 && Number.isFinite(dense) ? Math.max(1, Math.min(6, Math.round(dense))) : 1;
+    if (phone) {
+      return {
+        fontFamily: resolveNameplateFontFamily("phone"),
+        fill: fillColor || "#ffffff",
+        stroke: "#000000",
+        // Stroke-first + shadow for pale sand (no ghost plate).
+        strokeThickness: 5,
+        dropShadow: true,
+        dropShadowColor: "#000000",
+        dropShadowDistance: 1,
+        dropShadowBlur: 0,
+        dropShadowAlpha: 0.9,
+        dropShadowAngle: Math.PI / 4
+      };
+    }
+    return {
+      fontFamily: resolveNameplateFontFamily(p),
+      fill: fillColor || "#ffffff",
+      stroke: "#000000",
+      strokeThickness: 7 * d,
+      dropShadow: true,
+      dropShadowColor: "#000000",
+      dropShadowDistance: 1 * d,
+      dropShadowBlur: 0,
+      dropShadowAlpha: 0.55,
+      dropShadowAngle: Math.PI / 4
+    };
+  }
+  function getGraphicsData(gfx) {
+    if (!gfx) return null;
+    if (gfx.graphicsData && gfx.graphicsData.length) return gfx.graphicsData;
+    const geo = gfx.geometry;
+    if (geo && geo.graphicsData && geo.graphicsData.length) {
+      return geo.graphicsData;
+    }
+    return null;
+  }
+  function readFillColor(d) {
+    if (typeof d.fillColor === "number") return d.fillColor >>> 0;
+    const f = d.fill;
+    if (f && typeof f === "object" && typeof f.color === "number") {
+      return f.color >>> 0;
+    }
+    return null;
+  }
+  function writeFill(d, soft) {
+    if (typeof d.fillColor === "number") {
+      d.fillColor = soft.color;
+      d.fillAlpha = soft.alpha;
+    }
+    const f = d.fill;
+    if (f && typeof f === "object") {
+      f.color = soft.color;
+      f.alpha = soft.alpha;
+    }
+    if (typeof d.lineAlpha === "number") d.lineAlpha = 0;
+  }
+  function bumpGraphicsDirty(gfx) {
+    if (typeof gfx.dirty === "number") gfx.dirty++;
+    if (typeof gfx.clearDirty === "number") gfx.clearDirty++;
+    if (typeof gfx._invalidate === "function") {
+      try {
+        gfx._invalidate();
+      } catch (e2) {
+      }
+    }
+  }
+  function readFillAlpha(d) {
+    if (typeof d.fillAlpha === "number") return d.fillAlpha;
+    if (d.fill && typeof d.fill === "object" && typeof d.fill.alpha === "number") {
+      return d.fill.alpha;
+    }
+    return null;
+  }
+  function setNameBandFillAlpha(gfx, alpha) {
+    const data = getGraphicsData(gfx);
+    if (!data) return 0;
+    const a = Math.max(0, Math.min(0.82, alpha));
+    let changed = 0;
+    for (let i = 0; i < data.length; i++) {
+      const d = data[i];
+      const shape = d.shape;
+      if (!shape) continue;
+      const y = typeof shape.y === "number" ? shape.y : 0;
+      const h = typeof shape.height === "number" ? shape.height : 0;
+      if (!isNameBandShape(y, h)) continue;
+      if (readFillColor(d) == null) continue;
+      const prev = readFillAlpha(d);
+      if (prev != null && Math.abs(prev - a) < 0.01) continue;
+      if (typeof d.fillAlpha === "number") d.fillAlpha = a;
+      const f = d.fill;
+      if (f && typeof f === "object") f.alpha = a;
+      changed++;
+    }
+    if (changed) bumpGraphicsDirty(gfx);
+    return changed;
+  }
+  function ensureNameBandAlphaFloor(gfx, floor = NAMEPLATE_GHOST_ALPHA_BASE) {
+    const data = getGraphicsData(gfx);
+    if (!data) return 0;
+    const a = Math.max(0, Math.min(0.82, floor));
+    let changed = 0;
+    for (let i = 0; i < data.length; i++) {
+      const d = data[i];
+      const shape = d.shape;
+      if (!shape) continue;
+      const y = typeof shape.y === "number" ? shape.y : 0;
+      const h = typeof shape.height === "number" ? shape.height : 0;
+      if (!isNameBandShape(y, h)) continue;
+      if (readFillColor(d) == null) continue;
+      const prev = readFillAlpha(d);
+      if (prev != null && prev >= a - 0.01) continue;
+      if (typeof d.fillAlpha === "number") d.fillAlpha = a;
+      const f = d.fill;
+      if (f && typeof f === "object") f.alpha = a;
+      changed++;
+    }
+    if (changed) bumpGraphicsDirty(gfx);
+    return changed;
+  }
+  function hidePhoneNameplateMeterBars(gfx) {
+    if (detectViewportProfile() !== "phone") return 0;
+    const data = getGraphicsData(gfx);
+    if (!data) return 0;
+    let changed = 0;
+    for (let i = 0; i < data.length; i++) {
+      const d = data[i];
+      if (!d.shape) continue;
+      if (typeof d.lineAlpha === "number" && d.lineAlpha > 0) {
+        d.lineAlpha = 0;
+        changed++;
+      }
+      if (readFillColor(d) == null) continue;
+      const prev = readFillAlpha(d);
+      if (prev != null && prev <= 0.01) continue;
+      writeFill(d, { color: 0, alpha: 0 });
+      changed++;
+    }
+    if (changed) bumpGraphicsDirty(gfx);
+    return changed;
+  }
+  function softenNameBandGraphics(gfx, classHex) {
+    const data = getGraphicsData(gfx);
+    if (!data) return 0;
+    let changed = hidePhoneNameplateMeterBars(gfx);
+    for (let i = 0; i < data.length; i++) {
+      const d = data[i];
+      const shape = d.shape;
+      if (!shape) continue;
+      const y = typeof shape.y === "number" ? shape.y : 0;
+      const h = typeof shape.height === "number" ? shape.height : 0;
+      if (!isNameBandShape(y, h)) continue;
+      const fill = readFillColor(d);
+      if (fill == null) continue;
+      const soft = softPlateFill(fill, classHex);
+      if (!soft) continue;
+      writeFill(d, soft);
+      changed++;
+    }
+    if (changed) bumpGraphicsDirty(gfx);
+    return changed;
+  }
+  function applySoftTextStyle(node, fillColor) {
+    const style = node.style;
+    if (!style || typeof style !== "object") return false;
+    const denseFromStyle = typeof style.__ecuDense === "number" ? style.__ecuDense : 0;
+    const dense = denseFromStyle > 0 ? denseFromStyle : nameplateTextResolution();
+    const patch = softTextStylePatch(fillColor, void 0, dense);
+    const wantFont = String(patch.fontFamily || "Consolas");
+    const curFont = style.fontFamily;
+    const fontOk = curFont === wantFont || Array.isArray(curFont) && curFont[0] === wantFont;
+    const already = !!style.__ecuSoft;
+    const strokeOk = style.strokeThickness === patch.strokeThickness;
+    const shadowOk = style.dropShadow === !!patch.dropShadow;
+    if (already && fontOk && strokeOk && shadowOk) return false;
+    style.fontFamily = wantFont;
+    style.fill = patch.fill;
+    style.stroke = patch.stroke;
+    style.strokeThickness = patch.strokeThickness;
+    style.dropShadow = patch.dropShadow;
+    style.dropShadowColor = patch.dropShadowColor;
+    style.dropShadowDistance = patch.dropShadowDistance;
+    style.dropShadowBlur = patch.dropShadowBlur;
+    style.dropShadowAlpha = patch.dropShadowAlpha;
+    style.dropShadowAngle = patch.dropShadowAngle;
+    style.__ecuSoft = true;
+    if (typeof node.updateText === "function") {
+      try {
+        node.updateText();
+      } catch (e2) {
+        node.dirty = true;
+      }
+    } else {
+      node.dirty = true;
+    }
+    return true;
+  }
+  function looksLikeText(node) {
+    return typeof node.text === "string" && node.style != null || typeof node.updateText === "function" || typeof node.resolution === "number";
+  }
+  function looksLikeGraphics(node) {
+    if (!node || typeof node !== "object") return false;
+    const n = node;
+    return !!(n.graphicsData && n.graphicsData.length || n.geometry && n.geometry.graphicsData && n.geometry.graphicsData.length);
+  }
+  var NAMEPLATE_BAND_PAD = 1;
+  var NAMEPLATE_BAND_GROW_MAX = 4;
+  function nameBandGrowUp(fillH, textH, pad3 = NAMEPLATE_BAND_PAD) {
+    const need = textH + 2 * pad3;
+    if (!(fillH > 0) || !(textH > 0)) return 0;
+    if (textH > fillH + NAMEPLATE_BAND_GROW_MAX + 2) return 0;
+    return Math.min(
+      NAMEPLATE_BAND_GROW_MAX,
+      Math.max(0, Math.ceil(need - fillH))
+    );
+  }
+  function nameBandTextY(fillY, fillH, textH) {
+    return fillY + (fillH - textH) / 2;
+  }
+  function textVisualHeight(node) {
+    const scaleY = Math.abs(
+      node.scale && typeof node.scale.y === "number" ? node.scale.y : 0
+    );
+    if (typeof node.height === "number" && node.height > 0 && node.height <= 20) {
+      return node.height;
+    }
+    if (typeof node.getLocalBounds === "function") {
+      try {
+        const b = node.getLocalBounds();
+        if (b && typeof b.height === "number" && b.height > 0) {
+          const local = b.height;
+          const sy = scaleY > 0 ? scaleY : 0.125;
+          return local > 20 ? local * sy : local;
+        }
+      } catch (e2) {
+      }
+    }
+    if (typeof node.height === "number" && node.height > 0) {
+      const sy = scaleY > 0 ? scaleY : 0.125;
+      return node.height > 20 ? node.height * sy : node.height;
+    }
+    return 0;
+  }
+  function isNameBandGeom(y, height) {
+    if (!(height > 0) || height > 14) return false;
+    const bottom = y + height;
+    return bottom > 0 && bottom <= 12 && y < 8;
+  }
+  function fitNameTextInGhostBand(plate) {
+    if (!plate || plate.__ecuNamepad) return false;
+    const data = getGraphicsData(plate);
+    if (!data) return false;
+    let tallestH = 0;
+    for (let i = 0; i < data.length; i++) {
+      const shape = data[i].shape;
+      if (!shape) continue;
+      const y = typeof shape.y === "number" ? shape.y : 0;
+      const h = typeof shape.height === "number" ? shape.height : 0;
+      if (!isNameBandGeom(y, h)) continue;
+      if (h > tallestH) tallestH = h;
+    }
+    let fill = null;
+    for (let i = 0; i < data.length; i++) {
+      const d = data[i];
+      const shape = d.shape;
+      if (!shape) continue;
+      const y = typeof shape.y === "number" ? shape.y : 0;
+      const h = typeof shape.height === "number" ? shape.height : 0;
+      if (!isNameBandGeom(y, h)) continue;
+      if (tallestH > 0 && h >= tallestH) continue;
+      if (h < 5) continue;
+      fill = d;
+      break;
+    }
+    if (!fill || !fill.shape) return false;
+    const kids = plate.children || [];
+    let maxTextH = 0;
+    const texts = [];
+    for (let i = 0; i < kids.length; i++) {
+      const kid = kids[i];
+      if (!looksLikeText(kid)) continue;
+      const ky = typeof kid.y === "number" ? kid.y : 0;
+      if (ky < -2 || ky > 6) continue;
+      const th2 = textVisualHeight(kid);
+      if (th2 > maxTextH) maxTextH = th2;
+      texts.push(kid);
+    }
+    if (!texts.length || !(maxTextH > 0)) return false;
+    const fillY0 = typeof fill.shape.y === "number" ? fill.shape.y : 1;
+    const fillH0 = typeof fill.shape.height === "number" ? fill.shape.height : 7;
+    const grow = nameBandGrowUp(fillH0, maxTextH);
+    if (grow > 0) {
+      for (let i = 0; i < data.length; i++) {
+        const shape = data[i].shape;
+        if (!shape) continue;
+        const y = typeof shape.y === "number" ? shape.y : 0;
+        const h = typeof shape.height === "number" ? shape.height : 0;
+        if (!isNameBandGeom(y, h)) continue;
+        shape.y = y - grow;
+        shape.height = h + grow;
+      }
+      if (typeof plate.dirty === "number") plate.dirty++;
+      if (typeof plate.clearDirty === "number") plate.clearDirty++;
+      if (typeof plate._invalidate === "function") {
+        try {
+          plate._invalidate();
+        } catch (e2) {
+        }
+      }
+    }
+    const fillY = typeof fill.shape.y === "number" ? fill.shape.y : fillY0 - grow;
+    const fillH = typeof fill.shape.height === "number" ? fill.shape.height : fillH0 + grow;
+    for (let i = 0; i < texts.length; i++) {
+      const th2 = textVisualHeight(texts[i]);
+      if (!(th2 > 0)) continue;
+      texts[i].y = nameBandTextY(fillY, fillH, th2);
+    }
+    plate.__ecuNamepad = true;
+    return true;
+  }
+  function beautifyNameTag(root, options) {
+    if (!root) return;
+    const plateClass = nameplatePlateClassColor(options && options.ctype);
+    const textFill = nameplateFillForClass(options && options.ctype);
+    const plateDone = !!root.__ecuNameplateStyled;
+    root.__ecuNameplateStyled = true;
+    const visit = (node) => {
+      if (!node) return;
+      if (looksLikeGraphics(node)) {
+        if (!plateDone) softenNameBandGraphics(node, plateClass);
+        else {
+          const phoneFloor = detectViewportProfile() === "phone" ? NAMEPLATE_PHONE_GHOST_ALPHA : NAMEPLATE_GHOST_ALPHA_BASE;
+          ensureNameBandAlphaFloor(node, phoneFloor);
+        }
+      }
+      if (looksLikeText(node)) applySoftTextStyle(node, textFill);
+      if (looksLikeGraphics(node) && detectViewportProfile() !== "phone") {
+        fitNameTextInGhostBand(node);
+      }
+      const kids = node.children;
+      if (!kids || !kids.length) return;
+      for (let i = 0; i < kids.length; i++) visit(kids[i]);
+    };
+    visit(root);
+  }
+
+  // src/themes/helpers/themeFontWeight.ts
+  var SAMPLE = "Hamburg";
+  var SAMPLE_SIZE = 64;
+  var HEAVY_INK = 0.33;
+  var weights = /* @__PURE__ */ new Map();
+  var inkOf = (font) => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return 0;
+    const cssFont = `normal ${SAMPLE_SIZE}px "${font}", pixel, sans-serif`;
+    context.font = cssFont;
+    const width = Math.ceil(context.measureText(SAMPLE).width);
+    const height = SAMPLE_SIZE * 2;
+    canvas.width = width;
+    canvas.height = height;
+    context.font = cssFont;
+    context.textBaseline = "middle";
+    context.fillText(SAMPLE, 0, SAMPLE_SIZE);
+    const { data } = context.getImageData(0, 0, width, height);
+    const inked = [];
+    for (let i = 0; i < width * height; i++) {
+      if (data[i * 4 + 3] > 127) inked.push(Math.floor(i / width));
+    }
+    const rows = inked.length ? inked[inked.length - 1] - inked[0] + 1 : 1;
+    return inked.length / (width * rows);
+  };
+  var themeFontWeight = () => {
+    const font = themeFont();
+    if (!weights.has(font)) {
+      weights.set(font, inkOf(font) < HEAVY_INK ? "bold" : "normal");
+    }
+    return weights.get(font);
+  };
+
+  // src/themes/cow-retro/nameplate/index.ts
+  var STOCK_ONLINE = 7258948;
+  var ONLINE_FILL = ["#6ec344", "#ffffff"];
+  var ONLINE_STOPS = [0, 0.4, 0.8];
+  var LINEAR_HORIZONTAL = 1;
+  var OVERSAMPLING = 2;
+  var MAX_FONT_SIZE = 256;
+  var INK = 724240;
+  var INK_CSS = "#0b0d10";
+  var OUTLINE_WIDTH2 = 2;
+  var TAG_HEIGHT = 10;
+  var PIXEL_NAME_SCALE = 1.25;
+  var TAG_PADDING = 4;
+  var TAG_SLANT = 2;
+  var ABOVE_COMBAT_TEXT = 1e9;
+  var dressed = /* @__PURE__ */ new WeakSet();
+  var isText = (node) => typeof node.text === "string" && !!node.style;
+  var toTint = (color) => parseInt(color.slice(1), 16);
+  var removeNameBand = (plate) => {
+    var _a, _b, _c, _d, _e;
+    const shapes = (_a = getGraphicsData(plate)) != null ? _a : [];
+    let isOnline = false;
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const { shape, fillColor } = shapes[i];
+      if (!shape || !isNameBandShape((_b = shape.y) != null ? _b : 0, (_c = shape.height) != null ? _c : 0)) continue;
+      isOnline = isOnline || fillColor === STOCK_ONLINE;
+      shapes.splice(i, 1);
+    }
+    plate.dirty = ((_d = plate.dirty) != null ? _d : 0) + 1;
+    plate.clearDirty = ((_e = plate.clearDirty) != null ? _e : 0) + 1;
+    return isOnline;
+  };
+  var readZoom = (root) => {
+    var _a, _b;
+    const { map, renderer } = window;
+    const tagScale = Number((_a = root.scale) == null ? void 0 : _a.x) || 1;
+    return (Number((_b = map == null ? void 0 : map.scale) == null ? void 0 : _b.x) || 1) * (Number(renderer == null ? void 0 : renderer.resolution) || 1) * tagScale;
+  };
+  var fontSizeAt = (size, zoom) => Math.min(MAX_FONT_SIZE, Math.max(size, Math.round(size * zoom * OVERSAMPLING)));
+  var styleText = (text, fill, outlineWidth, zoom) => {
+    var _a;
+    const middle = text.y + textVisualHeight(text) / 2;
+    const size = Number(text.style.fontSize) * text.scale.y;
+    const fontSize = fontSizeAt(size, zoom);
+    text.scale.x = text.scale.y = size / fontSize;
+    Object.assign(text.style, {
+      fontSize,
+      fontFamily: pixiFont(),
+      fontWeight: themeFontWeight(),
+      fill,
+      fillGradientType: LINEAR_HORIZONTAL,
+      fillGradientStops: ONLINE_STOPS,
+      stroke: INK_CSS,
+      strokeThickness: outlineWidth / text.scale.y,
+      lineJoin: "round",
+      dropShadow: false
+    });
+    (_a = text.updateText) == null ? void 0 : _a.call(text);
+    text.y = middle - textVisualHeight(text) / 2;
+    return middle;
+  };
+  var growName = (name, labels) => {
+    const growth = name.width * (PIXEL_NAME_SCALE - 1) / 2;
+    name.y -= textVisualHeight(name) * (PIXEL_NAME_SCALE - 1) / 2;
+    name.scale.x *= PIXEL_NAME_SCALE;
+    name.scale.y *= PIXEL_NAME_SCALE;
+    labels.forEach((label) => label.x += Math.sign(label.x - name.x) * growth);
+  };
+  var drawTag = (tag, name, middle, color) => {
+    const half = name.width / 2 + TAG_PADDING;
+    const top = middle - TAG_HEIGHT / 2;
+    const bottom = middle + TAG_HEIGHT / 2;
+    const shape = [
+      name.x - half + TAG_SLANT,
+      top,
+      name.x + half,
+      top,
+      name.x + half - TAG_SLANT,
+      bottom,
+      name.x - half,
+      bottom,
+      // back to the start, or WebGL leaves out the left side of the outline
+      name.x - half + TAG_SLANT,
+      top
+    ];
+    for (const outlineWidth of [2, 0]) {
+      tag.lineStyle(outlineWidth, INK);
+      tag.beginFill(toTint(color));
+      tag.drawPolygon([...shape]);
+      tag.endFill();
+    }
+  };
+  var raiseAboveCombatText = (root, isOwn) => {
+    const { use_layers: usesLayers, text_layer: layer } = window;
+    if (!layer) return;
+    const node = root;
+    if (usesLayers) node.parentGroup = layer;
+    node.displayGroup = layer;
+    node.zIndex = ABOVE_COMBAT_TEXT + Number(isOwn);
+    node.zOrder = -node.zIndex;
+  };
+  var nameplate = {
+    fontFamily: pixiFont,
+    dressNameplate: (root, { ctype, isOwn }) => {
+      var _a, _b;
+      const plate = (_a = root.children) == null ? void 0 : _a[0];
+      const Graphics = (_b = window.PIXI) == null ? void 0 : _b.Graphics;
+      if (!plate || !Graphics || dressed.has(plate)) return;
+      const [name, ...labels] = plate.children.filter(isText);
+      if (!name) return;
+      dressed.add(plate);
+      const isOnline = removeNameBand(plate);
+      const color = resolveClassColor(ctype);
+      if (themeFont() === GAME_FONT) growName(name, labels);
+      const zoom = readZoom(root);
+      labels.forEach((label) => styleText(label, "#ffffff", OUTLINE_WIDTH2, zoom));
+      if (isOwn) {
+        const middle = styleText(name, INK_CSS, 0, zoom);
+        const tag = new Graphics();
+        drawTag(tag, name, middle, color);
+        plate.addChildAt(tag, 0);
+      } else {
+        styleText(name, isOnline ? [...ONLINE_FILL, color] : color, OUTLINE_WIDTH2, zoom);
+      }
+      raiseAboveCombatText(root, isOwn);
+    }
+  };
+
+  // src/themes/cow-retro/components/CharacterDoll/styles.ts
+  var CHARACTER_DOLL_STYLES = `
+.cow-doll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(70% 12% at 50% 90%, rgb(0 0 0 / 0.75), transparent),
+    radial-gradient(90% 60% at 50% 85%, color-mix(in srgb, var(--doll-color) 55%, transparent), transparent),
+    repeating-linear-gradient(110deg, rgb(255 255 255 / 0.04) 0 8px, transparent 8px 20px),
+    var(--cow-ink);
+  border-bottom: 3px solid var(--doll-color);
+  image-rendering: pixelated;
+}
+.cow-doll__figure {
+  position: absolute;
+  inset: 0 0 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  line-height: 0;
+  /* a weapon in front of the body stays below what is around the stage */
+  isolation: isolate;
+}
+/* on its weapon, in the air */
+.cow-doll__figure.is-flying { bottom: 36px; animation: cow-doll-hover 1.6s ease-in-out infinite alternate; }
+/* the sprite has a shadow drawn around its feet: below the knees only the legs stay */
+.cow-doll__figure.is-flying > :last-child {
+  --knees: calc(100% - 24px);
+  --soles: calc(100% - 4px);
+  clip-path: polygon(0 0, 100% 0, 100% var(--knees), 96px var(--knees), 96px var(--soles), 68px var(--soles), 68px var(--knees), 0 var(--knees));
+}
+@keyframes cow-doll-hover { to { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cow-doll__figure.is-flying,
+  .cow-doll__weapon.is-swinging { animation: none; }
+}
+/* wider than its stage, and a squeezed sprite slides off the middle */
+.cow-doll__figure > * { flex: none; }
+.cow-doll__weapon { position: absolute; }
+.cow-doll__weapon.is-swinging { animation: cow-doll-swing 0.9s ease-in-out infinite alternate; }
+@keyframes cow-doll-swing { to { rotate: var(--swing); } }
+.cow-doll__glow { position: absolute; max-width: none; }
+.cow-doll__weapon .ecu-meter-icon { background: none; border: 0; border-radius: 0; }
+.cow-doll__weapon img { image-rendering: pixelated; }
+`;
+
+  // src/themes/cow-retro/components/CharacterHud/styles.ts
+  var CHARACTER_HUD_STYLES = `
+.cow-character-hud { --plate-height: 38px; --foot-height: 20px; --foot-width: 196px; --face-width: 36px; --face-height: 30px; text-align: left; }
+.cow-character-hud.is-focused { --face-width: 62px; --face-height: calc(30px + var(--foot-height)); }
+
+/* the name beside the head */
+.cow-character-hud__title {
+  width: 160px;
+  padding: 0 0 4px 42px;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-character-hud.is-focused .cow-character-hud__title { width: 100%; padding-left: 92px; font-size: 18px; }
+
+/* level and server under the plate: below the face, or beside the watched one's foot */
+.cow-character-hud__where {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 8px;
+  display: flex;
+  gap: 5px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-character-hud.is-focused .cow-character-hud__where { left: calc(var(--foot-width) + 8px); }
+.cow-character-hud__server { color: var(--cow-accent); }
+.cow-character-hud__server.is-other { color: #f3a05d; }
+
+/* everything on the plate leans with it */
+.cow-character-hud__plate {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  height: var(--plate-height);
+  /* a sliver wider than the slot, so neighbours leave no seam */
+  margin-right: -1px;
+  padding: 4px 4px 4px 5px;
+  box-sizing: border-box;
+  background: #000;
+  transform: skewX(-${SLANT});
+  transform-origin: 0 0;
+  /* or the portrait's slanted box would count as content to scroll to */
+  contain: layout;
+}
+.cow-character-hud.is-first .cow-character-hud__plate { border-radius: 8px 0 0 8px; padding-left: 8px; }
+.cow-character-hud.is-last .cow-character-hud__plate { border-radius: 0 8px 8px 0; padding-right: 8px; }
+.cow-character-hud.is-first.is-last .cow-character-hud__plate { border-radius: 8px; }
+.cow-character-hud__foot {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--foot-width);
+  height: calc(var(--plate-height) + var(--foot-height));
+  background: #000;
+  border-radius: 0 0 8px 8px;
+}
+
+.cow-character-hud__bars { position: relative; flex: none; width: 110px; height: 30px; }
+.cow-character-hud.is-focused .cow-character-hud__bars { width: 232px; }
+
+.cow-character-hud__missing {
+  height: 100%;
+  background: repeating-linear-gradient(90deg, #34363b 0 7px, #26282c 7px 14px);
+  border-radius: 3px;
+  color: #c9ccd2;
+  font-size: 13px;
+  line-height: 30px;
+  text-align: center;
+}
+
+.cow-character-hud .cow-plate-bar { position: absolute; inset: 0 0 auto 0; height: 14px; }
+.cow-character-hud .cow-plate-bar.is-mp { inset: auto 0 0 0; height: 12px; }
+/* the watched one's HP fills the plate; MP lies over its corner, set off by a black ring */
+.cow-character-hud.is-focused .cow-plate-bar.is-hp { height: 30px; }
+.cow-character-hud.is-focused .cow-plate-bar.is-mp { left: 52%; box-shadow: 0 0 0 3px #000; }
+
+.cow-character-hud__numbers {
+  position: absolute;
+  top: 33px;
+  left: 0;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+}
+`;
+
+  // src/themes/cow-retro/components/HealPluses/styles.ts
+  var HEAL_PLUSES_STYLES = `
+.cow-heal-pluses { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+/* as tall as the bars, so the plus at its foot rises by a share of them, out over the plate */
+.cow-heal-pluses > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--size);
+  margin-left: calc(var(--size) / -2);
+  animation: cow-plus-up 1.1s ease-out both;
+}
+/* a soft glow, and the sign in it; upright on the slanted plate */
+.cow-heal-pluses > span::before,
+.cow-heal-pluses > span::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--size);
+  height: var(--size);
+  transform: skewX(${SLANT});
+}
+.cow-heal-pluses > span::before {
+  background: radial-gradient(closest-side, currentColor, transparent);
+  opacity: 0.55;
+  scale: 2.2;
+}
+.cow-heal-pluses > span::after {
+  background: currentColor;
+  clip-path: polygon(34% 0, 66% 0, 66% 34%, 100% 34%, 100% 66%, 66% 66%, 66% 100%, 34% 100%, 34% 66%, 0 66%, 0 34%, 34% 34%);
+}
+@keyframes cow-plus-up {
+  from { opacity: 0; transform: translateY(0); }
+  25%, 50% { opacity: 1; }
+  to { opacity: 0; transform: translateY(-115%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cow-heal-pluses { display: none; }
+}
+`;
+
+  // src/themes/cow-retro/components/NameRow/styles.ts
+  var NAME_ROW_STYLES = `
+.cow-name-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 6px 4px 12px;
+  font-size: 16px;
+  line-height: 1.25;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-name-row.is-compact { gap: 4px; padding: 0 0 3px 8px; font-size: 13px; }
+.cow-name-row.is-clickable { cursor: pointer; pointer-events: auto; }
+.cow-name-row__level {
+  flex: none;
+  padding: 0 6px;
+  color: var(--cow-ink);
+  font-size: 13px;
+  line-height: 16px;
+  -webkit-text-stroke: 0;
+  clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
+}
+.cow-name-row.is-compact .cow-name-row__level { padding: 0 5px; font-size: 12px; line-height: 14px; }
+.cow-name-row__class { flex: none; width: 15px; height: 15px; overflow: visible; }
+.cow-name-row__class path { stroke: var(--cow-ink); stroke-width: 36px; paint-order: stroke fill; }
+`;
+
+  // src/themes/cow-retro/components/PaperdollBars/styles.ts
+  var PAPERDOLL_BARS_STYLES = `
+.cow-unit-vitals.cow-paperdoll-bars {
+  --hp-height: 22px;
+  --mp-height: 17px;
+  --xp-height: 14px;
+  --face-width: 76px;
+  /* room for the head over the plate */
+  padding-top: 20px;
+  --plate-height: calc(var(--face-height) + var(--bar-gap) + var(--xp-height) + 2 * var(--plate-padding));
+}
+/* a boss has millions of MP to write */
+.cow-unit-vitals.cow-paperdoll-bars.is-monster { --face-width: 50px; }
+.cow-unit-vitals.cow-paperdoll-bars.is-monster .cow-plate-bar.is-mp { font-size: 11px; }
+.cow-unit-vitals.cow-paperdoll-bars.has-no-mp { --mp-height: 0px; }
+.cow-unit-vitals.cow-paperdoll-bars.has-no-xp { --xp-height: 0px; }
+.cow-paperdoll-bars .cow-plate-face { --face-height: calc(var(--plate-height) - 2 * var(--plate-padding)); }
+.cow-paperdoll-bars__stack { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--bar-gap); min-width: 0; }
+.cow-paperdoll-bars .cow-unit-vitals__bars { flex: none; height: var(--face-height); }
+.cow-paperdoll-bars .cow-plate-bar.is-xp { height: var(--xp-height); font-size: 11px; }
+`;
+
+  // src/themes/cow-retro/components/PlateBar/styles.ts
+  var PLATE_BAR_STYLES = `
+.cow-plate-bar {
+  position: relative;
+  background: var(--track);
+  --track: #47484c;
+  border-radius: 3px;
+  /* a slide has square corners */
+  overflow: hidden;
+}
+.cow-plate-bar.is-hp { --fill: var(--cow-hp-fill); }
+.cow-plate-bar.is-mp { --fill: var(--cow-mp-fill); }
+.cow-plate-bar.is-xp { --fill: var(--cow-xp-fill); }
+.cow-plate-bar.is-monster { --fill: var(--cow-monster); }
+.cow-plate-bar__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--fill);
+  border-radius: inherit;
+  /* not width: that would lay out the page on every hit */
+  transform-origin: 0 0;
+}
+/* what a hit took, in white; over a gain the empty track draws back, so the fill grows */
+.cow-plate-bar__slide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* clipped in steps, not a smooth transform: that gives every moving bar its own GPU layer */
+  clip-path: var(--gone);
+  animation: cow-bar-slide ${SLIDE_MS}ms steps(12);
+}
+.cow-plate-bar__slide.is-loss { --gone: inset(0 100% 0 0); background: #fff; }
+/* a pixel wider, or the fill's blurred end shows behind it */
+.cow-plate-bar__slide.is-gain { --gone: inset(0 0 0 100%); padding-right: 1px; box-sizing: content-box; background: var(--track); }
+@keyframes cow-bar-slide { from { clip-path: inset(0); } to { clip-path: var(--gone); } }
+
+/* damage and heals still in the air */
+.cow-plate-bar__ghost { position: absolute; top: 0; bottom: 0; }
+.cow-plate-bar__ghost.is-damage { background: rgb(255 255 255 / 0.75); }
+.cow-plate-bar__ghost.is-heal { background: rgb(70 220 120 / 0.85); }
+
+.cow-plate-bar__label {
+  position: absolute;
+  inset: 0 6px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: #fff;
+  line-height: 1;
+  pointer-events: none;
+  ${TEXT_OUTLINE}
+}
+@media (prefers-reduced-motion: reduce) {
+  .cow-plate-bar__slide { animation: none; }
+}
+`;
+
+  // src/themes/cow-retro/components/PlateFace/styles.ts
+  var STATUS_FILLS = {
+    stoned: { hp: "#a09070, #d8d0c0", mp: "#7f7869, #a59d8c" },
+    deepfreezed: { hp: "#5ac8ff, #d6f4ff", mp: "#4a7dff, #9dbcff" },
+    stunned: { hp: "#ff9a1f, #ffd83d", mp: "#c87830, #f0b070" },
+    fingered: { hp: "#a04dff, #e0b8ff", mp: "#6a4fd0, #a08cf0" },
+    sleeping: { hp: "#6f83b0, #b4c2e0", mp: "#55608a, #8089b0" }
+  };
+  var statusFills = Object.entries(STATUS_FILLS).map(
+    ([id, { hp, mp }]) => `.cow-plate-face.is-${id} ~ * {
+  --cow-hp-fill: linear-gradient(90deg, ${hp});
+  --cow-monster: var(--cow-hp-fill);
+  --cow-mp-fill: linear-gradient(90deg, ${mp});
+}`
+  ).join("\n");
+  var PLATE_FACE_STYLES = `
+.cow-plate-face {
+  position: relative;
+  flex: none;
+  width: var(--face-width);
+  height: var(--face-height);
+  background: linear-gradient(160deg, var(--class-color), #23262c 75%);
+  border-radius: 3px;
+  /* cuts the sprite off at the slot's bottom only, the head may stick out above */
+  clip-path: inset(-60px -16px 0 -16px);
+}
+.cow-plate-face .cow-portrait {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%) skewX(${SLANT});
+  /* straightened about the slot's middle, so it stays centered in it */
+  transform-origin: 50% calc(100% - var(--face-height) / 2);
+}
+
+/* Crowd control, in the order of HARD_CC. Motion goes in steps: a whole pack can be stunned. */
+.cow-plate-face.is-stoned .cow-portrait > * { filter: grayscale(1) sepia(0.35) contrast(0.8); }
+.cow-plate-face.is-deepfreezed .cow-portrait > * {
+  filter: grayscale(1) sepia(1) hue-rotate(165deg) saturate(2.5) brightness(1.15);
+}
+.cow-plate-face.is-sleeping .cow-portrait > * { filter: brightness(0.6); }
+/* effects reach further to the sides than a head does */
+.cow-plate-face:is(.is-stunned, .is-fingered, .is-sleeping) { clip-path: inset(-60px -60px 0 -60px); }
+/* sized by the portrait, 40 to 124px; its upper half is room for hats, the head starts below */
+.cow-plate-face:is(.is-stunned, .is-fingered, .is-sleeping) .cow-portrait { container-type: size; }
+.cow-plate-face:is(.is-stunned, .is-fingered, .is-sleeping) .cow-portrait::after {
+  position: absolute;
+  z-index: 1;
+  font-size: max(11px, 24cqw);
+  line-height: 1;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+/* stars swing over the head */
+.cow-plate-face.is-stunned .cow-portrait::after {
+  content: "\u2605\u2605\u2605";
+  top: 30cqh;
+  left: 50%;
+  color: #ffd83d;
+  translate: -50% 0;
+  animation: cow-cc-stars 0.5s steps(6) infinite alternate;
+}
+@keyframes cow-cc-stars { from { transform: translateX(-12%) rotate(-8deg); } to { transform: translateX(12%) rotate(8deg); } }
+/* Deep Meditation: a halo breathes behind the head */
+.cow-plate-face.is-fingered .cow-portrait::after {
+  content: "";
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle 48cqw at 50% 70%, #d9b3ff 35%, #8f4dff 65%, transparent);
+  animation: cow-cc-halo 1s steps(8) infinite alternate;
+}
+@keyframes cow-cc-halo { from { opacity: 0.35; } }
+/* Zs drift up from the head */
+.cow-plate-face.is-sleeping .cow-portrait::after {
+  content: "zZ";
+  top: 26cqh;
+  right: 2px;
+  color: #d0d8e8;
+  animation: cow-cc-zs 1.6s steps(12) infinite;
+}
+@keyframes cow-cc-zs { from { opacity: 0; transform: translateY(60%); } 40% { opacity: 1; } to { opacity: 0; transform: none; } }
+${statusFills}
+@media (prefers-reduced-motion: reduce) {
+  .cow-plate-face .cow-portrait::after { animation: none !important; }
+}
+`;
+
+  // src/themes/cow-retro/components/Portrait/styles.ts
+  var PORTRAIT_STYLES = `
+.cow-portrait {
+  flex: none;
+  overflow: hidden;
+  line-height: 0;
+  image-rendering: pixelated;
+}
+.cow-face {
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  vertical-align: middle;
+  background: linear-gradient(160deg, var(--class-color), #23262c 75%);
+  border-radius: 50%;
+}
+.cow-face .cow-portrait { display: block; }
+.cow-portrait.is-monster {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: visible;
+}
+`;
+
+  // src/themes/cow-retro/components/UnitVitals/styles.ts
+  var UNIT_VITALS_STYLES = `
+/* a size is these numbers, the rest follows */
+.cow-unit-vitals {
+  --hp-height: 20px;
+  --mp-height: 15px;
+  --bar-gap: 3px;
+  --plate-padding: 4px;
+  --face-width: 48px;
+  --frame-color: transparent;
+  --face-height: calc(var(--hp-height) + var(--bar-gap) + var(--mp-height));
+  --plate-height: calc(var(--face-height) + 2 * var(--plate-padding));
+  /* tan(20deg): how far the plate's foot reaches to the left */
+  --lean: calc(var(--plate-height) * 0.364);
+  width: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+.cow-unit-vitals.is-compact {
+  --hp-height: 14px;
+  --mp-height: 7px;
+  --bar-gap: 2px;
+  --plate-padding: 3px;
+  --face-width: 34px;
+}
+.cow-unit-vitals.is-boss {
+  --hp-height: 22px;
+  --face-width: 58px;
+  /* bosses stack, and stick out over their plate */
+  padding-top: 14px;
+}
+.cow-unit-vitals.has-no-mp { --mp-height: 0px; --bar-gap: 0px; }
+.cow-unit-vitals.is-watched { --frame-color: var(--cow-neon); }
+
+.cow-unit-vitals.has-face .cow-name-row { padding-left: calc(var(--lean) + var(--face-width) + 6px); }
+.cow-unit-vitals__plate {
+  display: flex;
+  gap: 5px;
+  height: var(--plate-height);
+  margin-left: var(--lean);
+  padding: var(--plate-padding);
+  box-sizing: border-box;
+  background: #000;
+  border-radius: 6px;
+  /* aggro, fear, selected or watched */
+  box-shadow: 0 0 0 2px var(--frame-color);
+  transform: skewX(-${SLANT});
+  transform-origin: 0 0;
+  /* or the portrait's slanted box would count as content to scroll to */
+  contain: layout;
+}
+.cow-unit-vitals__bars {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--bar-gap);
+  min-width: 0;
+}
+/* only as tall as HP is above MP, so threshold marks stay off the MP bar */
+.cow-unit-vitals__hp { position: relative; height: var(--hp-height); }
+.cow-unit-vitals .cow-plate-bar { height: var(--hp-height); font-size: 13px; }
+.cow-unit-vitals .cow-plate-bar.is-mp { height: var(--mp-height); font-size: 12px; }
+/* MP over HP's corner, set off by a black ring, as for the watched character in the strip */
+.cow-unit-vitals:not(.is-compact, .has-no-mp) .cow-unit-vitals__hp .cow-plate-bar { height: var(--face-height); }
+.cow-unit-vitals:not(.is-compact) .cow-unit-vitals__hp .cow-plate-bar__label { bottom: auto; height: var(--hp-height); }
+.cow-unit-vitals:not(.is-compact) .cow-plate-bar.is-mp {
+  position: absolute;
+  inset: auto 0 0 52%;
+  box-shadow: 0 0 0 var(--bar-gap) #000;
+}
+
+/* player and target frames: HP%, TTK and range get their own line, so they never cut the name */
+.comm-unit.has-fx-overlay .cow-name-row .comm-boss-pct {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  font-size: 13px !important;
+}
+/* room for that line inside the frame, or the window's title strip opens over it */
+.comm-unit.has-fx-overlay:has(.comm-boss-pct) .cow-unit-vitals { padding-top: 17px; }
+/* a boss's effects, and on the right its target: on a line of its own when they leave no room */
+.cow-unit-vitals__below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  /* up to where the plate's slanted end comes down */
+  padding: 5px calc(var(--lean) + 4px) 0 0;
+}
+.cow-unit-vitals__below > .comm-fx-row { width: auto !important; margin: 0 !important; padding: 0 !important; }
+.cow-unit-vitals__target {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+.cow-unit-vitals__target svg { flex: none; width: 14px; height: 14px; overflow: visible; fill: none; }
+`;
+
+  // src/themes/cow-retro/components/VersusTitle/styles.ts
+  var VERSUS_TITLE_STYLES = `
+.cow-versus {
+  --face-width: 40px;
+  --face-height: 24px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  /* the heads stick out over the plate */
+  padding: 16px 0 0 11px;
+}
+.cow-versus__plate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  background: #000;
+  border-radius: 5px;
+  transform: skewX(-${SLANT});
+  transform-origin: 0 0;
+  contain: layout;
+}
+/* the watched one looks back */
+.cow-versus .cow-plate-face:last-child .cow-portrait {
+  transform: translateX(-50%) skewX(${SLANT}) scaleX(-1);
+}
+.cow-versus__word { color: var(--cow-accent); font-size: 15px; line-height: 1; }
+.cow-versus__name {
+  min-width: 0;
+  padding-bottom: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  line-height: 1.25;
+  white-space: nowrap;
+  ${TEXT_OUTLINE}
+}
+`;
+
+  // src/themes/cow-retro/hudStyles.ts
+  var THEME = 'html[data-ecu-theme="cow-retro"]';
+  var UNIT_FRAMES = `
+${THEME} #comm-ui:not([data-viewport="phone"]) .comm-pos-playerFrame,
+${THEME} #comm-ui:not([data-viewport="phone"]) .comm-pos-targetFrame {
+  min-width: min(400px, 45vw) !important;
+}
+/* three party columns with portraits are wider than ECU's plain ones */
+${THEME} .comm-pos-players { max-width: min(648px, 100vw) !important; }
+`;
+  var EFFECTS = `
+/*
+ * An effect is a round tile in a ring that runs out, with an arrow up for a buff and down for a
+ * debuff. 32px wide around a 22px icon: THEMED_FX_PITCH in Players.ts counts on it.
+ */
+${THEME} .comm-fx-row { min-height: 0 !important; overflow: visible !important; }
+/* registered, or EffectIcon could not animate it */
+@property --fx-left { syntax: "<number>"; inherits: true; initial-value: 1; }
+${THEME} .comm-fx-icon {
+  padding-right: 2px;
+  overflow: visible !important;
+  animation: cow-fx-in ${EFFECT_FADE_MS}ms ease-out;
+}
+${THEME} .comm-fx-icon.is-leaving {
+  animation: cow-fx-out ${EFFECT_FADE_MS}ms ease-in forwards;
+  pointer-events: none !important;
+}
+/* the margin takes back the icon's own width and gap, so its neighbours slide instead of jump */
+@keyframes cow-fx-in { from { opacity: 0; scale: 0.4; margin-right: calc(-13px - var(--fx-size)); } }
+@keyframes cow-fx-out { to { opacity: 0; scale: 0.4; margin-right: calc(-13px - var(--fx-size)); } }
+@media (prefers-reduced-motion: reduce) {
+  ${THEME} .comm-fx-icon { animation: none; }
+  ${THEME} .comm-fx-icon.is-leaving { display: none !important; }
+}
+/* the tooltip has the exact time */
+${THEME} .comm-fx-row .comm-fx-ms,
+${THEME} .comm-fx-icon [class*="skidloader"] { display: none !important; }
+${THEME} .comm-fx-icon img { opacity: 1 !important; }
+${THEME} .comm-fx-icon > div:first-child > div {
+  border: 1px solid transparent !important;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--cow-ink);
+  background:
+    radial-gradient(closest-side, #000 calc(100% - 3px), transparent calc(100% - 2.5px)) border-box,
+    conic-gradient(#ff9d1e calc(var(--fx-left, 1) * 1turn), #47484c 0) border-box !important;
+}
+/* the client's own box in it, and the icon in that */
+${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] {
+  inset: 0 !important;
+  display: grid;
+  place-items: center;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+}
+${THEME} .comm-fx-icon > div:first-child > div > div[style*="overflow"] > div { clip-path: circle(55%); }
+/* the arrow, over a larger one in black as its outline */
+${THEME} .comm-fx-icon::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  right: -3px;
+  width: 16px;
+  height: 13px;
+  background: var(--cow-ink);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+${THEME} .comm-fx-icon::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 8px;
+  background: #35e04a;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+${THEME} .comm-fx-icon.is-debuff::before { top: -2px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+${THEME} .comm-fx-icon.is-debuff::after {
+  background: var(--cow-monster);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+/* stacks or burn damage: centered, as a wide font makes it wider than its icon */
+${THEME} .comm-fx-icon .iqui.is-compact {
+  right: auto;
+  bottom: -2px;
+  left: 50%;
+  padding: 0 1px;
+  background: #000;
+  border: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  transform: translateX(-50%);
+}
+/* as tall and as round as the icons beside it */
+${THEME} .comm-fx-overflow {
+  min-width: 30px !important;
+  height: 30px !important;
+  padding: 0 3px;
+  background: #000 !important;
+  border: 0 !important;
+  border-radius: 15px;
+  color: var(--cow-accent) !important;
+  font-size: 12px !important;
+}
+/* all effects of a row, on hover over its +N */
+/* right under the tooltip its icons open */
+${THEME} .comm-fx-tip { z-index: 9999; min-width: 0; max-width: 300px; pointer-events: auto; }
+${THEME} .comm-fx-tip section + section { margin-top: 10px; }
+${THEME} .comm-fx-tip__icons { display: flex; flex-wrap: wrap; gap: 8px; }
+/* without a width of its own, so a long time does not push the icons apart */
+${THEME} .comm-fx-tip .comm-fx-ms {
+  display: flex;
+  justify-content: center;
+  width: 0;
+  margin-top: 3px !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  ${TEXT_OUTLINE}
+}
+${THEME} .comm-ctrl-badge > * { transform: skewX(20deg); }
+${THEME} .comm-threat-spark,
+${THEME} .ecu-chip-aggro {
+  background: var(--cow-monster) !important;
+  border: 0 !important;
+  border-radius: 3px;
+  color: #fff !important;
+  transform: skewX(-20deg);
+}
+/* on the left end of the HP bar: in the corner it covered the name and its status badge */
+${THEME} .comm-unit > .comm-threat-spark,
+${THEME} .ecu-chip-vitals > .ecu-chip-aggro {
+  top: auto !important;
+  right: auto !important;
+  min-width: 20px !important;
+  padding: 0 4px !important;
+  font-size: 12px !important;
+}
+${THEME} .comm-unit > .comm-threat-spark { bottom: 23px; left: 76px; height: 18px !important; }
+${THEME} .comm-unit:has(> .comm-unit-vitals > .cow-unit-vitals:not(.has-face)) > .comm-threat-spark { left: 8px; }
+${THEME} .comm-unit:has(> .comm-unit-vitals > .has-no-mp) > .comm-threat-spark { bottom: 5px; }
+${THEME} .ecu-chip-vitals > .ecu-chip-aggro { bottom: 11px; left: 50px; height: 16px !important; }
+${THEME} .ecu-chip-vitals:has(> .cow-unit-vitals:not(.has-face)) > .ecu-chip-aggro { left: 8px; }
+`;
+  var METERS = `
+${THEME} .ecu-meter-shell,
+${THEME} .ecu-meter-cooltip,
+${THEME} .ecu-meter-switch-overlay,
+${THEME} .ecu-meter-bookmark-overlay,
+${THEME} .ecu-meter-options-panel,
+${THEME} .ecu-meter-tt {
+  --meter-panel: var(--cow-panel);
+  --meter-panel-solid: #15181d;
+  --meter-border: transparent;
+  --meter-title: #000;
+  --meter-accent: var(--cow-accent);
+  --meter-you: var(--cow-accent);
+  --meter-cooltip-bg: var(--cow-panel);
+  border-color: transparent;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+}
+/*
+ * Laid out like the dialogs (Travel): one round panel with the black edge, a see-through head and
+ * foot with dashed lines, the title white italic with its accent dash. The window takes the same
+ * corners, so the outline of grouped meters follows them instead of leaving gaps.
+ */
+${THEME} .ecu-meter-shell {
+  border: 0 !important;
+  border-radius: var(--cow-corner);
+  background: var(--cow-dots), var(--cow-panel);
+  box-shadow: var(--cow-zine);
+}
+${THEME} .comm-pos-panel.ecu-meter-frame { border-radius: var(--cow-corner); }
+${THEME} .ecu-meter-shell .ecu-meter-titlebar {
+  background: transparent;
+  border-bottom: 2px dashed rgb(255 255 255 / 0.16);
+  box-shadow: none;
+}
+${THEME} .ecu-meter-titlebar .ecu-meter-ttl-text {
+  padding-bottom: 3px;
+  padding-right: 0.25em;
+  background: linear-gradient(var(--cow-accent), var(--cow-accent)) left bottom / 22px 3px no-repeat;
+  color: #fff;
+  font-style: italic;
+  text-shadow: 2px 2px 0 #000;
+}
+${THEME} .ecu-meter-cooltip,
+${THEME} .ecu-meter-tt { background: var(--cow-panel); outline: 0; border-radius: var(--cow-corner-sm); }
+/* Bars view: a fill starts flush with the row's edge and ends round */
+${THEME} .ecu-meter-row .ecu-meter-fill {
+  inset: 1px auto 1px 0;
+  border-radius: 0 999px 999px 0;
+}
+${THEME} .ecu-meter-statusbar { background: transparent; border-top: 2px dashed rgb(255 255 255 / 0.16); }
+${THEME} .ecu-meter-report-layout,
+${THEME} .ecu-meter-shell.is-inspector .ecu-meter-inspector-body,
+${THEME} .ecu-meter-shell.is-inspector .ecu-meter-player-tabs { background: #15181d; }
+${THEME} .ecu-meter-player-tab.active,
+${THEME} .ecu-meter-report-tab.active,
+${THEME} .ecu-meter-plugin-rail-item.is-active {
+  background: var(--cow-accent) !important;
+  border-color: var(--cow-accent) !important;
+  color: var(--cow-ink) !important;
+}
+${THEME} .ecu-meter-plugin-rail-item.is-active .ecu-meter-plugin-rail-ico { color: inherit; }
+${THEME} .ecu-meter-opt-sec,
+${THEME} .ecu-meter-plugin-rail-sec,
+${THEME} .ecu-meter-plugin-rail-ico { color: var(--cow-accent); }
+${THEME} .ecu-meter-opt-row input[type="checkbox"],
+${THEME} .ecu-meter-shell .leg-item input[type="checkbox"] { border-color: var(--cow-accent); }
+${THEME} .ecu-meter-opt-row input[type="checkbox"]:checked,
+${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked { background: var(--cow-accent); }
+${THEME} .ecu-meter-opt-row input[type="checkbox"]:checked::after,
+${THEME} .ecu-meter-shell .leg-item input[type="checkbox"]:checked::after { border-color: var(--cow-ink); }
+${THEME} .ecu-meter-opt-row input[type="range"] { accent-color: var(--cow-accent); }
+`;
+  var ENCOUNTER_DETAILS = `
+${THEME} .ecu-meter-timeline {
+  background: var(--cow-ink);
+  color: #e8eef7;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+}
+${THEME} .ecu-meter-timeline-hd,
+${THEME} .ecu-meter-enc-head { background: #000; border-bottom: 2px solid var(--cow-accent); }
+${THEME} .ecu-meter-timeline-mark,
+${THEME} .ecu-meter-enc-title { color: var(--cow-accent); ${TEXT_OUTLINE} }
+${THEME} .ecu-meter-enc-title b { color: #fff; }
+${THEME} .ecu-meter-timeline-meta,
+${THEME} .ecu-meter-tl-legend { color: #9aa3ad; }
+${THEME} .ecu-meter-tl-mode {
+  border: 0;
+  border-radius: 999px;
+  padding-inline: 10px;
+  background: #22262d;
+  color: #c8d0dc;
+}
+${THEME} .ecu-meter-tl-mode:hover { background: #33373f; color: #fff; }
+${THEME} .ecu-meter-tl-mode.is-active { background: var(--cow-accent); color: var(--cow-ink); }
+
+${THEME} .ecu-meter-tl-gutter,
+${THEME} .ecu-meter-tl-gutter-ruler,
+${THEME} .ecu-meter-tl-ruler { background: #000; border-color: #22262d; }
+${THEME} .ecu-meter-tl-gutter-axis-lab,
+${THEME} .ecu-meter-tl-tick { color: #e8eef7; }
+${THEME} .ecu-meter-tl-gutter-axis-lab.is-clock,
+${THEME} .ecu-meter-tl-tick.is-wall { color: #7c8590; }
+${THEME} .ecu-meter-tl-name-txt { ${TEXT_OUTLINE} }
+${THEME} .ecu-meter-tl-now-btn { color: var(--cow-accent); }
+${THEME} .ecu-meter-tl-now-btn:hover { background: var(--cow-accent); color: var(--cow-ink); }
+
+${THEME} .ecu-meter-tl-gutter-lane,
+${THEME} .ecu-meter-tl-lane { background: var(--cow-ink); border-bottom-color: #1c2026; }
+${THEME} .ecu-meter-tl-gutter-lane.is-alt,
+${THEME} .ecu-meter-tl-lane.is-alt { background: #15181d; }
+${THEME} .ecu-meter-tl-gutter-lane:hover,
+${THEME} .ecu-meter-tl-lane:hover { background: #22262d; box-shadow: none; }
+${THEME} .ecu-meter-tl-gutter-lane.is-selected,
+${THEME} .ecu-meter-tl-lane.is-selected {
+  background: rgb(230 255 60 / 0.1);
+  box-shadow: inset 3px 0 0 var(--cow-accent);
+}
+${THEME} .ecu-meter-tl-gridline { background: rgb(255 255 255 / 0.07); }
+${THEME} .ecu-meter-tl-now {
+  width: 3px;
+  background: var(--cow-neon);
+  box-shadow: 0 0 0 1px var(--cow-ink), 0 0 10px rgb(246 255 0 / 0.6);
+}
+
+/*
+ * A duration is a dark capsule with a rim in its kind's colour, the icon at its start.
+ * Borders and outlines only: a filter or shadow per icon
+ * repaints every frame while the live track scrolls.
+ */
+${THEME} .ecu-meter-tl-block { --tl-cat: #a9a6ff; }
+${THEME} .ecu-meter-tl-block.is-buff { --tl-cat: #b4f51a; }
+${THEME} .ecu-meter-tl-block.is-debuff { --tl-cat: var(--cow-monster); }
+${THEME} .ecu-meter-tl-block.is-gear { --tl-cat: #ff9d2e; }
+${THEME} .ecu-meter-tl-block-bar,
+${THEME} .ecu-meter-tl-block.is-sub .ecu-meter-tl-block-bar {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--tl-cat);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tl-cat) 22%, #15181d);
+  box-shadow: none;
+  opacity: 1;
+}
+${THEME} .ecu-meter-tl-block:hover .ecu-meter-tl-block-bar {
+  filter: none;
+  background: color-mix(in srgb, var(--tl-cat) 40%, #15181d);
+}
+/*
+ * The icon keeps its whole square art (a circle cropped it too tightly), with a ring in its kind's
+ * colour. The ring is an outline: a border would shrink the box and push the sprite off centre.
+ */
+${THEME} .ecu-meter-tl-block-ico {
+  margin-left: 2px;
+  border-radius: 3px;
+  outline: 2px solid var(--tl-cat);
+  outline-offset: 0;
+  background: #000;
+}
+${THEME} .ecu-meter-tl-block-ico:hover { filter: none; outline-color: #fff; }
+${THEME} .ecu-meter-tl-death {
+  background: var(--cow-monster);
+  border-color: #000;
+  box-shadow: 0 0 6px rgb(255 79 109 / 0.7);
+}
+${THEME} .ecu-meter-tl-legend-swatch { border-radius: 999px; }
+${THEME} .ecu-meter-tl-legend-item.is-cd .ecu-meter-tl-legend-swatch { background: #a9a6ff; }
+${THEME} .ecu-meter-tl-legend-item.is-buff .ecu-meter-tl-legend-swatch { background: #b4f51a; }
+${THEME} .ecu-meter-tl-legend-item.is-debuff .ecu-meter-tl-legend-swatch,
+${THEME} .ecu-meter-tl-legend-item.is-death .ecu-meter-tl-legend-swatch { background: var(--cow-monster); }
+${THEME} .ecu-meter-tl-legend-item.is-gear .ecu-meter-tl-legend-swatch { background: var(--cow-xp-fill); }
+
+/* tooltips: the same colours as the bars */
+${THEME} .ecu-meter-tt-tl-cat { color: var(--cow-accent); }
+${THEME} .ecu-meter-tt-ev-pill { border-radius: 999px; color: var(--cow-ink); }
+${THEME} .ecu-meter-tt-ev-pill.is-cd { background: #a9a6ff; }
+${THEME} .ecu-meter-tt-ev-pill.is-buff { background: #b4f51a; }
+${THEME} .ecu-meter-tt-ev-pill.is-debuff,
+${THEME} .ecu-meter-tt-ev-pill.is-death { background: var(--cow-monster); }
+${THEME} .ecu-meter-tt-ev-pill.is-gear { background: #ff9d2e; }
+
+/* Encounter and Deaths tabs */
+${THEME} .ecu-meter-encounter,
+${THEME} .ecu-meter-death { background: var(--cow-ink); }
+${THEME} .ecu-meter-enc-grid { background: #000; }
+${THEME} .ecu-meter-enc-widget { background: #15181d; }
+${THEME} .ecu-meter-enc-widget-hd {
+  background: #000;
+  border-bottom: 0;
+  font-family: var(--ecu-theme-font), pixel, sans-serif;
+  ${TEXT_OUTLINE}
+}
+${THEME} .ecu-meter-enc-deathname,
+${THEME} .ecu-meter-death-victim { color: var(--cow-monster); }
+${THEME} .ecu-meter-death-side button.active {
+  background: var(--cow-accent);
+  color: var(--cow-ink);
+  box-shadow: none;
+}
+${THEME} .ecu-meter-death-side button.active .ecu-meter-death-side-num,
+${THEME} .ecu-meter-death-side button.active .ecu-meter-death-side-time { color: inherit; }
+`;
+  var ABILITY_TIMELINE = `
+${THEME} .ecu-abil-panel {
+  --ecu-abil-gold: var(--cow-accent);
+  --ecu-abil-accent: var(--cow-accent);
+}
+${THEME} .ecu-abil-panel .ecu-abil-section-name { color: var(--cow-accent); }
+${THEME} .ecu-abil-icon { background: #000; border-color: #000; }
+${THEME} .ecu-abil-icon--imminent {
+  border-color: var(--cow-accent);
+  box-shadow: 0 0 10px rgb(230 255 60 / 0.55);
+}
+`;
+  var SMALL_PANELS = `
+${THEME} .ecu-farm.is-details { background: var(--cow-panel); border-color: transparent; }
+${THEME} .ecu-farm__portrait,
+${THEME} .ecu-farm__chip-drop.ecu-item-instance-host,
+${THEME} .ecu-farm__kpi-row,
+${THEME} .ecu-farm__signal,
+${THEME} .ecu-farm__chart,
+${THEME} .ecu-farm__btn,
+${THEME} .ecu-farm__tab { background: #000; border-color: transparent; }
+${THEME} .ecu-farm__empty { background: var(--cow-panel); border-color: transparent; }
+${THEME} .ecu-farm__btn.is-on,
+${THEME} .ecu-farm__tab.is-on { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME} .ecu-farm__open:hover,
+${THEME} .ecu-farm__more:hover,
+${THEME} .ecu-farm__signal b { color: var(--cow-accent); }
+
+${THEME} .ecu-inst-run__fill { background: var(--cow-accent); }
+${THEME} .comm-threat-row.is-you { background: rgb(230 255 60 / 0.1) !important; }
+${THEME} .comm-threat-table select { background: #000 !important; border-color: transparent !important; }
+`;
+  var MINIMAP = `
+${THEME} .comm-minimap {
+  align-items: center;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  container-type: size;
+}
+/* the largest circle that fits under the tag, with room for its rim */
+${THEME} .comm-minimap-stage {
+  flex: none;
+  width: min(100cqw - 12px, 100cqh - 38px);
+  height: min(100cqw - 12px, 100cqh - 38px);
+  margin-top: 7px;
+  overflow: hidden;
+  background: var(--cow-panel);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #000, 0 0 0 5px var(--cow-accent);
+}
+${THEME} .comm-minimap[data-bg="faint"] .comm-minimap-stage { background: rgb(21 24 29 / 0.35); }
+${THEME} .comm-minimap[data-bg="transparent"] .comm-minimap-stage { background: none; }
+
+${THEME} .comm-minimap-titlebar {
+  position: relative;
+  /* over the map, where its tools open */
+  z-index: 1;
+  max-width: 100%;
+  padding: 2px 14px;
+  border: 0;
+}
+${THEME} .comm-minimap-titlebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #000;
+  border-radius: 999px;
+}
+${THEME} .comm-minimap-title { color: #fff; }
+/* out of the tag, or the hidden buttons would squeeze the name */
+${THEME} .comm-minimap-tools {
+  position: absolute;
+  top: calc(100% + 26px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+${THEME} .comm-minimap-tools button { background: #23262c; border-color: transparent; border-radius: 999px; }
+${THEME} .comm-minimap-tools button:hover { background: #33363d; }
+${THEME} .comm-minimap .comm-minimap-legend {
+  right: auto;
+  bottom: 16%;
+  left: 50%;
+  justify-content: center;
+  width: max-content;
+  max-width: 70%;
+  background: var(--cow-panel);
+  border-color: transparent;
+  border-radius: 999px;
+  transform: translateX(-50%);
+}
+`;
+  var CHIPS = [
+    ".ecu-server-info > *",
+    ".ecu-map-info",
+    ".ecu-farm__gold-band",
+    ".ecu-farm__chip",
+    ".ecu-farm__empty"
+  ];
+  var chips = (state3) => CHIPS.map((chip) => `${THEME} ${chip}${state3}`).join(",\n");
+  var SLANTED_CHIPS = `
+${chips("")} {
+  padding: 4px 14px !important;
+  background: var(--cow-ink) !important;
+  border-width: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: var(--cow-ring);
+}
+${THEME} .ecu-farm__gold-band { padding: 0 10px !important; }
+/* a live event keeps its colour as the capsule's ring */
+${THEME} .ecu-server-info > * { border-width: 2px !important; border-style: solid !important; }
+${THEME} button.ecu-farm__chip:hover,
+${THEME} .ecu-server-info > button:hover { background: #33363d !important; }
+`;
+  var ITEM_BADGES = `
+${THEME} #comm-ui :is(.iqui, .iuui, .truui, .trruui):not(.is-compact) {
+  height: 14px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.8);
+  font-size: 12px;
+}
+${THEME} #comm-ui :is(.iqui, .iuui, .truui, .trruui):not(.is-compact, .ivu) { line-height: 14px; }
+${THEME} #comm-ui .iqui:not(.is-compact) { right: 0; bottom: 0; }
+${THEME} #comm-ui .iuui { left: 0; bottom: 0; }
+${THEME} #comm-ui .truui { left: 0; top: 0; }
+${THEME} #comm-ui .trruui { right: 0; top: 0; }
+/* most of a bag can be locked: a corner says it without hiding the item */
+${THEME} #comm-ui .truui.ixu {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-radius: 0;
+  background: currentColor;
+  font-size: 0;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+`;
+  var BAG = `
+/* Upgrade, Craft, Sort and Refresh as round icons; the title says which, the count is a badge */
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action] {
+  position: relative;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 !important;
+  font-size: 0 !important;
+  border-radius: 999px;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action]::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action]:disabled { opacity: 0.45; }
+${THEME} .comm-bag-sync-chrome button[data-count]:not([data-count="0"])::after {
+  content: attr(data-count);
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  background: var(--cow-accent);
+  border-radius: 999px;
+  color: var(--cow-ink);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="upgrade"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M12 2l8 9h-5v10H9V11H4z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="craft"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M13 3l8 8-3.5 3.5-8-8z'/><path d='M11.5 9.5 2.5 18.5l3 3 9-9z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="sort"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><path d='M3 4h18v3.5H3zM3 10.25h12v3.5H3zM3 16.5h6V20H3z'/></svg>"); }
+${THEME} .comm-bag-sync-chrome button[data-ecu-bag-action="refresh"] { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M20 12a8 8 0 1 1-2.6-5.9'/><path d='M20 3v5h-5'/></svg>"); }
+${THEME} .comm-bag-panel__head { padding: 4px 8px; }
+${THEME} .comm-bag-panel__title { color: #fff; }
+/* the panel has its own title */
+${THEME} .comm-pos-bag .comm-pos-arrange-label { visibility: hidden; }
+${THEME} .comm-bag-sync-chrome {
+  margin-bottom: 0 !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+${THEME} .comm-bag-sync-chrome > button,
+${THEME} .comm-bag-sync-chrome > div > button {
+  background: #23262c !important;
+  border-color: transparent !important;
+  border-radius: 999px;
+  color: #fff !important;
+}
+${THEME} .comm-bag-sync-chrome > button:hover:enabled,
+${THEME} .comm-bag-sync-chrome > div > button:hover:enabled {
+  background: var(--cow-accent) !important;
+  color: var(--cow-ink) !important;
+}
+${THEME} .comm-bag-sync-chrome button:disabled { opacity: 0.5; }
+${THEME} .comm-bag-mount .theinventory {
+  background: transparent !important;
+  border: 0 !important;
+  font-size: 15px !important;
+}
+${THEME} .comm-bag-mount .theinventory > div[style*="border-bottom: 5px"] {
+  margin: 0 2px 4px !important;
+  border-bottom: 1px solid #33363d !important;
+}
+/* plain slots step back; a coloured frame still means something */
+${THEME} .comm-bag-mount .theinventory div[style*="solid gray"] { border-color: #33363d !important; }
+`;
+  var HUD_STYLES = [
+    UNIT_FRAMES,
+    EFFECTS,
+    METERS,
+    ENCOUNTER_DETAILS,
+    ABILITY_TIMELINE,
+    SMALL_PANELS,
+    MINIMAP,
+    SLANTED_CHIPS,
+    ITEM_BADGES,
+    BAG
+  ].join("\n");
+
+  // src/themes/cow-retro/panelStyles.ts
+  var THEME2 = 'html[data-ecu-theme="cow-retro"]';
+  var scoped = (selectors, state3 = "") => selectors.map((selector) => `${THEME2} ${selector}${state3}`).join(",\n");
+  var DIALOGS = [
+    ".ecu-cwb",
+    ".ecu-crb",
+    ".ecu-dmb",
+    ".ecu-upg",
+    ".ecu-pg",
+    ".ecu-trv",
+    ".ecu-bbw",
+    ".ecu-bag-split",
+    ".ecu-trade-prompt",
+    ".ecu-comm-wiz",
+    ".ecu-comm-notice-card",
+    ".comm-wishlist-picker",
+    ".comm-mail__caps-modal",
+    ".CommandPanel"
+  ];
+  var POPUPS = [
+    ".comm-bag-ctx",
+    ".comm-bag-shrine-popover",
+    ".comm-pos-wc-menu",
+    ".ecu-comm-hover",
+    ".ecu-qsearch-menu",
+    ".ecu-mail-toast",
+    ".ecu-batch-toast",
+    ".comm-mail__search-opts",
+    ".comm-mail__suggest",
+    ".MarketPanel-giveawayPop"
+  ];
+  var HEADS = [
+    ".ecu-chat-title",
+    ".ecu-settings-hd",
+    ".comm-bag-panel__head",
+    ".ecu-cwb__head",
+    ".ecu-trv__head",
+    ".ecu-comm-wiz-chrome",
+    ".ecu-comm-wiz-cl-head",
+    ".MarketPanel-head",
+    ".BankPanel-head"
+  ];
+  var TITLES = [
+    ".ecu-cwb__title",
+    ".ecu-crb__title",
+    ".ecu-dmb__title",
+    ".ecu-upg__title",
+    ".ecu-pg__title",
+    ".ecu-trv__title",
+    ".ecu-bbw__title",
+    ".ecu-bag-split__title",
+    ".ecu-trade-prompt__title",
+    ".ecu-comm-notice-title",
+    ".comm-wishlist-picker__title",
+    ".comm-mail__title",
+    ".comm-mail__caps-modal-title",
+    ".MarketPanel-title",
+    ".CommandPanel-title",
+    ".ecu-chat-title-label"
+  ];
+  var LABELS = [
+    ".ecu-crb__secLbl",
+    ".ecu-dmb__outputs-lbl",
+    ".ecu-upg__section-label",
+    ".ecu-trv__secLabel",
+    ".ecu-comm-wiz-cl-section-label",
+    ".BankPanel-sectionTitle",
+    ".CommandPanel-side__title"
+  ];
+  var PLAIN_BUTTONS = [
+    ".ecu-cwb__btn",
+    ".ecu-cwb__pillBtn",
+    ".ecu-crb__btn",
+    ".ecu-crb__chip",
+    ".ecu-dmb__btn",
+    ".ecu-dmb__chip",
+    ".ecu-upg__btn",
+    ".ecu-pg__btn",
+    ".ecu-pg__copy",
+    ".ecu-trv__tab",
+    ".ecu-bbw__btn",
+    ".ecu-bbw__chip",
+    ".ecu-bag-split__presets button",
+    ".ecu-bag-split__actions button",
+    ".ecu-trade-prompt__chips button",
+    ".ecu-trade-prompt__actions button",
+    ".ecu-comm-wiz-btn",
+    ".ecu-comm-wiz-cl-close",
+    ".comm-wishlist-picker__foot button",
+    ".comm-mail__btn",
+    ".comm-mail__back",
+    ".comm-mail__pill",
+    ".comm-mail__items-seg-btn",
+    ".comm-mail__caps-filter",
+    ".MarketPanel-seg button",
+    ".MarketPanel-filtersBtn",
+    ".MarketPanel-rowMore",
+    ".BankPanel-btn",
+    ".BankPanel-expand",
+    ".BankPanel-seg button",
+    ".BankPanel-readySub button",
+    ".CommandPanel-tab",
+    ".ecu-chat-sidebar-btn",
+    ".ecu-chat-filter-btn",
+    ".ecu-chat-expand",
+    ".ecu-chat-title-toggle",
+    ".ecu-chat-load-older",
+    ".ecu-panel-expand"
+  ];
+  var TINTED_BUTTONS = [
+    ".ecu-trv__btn",
+    ".MarketPanel-btn",
+    ".MarketPanel-rowAct",
+    ".CommandPanel-toolbar button"
+  ];
+  var CHOSEN_BUTTONS = [
+    ".ecu-cwb__btn.is-primary",
+    ".ecu-cwb__pillBtn.is-on",
+    ".ecu-crb__btn.is-primary",
+    ".ecu-dmb__btn.is-primary",
+    ".ecu-upg__btn.is-primary",
+    ".ecu-pg__btn.is-primary",
+    ".ecu-trv__tab.is-on",
+    ".ecu-bbw__btn.is-primary",
+    ".ecu-bag-split__presets button.is-active",
+    ".ecu-bag-split__actions button.primary",
+    ".ecu-trade-prompt__chips .ecu-trade-prompt__chip.is-active",
+    ".ecu-trade-prompt__actions button.primary",
+    ".ecu-comm-wiz-btn.primary",
+    ".comm-mail__btn--gold",
+    ".comm-mail__pill.is-on",
+    ".comm-mail__items-seg-btn.is-on",
+    ".comm-mail__caps-filter.is-on",
+    ".MarketPanel-seg button.is-on",
+    ".MarketPanel-filtersBtn.is-active",
+    ".BankPanel-seg button.is-on",
+    ".BankPanel-readySub button.is-on",
+    ".CommandPanel-tab.is-active",
+    ".ecu-chat-filter-btn.is-active",
+    ".ecu-chat-send"
+  ];
+  var INPUTS = [
+    ".ecu-cwb__search",
+    ".ecu-cwb__qtyInput",
+    ".ecu-crb__input",
+    ".ecu-dmb__input",
+    ".ecu-trv__search",
+    ".ecu-bbw__qtyInput",
+    '.ecu-trade-prompt__field input[type="text"]',
+    ".ecu-trade-prompt__select",
+    ".ecu-qsearch-field",
+    ".ecu-chat-input",
+    ".ecu-settings-search",
+    ".ecu-settings-row select",
+    '.ecu-settings-row input[type="text"]',
+    '.ecu-settings-row input[type="number"]',
+    ".comm-wishlist-picker__search",
+    ".comm-mail__search-shell",
+    ".comm-mail__opts-input",
+    ".comm-mail__compose textarea",
+    ".MarketPanel-sort select"
+  ];
+  var WELLS = [
+    ".ecu-cwb__toolbar",
+    ".ecu-cwb__tableHead",
+    ".ecu-cwb__detail",
+    ".ecu-cwb__right",
+    ".ecu-cwb__qRow",
+    ".ecu-crb__detail",
+    ".ecu-crb__ing",
+    ".ecu-dmb__outputs",
+    ".ecu-upg__trial",
+    ".ecu-upg__trial-result",
+    ".ecu-upg__stat",
+    ".ecu-upg__mini",
+    ".ecu-upg__tiles",
+    ".ecu-upg__skills-row",
+    ".ecu-pg__codeRow",
+    ".ecu-trv__topBar",
+    ".ecu-trv__tabs",
+    ".ecu-bag-split__stack",
+    ".ecu-trade-prompt__nearby",
+    ".ecu-comm-wiz-cap",
+    ".ecu-comm-wiz-cl-nav",
+    ".ecu-comm-wiz-cl-body",
+    ".ecu-comm-wiz-cl-foot",
+    ".comm-mail__card",
+    ".comm-mail__attach",
+    ".comm-mail__items-seg",
+    ".comm-mail__items-cell",
+    ".MarketPanel-tools",
+    ".MarketPanel-you",
+    ".MarketPanel-youStand",
+    ".MarketPanel-youActs",
+    ".MarketPanel-ph",
+    ".MarketPanel-focusTop",
+    ".MarketPanel-focusGives",
+    ".MarketPanel-focusTrades",
+    ".MarketPanel-focusColH",
+    ".BankPanel-changes",
+    ".BankPanel-changeTile",
+    ".BankPanel-packGrid",
+    ".BankPanel-slot",
+    ".BankPanel-cell",
+    ".BankPanel-recipeCard",
+    ".CommandPanel-tabs"
+  ];
+  var CARDS = [
+    ".ecu-crb__recipe",
+    ".ecu-upg__tile",
+    ".ecu-bbw__bagItem",
+    ".comm-wishlist-picker__item",
+    ".MarketPanel-itemCard",
+    ".MarketPanel-tradeStackRow"
+  ];
+  var CHOSEN_CARDS = [
+    ".ecu-cwb__row.is-selected",
+    ".ecu-crb__recipe.is-selected",
+    ".ecu-upg__tile.is-on",
+    ".ecu-bbw__bagItem.is-selected",
+    ".ecu-comm-wiz-cl-nav-btn.is-active",
+    ".comm-mail__items-cell.is-sel",
+    ".MarketPanel-itemCard.is-on",
+    ".CommandPanel-snip.is-on",
+    ".ecu-chat-conv.is-active",
+    ".ecu-server-dd-option.is-active"
+  ];
+  var PROGRESS_FILLS = [
+    ".ecu-upg__progress-fill",
+    ".ecu-batch-toast > div:last-child > div",
+    ".comm-bag-sort-progress > div:last-child > div"
+  ];
+  var ROLES = `
+${scoped(DIALOGS)} {
+  background: var(--cow-dots), #15181d !important;
+  border-color: transparent !important;
+  border-radius: var(--cow-corner) !important;
+  box-shadow: var(--cow-zine) !important;
+  outline-color: transparent;
+}
+${scoped(POPUPS)} {
+  background: #15181d !important;
+  border-color: transparent !important;
+  border-radius: var(--cow-corner-sm) !important;
+  box-shadow: var(--cow-zine-sm) !important;
+  outline-color: transparent;
+}
+/* see-through, so a rounded corner is not cut square; a perforated line marks it */
+${scoped(HEADS)} {
+  background: none !important;
+  border-bottom: 2px dashed rgb(255 255 255 / 0.16) !important;
+}
+
+/* a heavy font is for headings and buttons; what is read in lines keeps the panel's own */
+${scoped([...TITLES, ...LABELS, ...PLAIN_BUTTONS, ...TINTED_BUTTONS, ...POPUPS])},
+${scoped([".comm-bag-ctx button", ".ecu-item-badge", ".ecu-disconnect-overlay-card"])} {
+  font-family: var(--ecu-theme-font), pixel, sans-serif !important;
+  font-weight: var(--ecu-theme-font-weight) !important;
+}
+/* white italic with a hard shadow, underlined at its start in the accent */
+${scoped(TITLES)} {
+  padding-bottom: 3px;
+  /* an italic's last letter leans past its box; a box that clips would cut it */
+  padding-right: 0.25em;
+  background: linear-gradient(var(--cow-accent), var(--cow-accent)) left bottom / 22px 3px no-repeat !important;
+  color: #fff !important;
+  font-style: italic;
+  text-shadow: 2px 2px 0 #000;
+}
+${scoped(LABELS)} { color: var(--cow-accent) !important; text-shadow: none; }
+
+${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS])} {
+  background: #23262c !important;
+  border-color: transparent !important;
+  border-radius: 999px;
+}
+${scoped(PLAIN_BUTTONS)} { color: #fff !important; }
+${scoped([...PLAIN_BUTTONS, ...TINTED_BUTTONS], ":where(:hover:not(:disabled))")} {
+  background: #33363d !important;
+  box-shadow: inset 0 0 0 2px #fff;
+}
+${scoped(CHOSEN_BUTTONS)} {
+  background: var(--cow-accent) !important;
+  border-color: var(--cow-accent) !important;
+  color: var(--cow-ink) !important;
+}
+
+${scoped(INPUTS)} {
+  background: #000 !important;
+  border-color: #33363d !important;
+  border-radius: 999px;
+}
+/* lines of text cannot be a pill */
+${THEME2} .comm-mail__compose textarea { border-radius: var(--cow-corner-sm); }
+${scoped(INPUTS, ":where(:focus, :focus-within)")} { border-color: var(--cow-accent) !important; }
+
+${scoped([...WELLS, ...CARDS])} { background: rgb(0 0 0 / 0.35) !important; }
+${scoped(CARDS, ":where(:hover)")} { background: #23262c !important; }
+${scoped(CHOSEN_CARDS)} {
+  background: rgb(230 255 60 / 0.14) !important;
+  border-color: var(--cow-accent) !important;
+}
+${scoped(PROGRESS_FILLS)} { background: var(--cow-accent) !important; }
+
+${scoped([".comm-bag-ctx button", ".comm-bag-ctx__item", ".comm-pos-wc-item"])} { color: #fff; }
+${scoped(
+    [".comm-bag-ctx button", ".comm-bag-ctx__item", "#comm-ui .comm-pos-wc-item"],
+    ":hover:not(:disabled, .is-disabled)"
+  )} { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME2} .ecu-upg__trial { border-left-color: var(--cow-accent); }
+${THEME2} .ecu-upg__tile-badge:not(.is-buy) { background: var(--cow-accent); color: var(--cow-ink); }
+${THEME2} .ecu-item-badge { border-width: 0; border-radius: 999px; background: rgb(0 0 0 / 0.8); }
+`;
+  var WINDOW_BARS = `
+${THEME2} #comm-ui .comm-pos-edit-grip,
+${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-arrange-title,
+${THEME2} #comm-ui .comm-pos-panel:not(.comm-pos-hidden) .comm-pos-edit-header {
+  background: #000 !important;
+  border-color: #000 !important;
+  color: #fff !important;
+}
+${THEME2} #comm-ui .comm-pos-window-chrome button:not(.comm-pos-wc-item),
+${THEME2} #comm-ui .comm-pos-panel-close {
+  background: #000 !important;
+  border-color: #000 !important;
+  color: #fff !important;
+}
+${THEME2} #comm-ui .comm-pos-window-chrome button:not(.comm-pos-wc-item):hover,
+${THEME2} #comm-ui .comm-pos-panel-close:hover { color: var(--cow-accent) !important; }
+/* one height for all of them, whatever the font's own line is; fingers get the larger defaults */
+@media (hover: hover) and (pointer: fine) {
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay,
+  ${THEME2} #comm-ui .comm-pos-edit-grip-row { align-items: flex-start !important; }
+  /* a button inside a plain box sits on its text line, a little lower than its neighbours */
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-window-chrome > * { display: flex; }
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay > .comm-pos-edit-grip,
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay > .comm-pos-arrange-title {
+    height: 24px;
+    padding: 0 8px !important;
+    box-sizing: border-box;
+    font-size: 14px !important;
+    line-height: 1 !important;
+  }
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-window-chrome button:not(.comm-pos-wc-item),
+  ${THEME2} #comm-ui .comm-pos-arrange-overlay .comm-pos-panel-close-in-chrome {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px !important;
+    height: 24px !important;
+    padding: 0 !important;
+    box-sizing: border-box;
+    font-size: 13px !important;
+    line-height: 1 !important;
+  }
+}
+`;
+  var PAPERDOLL = `
+/* the window hugs what is in it; a saved size cut through the gear */
+${THEME2} #comm-ui .comm-pos-paperdoll {
+  width: fit-content !important;
+  height: fit-content !important;
+  max-width: 100vw !important;
+}
+${THEME2} #comm-ui .comm-pos-paperdoll > .comm-pos-resize { display: none; }
+${THEME2} .comm-paperdoll {
+  width: 368px !important;
+  max-width: 100vw !important;
+  background:
+    repeating-linear-gradient(115deg, rgb(255 255 255 / 0.035) 0 6px, transparent 6px 14px),
+    var(--cow-panel) !important;
+  /* keeps the class's colour, or the warning of old data */
+  border-width: 0 0 0 4px !important;
+}
+${THEME2} .comm-paperdoll-hd {
+  padding: 8px 8px 4px 4px !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME2} .comm-paperdoll-dot { display: none; }
+${THEME2} .comm-paperdoll-hd .cow-name-row { padding-bottom: 0; }
+${THEME2} .cow-paperdoll-name { overflow: hidden; text-overflow: ellipsis; }
+/* one dark pill, its parts split by slanted lines */
+${THEME2} .comm-paperdoll-meta {
+  gap: 2px 0 !important;
+  align-self: flex-start;
+  padding: 3px 14px;
+  background: var(--cow-ink);
+  border-radius: 12px;
+  white-space: nowrap;
+}
+${THEME2} .comm-paperdoll-meta > span + span::before {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  margin: 0 10px;
+  vertical-align: -2px;
+  background: #3a3d45;
+  transform: skewX(-20deg);
+}
+/* Zenless Zone Zero's character sheet: dark rows, white bold names and values */
+${THEME2} .comm-paperdoll-stats {
+  gap: 4px 8px !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME2} .comm-stat {
+  align-items: center;
+  padding: 3px 10px;
+  white-space: nowrap;
+  background: var(--cow-ink);
+  border-radius: 999px;
+}
+${THEME2} .comm-stat > span:first-child { color: var(--stat-accent, #fff) !important; }
+/* differences to the watched one: the same rows, lower */
+${THEME2} .comm-paperdoll-vs { padding-top: 0 !important; border: 0 !important; }
+${THEME2} .comm-paperdoll-vs-grid {
+  gap: 2px 8px !important;
+  margin-top: 4px;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+}
+${THEME2} .comm-paperdoll-vs-grid > div {
+  padding: 1px 10px;
+  background: var(--cow-ink);
+  border-radius: 999px;
+}
+${THEME2} .comm-paperdoll-vs-grid > div > span:first-child { color: #c9ccd2 !important; }
+${THEME2} .comm-paperdoll-gear { border: 0 !important; padding-top: 0 !important; }
+${THEME2} .comm-paperdoll-gear-title { padding-left: 4px; color: var(--cow-accent) !important; }
+${THEME2} .comm-paperdoll-gear-row { display: flex; gap: 8px; }
+`;
+  var WINDOWED = [".comm-pos-mail", ".comm-pos-chat", ".comm-pos-market", ".comm-pos-bank", ".comm-pos-command"];
+  var WHOLE_PANELS = [".comm-mail", ".ecu-chat", ".MarketPanel", ".BankPanel", ".CommandPanel"];
+  var WINDOWS = `
+${scoped(WINDOWED.map((window2) => `#comm-ui ${window2}`))} {
+  border-radius: var(--cow-corner);
+  box-shadow: var(--cow-zine);
+}
+${scoped(WINDOWED.map((window2) => `#comm-ui ${window2} > .comm-pos-panel-body`))},
+${scoped(WHOLE_PANELS.map((panel) => `#comm-ui ${panel}`))} {
+  border-radius: var(--cow-corner) !important;
+  box-shadow: none !important;
+}
+${scoped(WINDOWED.map((window2) => `#comm-ui ${window2} > .comm-pos-panel-body`))} { overflow: hidden; }
+${THEME2} #comm-ui .ecu-chat-compose { background: transparent !important; border-top: 2px dashed rgb(255 255 255 / 0.16) !important; }
+/* a row of pills sits in a pill */
+${scoped([".MarketPanel-seg", ".BankPanel-seg", ".comm-mail__items-seg"])} {
+  gap: 2px;
+  padding: 2px !important;
+  background: #000 !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+}
+`;
+  var PANEL_STYLES = [ROLES, WINDOW_BARS, PAPERDOLL, WINDOWS].join("\n");
+
+  // src/themes/cow-retro/styles.ts
+  var THEME3 = 'html[data-ecu-theme="cow-retro"]';
+  var PALETTE = `
+${THEME3} {
+  --cow-ink: #0b0d10;
+  --cow-panel: rgb(21 24 29 / 0.94);
+  --cow-accent: #e6ff3c;
+  --cow-neon: #f6ff00;
+  --cow-monster: #ff4f6d;
+  --cow-hp-fill: linear-gradient(90deg, #00ff47, #b4f51a 60%, #f4ff00);
+  --cow-mp-fill: linear-gradient(90deg, #a9a6ff, #f2b5dc);
+  --cow-xp-fill: linear-gradient(90deg, #ff9d2e, #ffe14a);
+  --ecu-chart-bg: #0b0d10;
+  /* streetwear shapes: two soft corners and two hard ones, a black zine edge, a hard drop */
+  /* every corner the same: the user did not want soft and hard ones mixed */
+  --cow-round: 18px;
+  --cow-corner: var(--cow-round);
+  --cow-corner-sm: 12px;
+  --cow-zine: 0 0 0 2px #000, inset 0 0 0 1px rgb(255 255 255 / 0.1), 6px 6px 0 rgb(0 0 0 / 0.45);
+  --cow-zine-sm: 0 0 0 2px #000, 4px 4px 0 rgb(0 0 0 / 0.45);
+  /* pills get the black ring only: the user did not like a drop under them */
+  --cow-ring: 0 0 0 2px #000;
+  --cow-dots: radial-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1.6px) 0 0 / 6px 6px;
+}
+`;
+  var FONT_WEIGHT = `
+${THEME3} #comm-ui .cow-unit-vitals,
+${THEME3} #comm-ui .cow-unit-vitals *,
+${THEME3} #comm-ui .cow-versus *,
+${THEME3} .cow-character-hud,
+${THEME3} .cow-character-hud *,
+${THEME3} .ecu-server-dd-trigger *,
+${THEME3} #comm-ui .ecu-roster-party-name {
+  font-weight: var(--ecu-theme-font-weight) !important;
+}
+`;
+  var CHARACTER_STRIP = `
+${THEME3} .ecu-chrome {
+  align-items: flex-end;
+  height: auto;
+  min-height: 0;
+  background: none;
+  border: 0;
+}
+${THEME3} .ecu-strip-sep { display: none; }
+${THEME3} #bottom .charactersuic {
+  align-items: flex-end;
+  gap: 0;
+  max-width: min(84vw, 1180px);
+  /* the slanted plate reaches out of its slots on the left, and the foot below */
+  padding: 0 4px 22px 26px;
+}
+${THEME3} .ecu-char {
+  display: block;
+  height: auto;
+  max-width: none;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+}
+${THEME3} .ecu-char:hover,
+${THEME3} .ecu-char.is-active { background: none; box-shadow: none; }
+${THEME3} .ecu-char:hover { filter: brightness(1.2); }
+${THEME3} .ecu-server-dd { height: 38px; margin-bottom: 22px; }
+${THEME3} .ecu-server-dd-trigger { min-width: 150px; padding: 0 14px; background: #000; border-radius: 999px; }
+${THEME3} .ecu-server-dd-trigger:hover { background: #23262c; }
+${THEME3} .ecu-server-dd.is-open .ecu-server-dd-trigger { background: #23262c; box-shadow: none; }
+${THEME3} .ecu-server-dd-meta { flex-direction: row; align-items: baseline; gap: 8px; }
+${THEME3} .ecu-server-dd-name { font-size: 17px; }
+${THEME3} .ecu-server-dd-sub { color: var(--cow-accent); font-size: 14px; }
+`;
+  var ACTION_BAR = `
+${THEME3} .ecu-actions {
+  padding: 5px 7px;
+  background: var(--cow-dots), var(--cow-ink);
+  border: 0;
+  border-radius: 999px;
+  box-shadow: var(--cow-ring);
+}
+${THEME3} .ecu-btn {
+  background: #23262c;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 2px #3a3d45 !important;
+}
+${THEME3} .ecu-btn:hover { background: #33363d; box-shadow: inset 0 0 0 2px #fff !important; }
+${THEME3} .ecu-btn.is-on {
+  background: var(--cow-accent);
+  color: var(--cow-ink);
+  box-shadow: inset 0 0 0 2px #000 !important;
+}
+`;
+  var PANELS = `
+${THEME3} .ecu-map-info,
+${THEME3} .comm-pos-threat,
+${THEME3} .comm-bag-panel,
+${THEME3} .comm-mail,
+${THEME3} .comm-mail__chrome,
+${THEME3} .ecu-chat,
+${THEME3} .ecu-chat-sidebar,
+${THEME3} .MarketPanel,
+${THEME3} .BankPanel,
+${THEME3} .ecu-settings-modal,
+${THEME3} .ecu-meter-body,
+${THEME3} .ecu-farm__chip,
+${THEME3} .ecu-farm__gold-band,
+${THEME3} .ecu-server-dd-menu,
+${THEME3} .ecu-cooltip {
+  background: var(--cow-panel) !important;
+  border-color: transparent !important;
+  border-radius: 0;
+}
+${THEME3} .comm-threat-table { border-color: transparent !important; }
+${THEME3} .comm-bag-panel,
+${THEME3} .comm-mail,
+${THEME3} .ecu-chat,
+${THEME3} .MarketPanel,
+${THEME3} .BankPanel,
+${THEME3} .ecu-settings-modal {
+  background: var(--cow-dots), var(--cow-panel) !important;
+  border-radius: var(--cow-corner) !important;
+  box-shadow: var(--cow-zine) !important;
+}
+/* the sidebar is the chat's left edge, so it takes the window's left corners */
+${THEME3} .ecu-chat-sidebar { border-radius: var(--cow-round) 0 0 var(--cow-round) !important; }
+${THEME3} .ecu-cooltip,
+${THEME3} .ecu-server-dd-menu { border-radius: var(--cow-corner-sm) !important; box-shadow: var(--cow-zine-sm) !important; }
+/* the control strip: pills, whose own colours still say Paused and Layout on */
+${THEME3} .comm-pos-toggles button {
+  border-radius: 999px !important;
+  box-shadow: var(--cow-ring) !important;
+  font-family: var(--ecu-theme-font), pixel, sans-serif !important;
+  font-weight: var(--ecu-theme-font-weight) !important;
+}
+/* room between the pills, which the strip sets inline */
+${THEME3} .comm-pos-toggles div:has(> button) { gap: 10px !important; }
+${THEME3} .comm-pos-toggles button:hover { box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--cow-accent) !important; }
+/* headings are tags, as in the panels; the rows under the Aggro one are pills */
+/* a heading: a plate slanted on the left and round on the right, the name in italic small caps */
+/* the pill from 12px on; a slanted plate with round corners makes the left end */
+${THEME3} .ecu-roster-party-name {
+  position: relative;
+  isolation: isolate;
+  padding: 2px 12px !important;
+  background: linear-gradient(var(--cow-ink), var(--cow-ink)) 12px 0 / calc(100% - 12px) 100% no-repeat !important;
+  border-radius: 0 999px 999px 0;
+  font-style: italic;
+  font-variant: small-caps;
+}
+${THEME3} .ecu-roster-party-name::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 28px;
+  z-index: -1;
+  background: var(--cow-ink);
+  border-radius: 6px;
+  transform: skewX(-20deg);
+}
+${THEME3} .ecu-roster-party-name.is-party::after {
+  content: " \\00B7  party";
+  color: #9aa3ad;
+  font-style: normal;
+  font-variant: normal;
+}
+${THEME3} .ecu-enemies-more {
+  background: var(--cow-ink) !important;
+  border-radius: 999px;
+  box-shadow: var(--cow-ring);
+  color: #c9ccd2 !important;
+}
+
+/* headings in the accent, the chosen one of several filled with it */
+${THEME3} .ecu-roster-party-name,
+${THEME3} .ecu-settings-pane-title,
+${THEME3} .ecu-settings-sec,
+${THEME3} .BankPanel-title,
+${THEME3} .ecu-cooltip h4 { color: var(--cow-accent) !important; }
+/* a long description wraps to the width of the lines around it, instead of stretching the tip */
+${THEME3} .ecu-cooltip:not(.is-item-tip) .ecu-cooltip-foot { width: 0; min-width: 100%; }
+${THEME3} .ecu-settings-sec { border-color: rgb(230 255 60 / 0.3); }
+${THEME3} .ecu-settings-nav-btn[aria-pressed="true"],
+${THEME3} .ecu-settings-nav-sub.is-active,
+${THEME3} .ecu-settings-seg button.is-on {
+  background: var(--cow-accent);
+  border-color: var(--cow-accent);
+  border-radius: 999px;
+  color: var(--cow-ink);
+}
+${THEME3} .ecu-settings-nav-btn[aria-pressed="true"] .ecu-settings-nav-count { color: inherit; }
+${THEME3} .ecu-settings-nav-sub:hover { background: #33363d; color: var(--cow-accent); }
+${THEME3} .ecu-settings-seg { gap: 2px; padding: 2px; background: #000; border: 0; border-radius: 999px; }
+${THEME3} .ecu-settings-seg button { border-radius: 999px; }
+${THEME3} .ecu-settings-seg button + button { border-left: 0; }
+${THEME3} .ecu-settings-nav-sub,
+${THEME3} .ecu-settings-search,
+${THEME3} .ecu-settings-reset,
+${THEME3} .ecu-settings-tag { border-radius: 999px; }
+${THEME3} .ecu-settings-reset:not(.is-danger) { background: #23262c; border-color: transparent; }
+${THEME3} .ecu-settings-reset:not(.is-danger):hover:enabled { background: #33363d; }
+${THEME3} .ecu-settings-row input[type="checkbox"] { accent-color: var(--cow-accent); }
+${THEME3} .ecu-roster-buffs { background: #000; border-color: transparent; color: var(--cow-accent); }
+${THEME3} .ecu-roster-buffs .ecu-roster-buffs-v { color: var(--cow-accent); }
+
+${THEME3} #comm-ui,
+${THEME3} #comm-ui *,
+${THEME3} .ecu-server-dd-menu {
+  scrollbar-color: rgb(230 255 60 / 0.6) rgb(11 13 16 / 0.6);
+}
+${THEME3} #comm-ui *::-webkit-scrollbar-track { background: rgb(11 13 16 / 0.6); }
+${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6); border: 0; }
+`;
+  var STYLES = [
+    PALETTE,
+    FONT_WEIGHT,
+    PORTRAIT_STYLES,
+    PLATE_BAR_STYLES,
+    HEAL_PLUSES_STYLES,
+    PLATE_FACE_STYLES,
+    NAME_ROW_STYLES,
+    UNIT_VITALS_STYLES,
+    PAPERDOLL_BARS_STYLES,
+    CHARACTER_HUD_STYLES,
+    CHARACTER_DOLL_STYLES,
+    VERSUS_TITLE_STYLES,
+    CHARACTER_STRIP,
+    ACTION_BAR,
+    PANELS,
+    PANEL_STYLES,
+    HUD_STYLES
+  ].join("\n");
+
+  // src/themes/cow-retro/index.ts
+  var cowRetro = {
+    id: "cow-retro",
+    label: "Cow Retro",
+    help: "Slanted glowing bars with portraits, a squad-style character strip, and combat text where no numbers overlap.",
+    tokens: {
+      bg: "#101216",
+      panel: "rgba(18, 20, 26, 0.94)",
+      surface: "#1b1f27",
+      border: "#000000",
+      text: "#f4f4f4",
+      muted: "#a4adbc",
+      accent: "#f5c542",
+      radius: "12px",
+      radiusSm: "8px"
+    },
+    layout: {
+      rosterChipWidth: 168,
+      rosterChipWidthWithPortrait: 210,
+      rosterMaxCols: 3,
+      effectIconPitch: 35,
+      ownsLevelBadge: true,
+      ownsControlBadges: true,
+      ownsFrameTint: true,
+      bossShowMp: true,
+      bossMetaBelow: true,
+      bossStackPadding: "2px 4px 4px",
+      enemiesGroupByTarget: true,
+      effectRing: true
+    },
+    styles: STYLES,
+    UnitVitals,
+    PaperdollTitle,
+    PaperdollBars,
+    PaperdollFigure: CharacterDoll,
+    PaperdollVersus: VersusTitle,
+    CharacterHud,
+    effectExitMs: EFFECT_FADE_MS,
+    hideBossTarget: true,
+    actionIcons: ACTION_ICONS,
+    faceHtml,
+    cutIconUrl,
+    combatText,
+    nameplate
+  };
+
+  // src/themes/index.ts
+  var THEME_BY_ID = {
+    ecu: { id: "ecu", label: "ECU", help: "The original look." },
+    "cow-retro": cowRetro
+  };
+  var THEMES = Object.values(THEME_BY_ID);
+  var activeTheme = () => THEME_BY_ID[getSettings().theme];
+
   // src/host/commChrome/observeFollow.ts
   var FOLLOW_IN_FLIGHT_MS = 8e3;
   function createObserveFollowState() {
@@ -31476,7 +36094,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     ev.stopPropagation();
     openMainframe();
   }
-  var ACTION_ICONS = {
+  var ACTION_ICONS2 = {
     center: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>',
     follow: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 19c0-3.3 2.7-6 6-6s6 2.7 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.5 5.5a8 8 0 0 0-11.5-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 5.2L8 3.5M7.2 5.2L5.4 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     bag: '<svg class="ecu-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 8h12l1 12H5L6 8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
@@ -31493,8 +36111,10 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const actions = document.createElement("div");
     actions.className = "ecu-actions";
     actions.setAttribute("data-ecu-actions", "1");
+    actions.setAttribute("data-ecu-icons", activeTheme().id);
     actions.setAttribute("data-ecu-tour", "chrome-actions");
     const mk = (kind, label, title, onClick) => {
+      var _a, _b;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ecu-btn ecu-btn-icon-only";
@@ -31503,7 +36123,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       btn.setAttribute("data-ecu-tour", "btn-" + kind);
       if (kind === "mail") btn.setAttribute("data-ecu-mail", "1");
       if (kind === "chat") btn.setAttribute("data-ecu-chat", "1");
-      btn.innerHTML = ACTION_ICONS[kind];
+      btn.innerHTML = (_b = (_a = activeTheme().actionIcons) == null ? void 0 : _a[kind]) != null ? _b : ACTION_ICONS2[kind];
       if (kind === "mail") {
         const badge = document.createElement("span");
         badge.className = "ecu-mail-badge";
@@ -31576,7 +36196,9 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       const btn = buttons[i];
       const label = (btn.getAttribute("aria-label") || "").trim();
       const tourId = map[label];
-      if (tourId) btn.setAttribute("data-ecu-tour", tourId);
+      if (tourId && btn.getAttribute("data-ecu-tour") !== tourId) {
+        btn.setAttribute("data-ecu-tour", tourId);
+      }
     }
   }
   function syncActionsEnabled() {
@@ -31638,7 +36260,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       if (!actionsEl) {
         actionsEl = buildActionsEl();
         existingStack.insertBefore(actionsEl, existingStack.firstChild);
-      } else if (!actionsEl.querySelector(".ecu-btn-icon-only") || !actionsEl.querySelector('[data-ecu-tour="btn-chat"]') || !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') || !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') || !actionsEl.querySelector('[data-ecu-tour="btn-bank"]') || !actionsEl.querySelector('[data-ecu-tour="btn-travel"]')) {
+      } else if (!actionsEl.querySelector(".ecu-btn-icon-only") || !actionsEl.querySelector('[data-ecu-tour="btn-chat"]') || !actionsEl.querySelector('[data-ecu-tour="btn-docs"]') || !actionsEl.querySelector('[data-ecu-tour="btn-mainframe"]') || !actionsEl.querySelector('[data-ecu-tour="btn-bank"]') || !actionsEl.querySelector('[data-ecu-tour="btn-travel"]') || actionsEl.getAttribute("data-ecu-icons") !== activeTheme().id) {
         const next = buildActionsEl();
         actionsEl.replaceWith(next);
         actionsEl = next;
@@ -31685,21 +36307,72 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   function invalidateCharacterCache() {
     rcCache = "-1";
   }
+  function rebuildCharactersHud() {
+    rcListCache = "-1";
+    invalidateCharacterCache();
+    renderCharactersHud();
+  }
+  function characterListKey(serverKey3, chars) {
+    return JSON.stringify([
+      serverKey3,
+      chars.filter((c) => c.online).map((c) => [c.name, c.level, c.type, c.server, c.rip, c.skin, c.cx])
+    ]);
+  }
+  var themedChips = [];
+  var themedCount = 0;
+  function mountThemedChips(characters2) {
+    for (const chip of themedChips) chip.root.unmount();
+    themedChips = [];
+    themedCount = characters2.length;
+    if (!themedCount) return;
+    const buttons = document.querySelectorAll(
+      ".charactersuic .ecu-char"
+    );
+    for (let i = 0; i < buttons.length; i++) {
+      themedChips.push({
+        root: getReactDOM().createRoot(buttons[i]),
+        button: buttons[i],
+        // Every strip on the page lists the same characters.
+        character: characters2[i % themedCount]
+      });
+    }
+    syncThemedChips();
+  }
+  function syncThemedChips() {
+    const CharacterHud2 = activeTheme().CharacterHud;
+    if (!CharacterHud2) return;
+    const observing = window.observing;
+    const isWatched = (name) => !!observing && observing.name === name;
+    const lead = Math.max(
+      0,
+      themedChips.findIndex(({ character }) => isWatched(character.name)) % themedCount
+    );
+    for (let i = 0; i < themedChips.length; i++) {
+      const { root, button, character } = themedChips[i];
+      const isFocused = isWatched(character.name);
+      const place = (i % themedCount - lead + themedCount) % themedCount;
+      button.style.order = String(place);
+      root.render(
+        e(CharacterHud2, {
+          character,
+          // `window.observing` is the welcome snapshot: its HP never changes.
+          entity: isFocused ? getObserving() : findEntityById(character.name),
+          isFocused,
+          isFirst: place === 0,
+          isLast: place === themedCount - 1
+        })
+      );
+    }
+  }
   function renderCharactersHud() {
     var _a, _b;
     ensureChromeShell();
     syncObserveFollow(Date.now(), { currentServerKey: currentServerKey3, observeCharacter });
     const chars = window.X && window.X.characters || [];
     const curKey = currentServerKey3();
-    let key = "cur:" + curKey + "|";
-    let listKey = "cur:" + curKey + "|";
-    for (let i = 0; i < chars.length; i++) {
-      const c = chars[i];
-      key += c.name + " " + c.level + " " + c.server + " " + c.rip + " " + c.skin + " " + c.online + "|";
-      listKey += c.name + " " + c.online + " " + c.server + "|";
-    }
+    const listKey = characterListKey(curKey, chars);
     const obsName = window.observing && window.observing.name;
-    if (obsName) key += "obs:" + obsName;
+    const key = listKey + "obs:" + (obsName || "");
     if (key === rcCache) {
       syncActionsEnabled();
       return;
@@ -31710,7 +36383,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       const nodes = root.querySelectorAll(".ecu-char");
       for (let i = 0; i < nodes.length; i++) {
         const onclick = nodes[i].getAttribute("onclick") || "";
-        const m = onclick.match(/__ecuToggleObserve\("([^"]+)"\)/) || onclick.match(/observe_character\("([^"]+)"\)/);
+        const m = onclick.match(/__ecuToggleObserve\("([^"]+)"\)/) || onclick.match(/observe_character\)?\("([^"]+)"\)/);
         const fullName = m ? m[1] : "";
         const active = !!(obsName && obsName === fullName);
         nodes[i].classList.toggle("is-active", active);
@@ -31730,6 +36403,8 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     rcCache = key;
     rcListCache = listKey;
     let html = "";
+    const themed = !!activeTheme().CharacterHud;
+    const characters2 = [];
     const spriteFn = window.sprite;
     const serverUi = window.server_to_ui;
     for (let i = 0; i < chars.length; i++) {
@@ -31742,6 +36417,20 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       const spriteHtml = typeof spriteFn === "function" ? spriteFn(char.skin || "", { cx: char.cx, rip: char.rip }) : "";
       const title = esc(char.name) + " \xB7 Lv." + esc(String((_a = char.level) != null ? _a : "")) + " \xB7 " + esc(serverLabel4) + (active ? " \xB7 Click again to stop observing" : "") + (offServer && !active ? " \xB7 Click to switch server & observe" : "") + (offServer && active ? " \xB7 Following \u2014 click to reconnect if stuck" : "");
       html += "<button type='button' class='ecu-char" + (active ? " is-active" : "") + (offServer ? " is-off-server" : "") + "' title='" + title + `' onclick='if(window.bc&&bc(this)) return; (window.__ecuToggleObserve||observe_character)("` + esc(char.name) + `");'>`;
+      if (themed) {
+        characters2.push({
+          name: char.name,
+          level: char.level,
+          ctype: char.type,
+          skin: char.skin,
+          cx: char.cx,
+          rip: char.rip,
+          server: serverLabel4,
+          isOnOtherServer: offServer
+        });
+        html += "</button>";
+        continue;
+      }
       html += "<span class='ecu-char-sprite'>" + spriteHtml + "</span>";
       html += "<span class='ecu-char-meta'>";
       html += "<span class='ecu-char-name'>" + esc(shortName) + "</span>";
@@ -31758,6 +36447,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     for (let i = 0; i < targets.length; i++) {
       targets[i].innerHTML = html;
     }
+    mountThemedChips(characters2);
     syncActionsEnabled();
   }
 
@@ -33176,6 +37866,7 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       } else {
         syncActionsEnabled();
       }
+      syncThemedChips();
       if (snap.now - lastPingAt >= 1e3) {
         lastPingAt = snap.now;
         syncServerPingHud();
@@ -33200,6 +37891,679 @@ html.ecu-phone-dock-on #${HOST_ID4} {
       }
     };
     window.addEventListener("pagehide", cleanupChrome);
+  }
+
+  // src/host/nameplateContrast.ts
+  var SAMPLE_MS = 300;
+  var TINY_W = 64;
+  var TINY_H = 36;
+  var BLACK_FAILS_BEFORE_DISABLE = 4;
+  var MAX_PLATES_PER_TICK = 12;
+  var installed3 = false;
+  var timerId = null;
+  var tiny = null;
+  var tinyCtx = null;
+  var sampleDisabled = false;
+  var blackFails = 0;
+  var cursor = 0;
+  function rendererView() {
+    const renderer = window.renderer;
+    const view = renderer && renderer.view;
+    if (!view) return null;
+    if (typeof view.getContext === "function") {
+      return view;
+    }
+    return null;
+  }
+  function ensureTiny() {
+    if (tinyCtx) return tinyCtx;
+    if (typeof document === "undefined") return null;
+    tiny = document.createElement("canvas");
+    tiny.width = TINY_W;
+    tiny.height = TINY_H;
+    tinyCtx = tiny.getContext("2d", { willReadFrequently: true });
+    return tinyCtx;
+  }
+  function looksLikeGraphics2(node) {
+    if (!node) return false;
+    const g = node;
+    return !!(g.graphicsData || g.geometry && g.geometry.graphicsData);
+  }
+  function applyBandToPlate(root, band) {
+    if (root.__ecuNameplateLumBand === band) return;
+    const base = detectViewportProfile() === "phone" ? NAMEPLATE_PHONE_GHOST_ALPHA : NAMEPLATE_GHOST_ALPHA_BASE;
+    const alpha = ghostAlphaForLuminanceBand(band, base);
+    let touched = 0;
+    const visit = (node) => {
+      if (!node) return;
+      if (looksLikeGraphics2(node)) {
+        touched += setNameBandFillAlpha(
+          node,
+          alpha
+        );
+      }
+      const kids = node.children;
+      if (!kids || !kids.length) return;
+      for (let i = 0; i < kids.length; i++) visit(kids[i]);
+    };
+    visit(root);
+    if (touched > 0) root.__ecuNameplateLumBand = band;
+  }
+  function plateWorldSamplePoint(root) {
+    if (typeof root.getBounds !== "function") return null;
+    try {
+      const b = root.getBounds();
+      if (!b) return null;
+      const w = Number(b.width);
+      const h = Number(b.height);
+      const x = Number(b.x);
+      const y = Number(b.y);
+      if (![w, h, x, y].every((n) => Number.isFinite(n))) return null;
+      if (!(w > 0) || !(h > 0)) return null;
+      return { x: x + w * 0.5, y: y + h + 3 };
+    } catch (e2) {
+      return null;
+    }
+  }
+  function sampleBandAtCanvasPx(ctx, canvasX, canvasY, viewW, viewH, tinyW = TINY_W, tinyH = TINY_H) {
+    if (!(viewW > 0) || !(viewH > 0)) return null;
+    const tw = Math.max(1, tinyW | 0);
+    const th2 = Math.max(1, tinyH | 0);
+    const tx = Math.max(
+      0,
+      Math.min(tw - 1, Math.floor(canvasX / viewW * tw))
+    );
+    const ty = Math.max(
+      0,
+      Math.min(th2 - 1, Math.floor(canvasY / viewH * th2))
+    );
+    let data;
+    try {
+      data = ctx.getImageData(tx, ty, 1, 1);
+    } catch (e2) {
+      return null;
+    }
+    const r = data.data[0];
+    const g = data.data[1];
+    const b = data.data[2];
+    if (r === 0 && g === 0 && b === 0) {
+      blackFails++;
+      if (blackFails >= BLACK_FAILS_BEFORE_DISABLE) sampleDisabled = true;
+      return null;
+    }
+    blackFails = 0;
+    return luminanceToNameplateBand(srgbLuminance(r, g, b));
+  }
+  function collectPlates() {
+    const out = [];
+    const push = (ent) => {
+      if (!ent || !ent.name_tag) return;
+      if (ent.visible === false) return;
+      const tag = ent.name_tag;
+      if (tag.visible === false || tag.worldVisible === false) return;
+      if (!tag.__ecuNameplateStyled) return;
+      out.push(tag);
+    };
+    const w = window;
+    push(w.character);
+    push(w.observing);
+    const ents = w.entities;
+    if (ents) {
+      for (const id in ents) {
+        if (!Object.prototype.hasOwnProperty.call(ents, id)) continue;
+        push(ents[id]);
+      }
+    }
+    return out;
+  }
+  function tickNameplateContrast(opts) {
+    if (sampleDisabled) return;
+    if (detectViewportProfile() === "phone") return;
+    const view = opts && opts.view !== void 0 ? opts.view : rendererView();
+    if (!view) return;
+    const ctx = opts && opts.ctx ? opts.ctx : ensureTiny();
+    if (!ctx) return;
+    const viewW = typeof view.width === "number" && view.width > 0 ? view.width : view.clientWidth || 0;
+    const viewH = typeof view.height === "number" && view.height > 0 ? view.height : view.clientHeight || 0;
+    if (!(viewW > 0) || !(viewH > 0)) return;
+    const dest = ctx.canvas;
+    const dw = dest && typeof dest.width === "number" && dest.width > 0 ? dest.width : TINY_W;
+    const dh = dest && typeof dest.height === "number" && dest.height > 0 ? dest.height : TINY_H;
+    try {
+      ctx.clearRect(0, 0, dw, dh);
+      ctx.drawImage(view, 0, 0, dw, dh);
+    } catch (e2) {
+      blackFails++;
+      if (blackFails >= BLACK_FAILS_BEFORE_DISABLE) sampleDisabled = true;
+      return;
+    }
+    const plates = collectPlates();
+    if (!plates.length) return;
+    if (cursor >= plates.length) cursor = 0;
+    const n = Math.min(MAX_PLATES_PER_TICK, plates.length);
+    for (let i = 0; i < n; i++) {
+      const plate = plates[(cursor + i) % plates.length];
+      const mid = plateWorldSamplePoint(plate);
+      if (!mid) continue;
+      const cssW = view.clientWidth || viewW;
+      const cssH = view.clientHeight || viewH;
+      const sx = cssW > 0 ? mid.x / cssW * viewW : mid.x;
+      const sy = cssH > 0 ? mid.y / cssH * viewH : mid.y;
+      const band = sampleBandAtCanvasPx(ctx, sx, sy, viewW, viewH, dw, dh);
+      if (!band) continue;
+      applyBandToPlate(plate, band);
+    }
+    cursor = (cursor + n) % Math.max(1, plates.length);
+  }
+  function installNameplateContrast() {
+    if (installed3) return;
+    installed3 = true;
+    if (typeof window === "undefined") return;
+    timerId = window.setInterval(() => {
+      try {
+        tickNameplateContrast();
+      } catch (err) {
+        console.error("[ecu] nameplateContrast", err);
+      }
+    }, SAMPLE_MS);
+  }
+
+  // src/host/nameplateSharpness.ts
+  function nameplatePhoneBoost(profile) {
+    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
+    if (p === "phone") return 1;
+    if (p === "tablet") return 1.1;
+    return 0.95;
+  }
+  function resolveNameplateCtype(ent) {
+    if (!ent) return void 0;
+    const kind = ent.type != null ? String(ent.type).toLowerCase() : "";
+    if (kind === "monster" || kind === "npc") return void 0;
+    if (ent.mtype != null && String(ent.mtype) && kind !== "character") {
+      if (!isPlayerClass(ent.ctype)) return void 0;
+    }
+    const id = ent.id != null && String(ent.id) ? String(ent.id) : ent.name != null && String(ent.name) ? String(ent.name) : void 0;
+    if (id) {
+      const probe = { id, ctype: ent.ctype };
+      const resolved = resolvePlayerCtype(id, probe);
+      if (resolved) return resolved;
+    }
+    return isPlayerClass(ent.ctype) ? String(ent.ctype).trim().toLowerCase() : void 0;
+  }
+  function scaleModes() {
+    const PIXI = window.PIXI;
+    if (!PIXI || !PIXI.SCALE_MODES) return { nearest: null, linear: null };
+    const nearest = PIXI.SCALE_MODES.NEAREST;
+    const linear = PIXI.SCALE_MODES.LINEAR;
+    return {
+      nearest: typeof nearest === "number" ? nearest : null,
+      linear: typeof linear === "number" ? linear : null
+    };
+  }
+  function looksLikePixiText(node) {
+    return typeof node.resolution === "number" || typeof node.text === "string" && node.style != null || typeof node.updateText === "function";
+  }
+  function setNodeScale(node, sx, sy) {
+    const sc = node.scale;
+    if (!sc) {
+      const PIXI = window.PIXI;
+      if (PIXI && typeof PIXI.Point === "function") {
+        node.scale = new PIXI.Point(sx, sy);
+      } else {
+        node.scale = { x: sx, y: sy };
+      }
+      return;
+    }
+    if (typeof sc.set === "function") {
+      sc.set(sx, sy);
+      return;
+    }
+    sc.x = sx;
+    sc.y = sy;
+  }
+  function setNodePivot(node, px, py) {
+    const pv = node.pivot;
+    if (!pv) {
+      const PIXI = window.PIXI;
+      if (PIXI && typeof PIXI.Point === "function") {
+        node.pivot = new PIXI.Point(px, py);
+      } else {
+        node.pivot = { x: px, y: py };
+      }
+      return;
+    }
+    if (typeof pv.set === "function") {
+      pv.set(px, py);
+      return;
+    }
+    pv.x = px;
+    pv.y = py;
+  }
+  var NAMEPLATE_PHONE_MIN_SCALE = 2;
+  var NAMEPLATE_PHONE_MAX_SCALE = 5;
+  var NAMEPLATE_DESKTOP_MIN_ZOOM_OUT_SCALE = 1;
+  var NAMEPLATE_DESKTOP_MAX_SCALE = 4;
+  function desktopNameplateZoomOutRaw(fov, boost) {
+    const f = fov > 0 && Number.isFinite(fov) ? fov : 1;
+    const b = boost > 0 && Number.isFinite(boost) ? boost : 1;
+    if (f <= 2) return Math.max(1 / 3, f * 0.75 * b);
+    if (f <= 3) return Math.max(1 / 3, (1.5 + (f - 2) * 1.05) * b);
+    return Math.max(1 / 3, (2.55 + (f - 3) * 0.2) * b);
+  }
+  var NAMEPLATE_STOCK_FONT_SIZE = 64;
+  var NAMEPLATE_STOCK_TEXT_SCALE = 0.125;
+  function snapNameplateScreenScale(raw, profile) {
+    if (!(typeof raw === "number") || !Number.isFinite(raw)) return 1;
+    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
+    if (p === "phone") {
+      return Math.max(1, Math.min(8, Math.round(raw)));
+    }
+    return Math.max(1, Math.min(8, Math.round(raw * 2) / 2));
+  }
+  function nameplateScreenScale(fov, profile) {
+    const f = typeof fov === "number" && fov > 0 ? fov : readAppliedWorldFov() || 1;
+    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
+    const boost = nameplatePhoneBoost(p);
+    if (f < 1) {
+      const grow = snapNameplateScreenScale(1 / f, p);
+      if (p === "phone") {
+        return 1;
+      }
+      return Math.min(3, Math.max(1, grow));
+    }
+    if (p === "phone") {
+      const eased = f <= 2 ? f : 2 + (f - 2) * 0.55;
+      let s2 = snapNameplateScreenScale(
+        Math.max(1 / 3, Math.min(8, eased * boost)),
+        p
+      );
+      s2 = Math.max(NAMEPLATE_PHONE_MIN_SCALE, s2);
+      if (f <= 2) s2 = Math.min(NAMEPLATE_PHONE_MIN_SCALE, s2);
+      return Math.min(NAMEPLATE_PHONE_MAX_SCALE, s2);
+    }
+    if (p === "tablet") {
+      const eased = f <= 2 ? f : 2 + (f - 2) * 0.55;
+      let s2 = snapNameplateScreenScale(
+        Math.max(1 / 3, Math.min(8, eased * boost)),
+        p
+      );
+      if (f >= 1.25) s2 = Math.max(2, s2);
+      return Math.min(4, s2);
+    }
+    let s = snapNameplateScreenScale(desktopNameplateZoomOutRaw(f, boost), p);
+    if (f >= 1.5) s = Math.max(NAMEPLATE_DESKTOP_MIN_ZOOM_OUT_SCALE, s);
+    return Math.min(NAMEPLATE_DESKTOP_MAX_SCALE, s);
+  }
+  function applyNameplateGlyphDenseness(node, dense) {
+    const d = Math.max(1, Math.min(6, Math.round(dense)));
+    const style = node.style;
+    if (!style || typeof style !== "object") return false;
+    const wantFont = NAMEPLATE_STOCK_FONT_SIZE * d;
+    const wantScale = NAMEPLATE_STOCK_TEXT_SCALE / d;
+    if (style.__ecuDense === d && style.fontSize === wantFont) {
+      return false;
+    }
+    style.fontSize = wantFont;
+    style.__ecuDense = d;
+    if (style.__ecuSoft) style.__ecuSoft = false;
+    setNodeScale(node, wantScale, wantScale);
+    if (typeof node.updateText === "function") {
+      try {
+        node.updateText();
+      } catch (e2) {
+        node.dirty = true;
+      }
+    } else {
+      node.dirty = true;
+    }
+    return true;
+  }
+  function nameplateAttachPoint(bounds) {
+    return {
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height
+    };
+  }
+  var PHONE_PLATE_ORDER = ["Preview", "Brick", "Ember"];
+  function phonePlateIndex(ownerId) {
+    if (!ownerId) return 0;
+    const i = PHONE_PLATE_ORDER.indexOf(ownerId);
+    if (i >= 0) return i;
+    let h = 0;
+    for (let n = 0; n < ownerId.length; n++) {
+      h = (h + ownerId.charCodeAt(n) * (n + 1)) % 3;
+    }
+    return h;
+  }
+  function nameplatePhoneStaggerY(ownerId) {
+    const i = phonePlateIndex(ownerId);
+    if (i === 0) return -18;
+    if (i === 1) return 0;
+    return 6;
+  }
+  function nameplatePhoneStaggerX(_ownerId) {
+    return 0;
+  }
+  function nameplatePivotPosition(stockX, stockY, attachX, attachY) {
+    return { x: stockX + attachX, y: stockY + attachY };
+  }
+  function readLocalBounds(root) {
+    if (typeof root.updateTransform === "function") {
+      try {
+        root.updateTransform();
+      } catch (e2) {
+      }
+    }
+    const kids = root.children;
+    if (kids && kids.length) {
+      const c = kids[0];
+      const cx = typeof c.x === "number" ? c.x : 0;
+      const cy = typeof c.y === "number" ? c.y : 0;
+      let bx = 0;
+      let by = 0;
+      let bw = 32;
+      let bh = 9;
+      if (typeof c.getLocalBounds === "function") {
+        try {
+          if (typeof c.updateTransform === "function") c.updateTransform();
+          const b = c.getLocalBounds();
+          if (b && Number.isFinite(b.height) && b.height > 0) {
+            bx = b.x;
+            by = b.y;
+            bw = b.width;
+            bh = b.height;
+            return { x: cx + bx, y: cy + by, width: bw, height: bh };
+          }
+        } catch (e2) {
+        }
+      }
+      if (typeof c.height === "number" && c.height > 0) {
+        bw = typeof c.width === "number" && c.width > 0 ? c.width : bw;
+        bh = c.height;
+      }
+      return { x: cx + bx, y: cy + by, width: bw, height: bh };
+    }
+    if (typeof root.getLocalBounds === "function") {
+      try {
+        const b = root.getLocalBounds();
+        if (b && Number.isFinite(b.y) && Number.isFinite(b.height) && b.height > 0) {
+          return b;
+        }
+      } catch (e2) {
+      }
+    }
+    return null;
+  }
+  function applyNameplateScreenScale(root, screen) {
+    const stockX = typeof root.__ecuNameplateStockX === "number" ? root.__ecuNameplateStockX : typeof root.x === "number" ? root.x : 0;
+    const stockY = typeof root.__ecuNameplateStockY === "number" ? root.__ecuNameplateStockY : typeof root.y === "number" ? root.y : 0;
+    root.__ecuNameplateStockX = stockX;
+    root.__ecuNameplateStockY = stockY;
+    setNodeScale(root, 1, 1);
+    setNodePivot(root, 0, 0);
+    root.x = stockX;
+    root.y = stockY;
+    const phone = typeof window !== "undefined" && detectViewportProfile() === "phone";
+    const staggerY = phone ? nameplatePhoneStaggerY(root.__ecuNameplateOwnerId) : 0;
+    const staggerX = phone ? nameplatePhoneStaggerX(root.__ecuNameplateOwnerId) : 0;
+    if (screen === 1) {
+      root.x = stockX + staggerX;
+      root.y = stockY + staggerY;
+      return true;
+    }
+    const bounds = readLocalBounds(root);
+    if (!bounds) {
+      return false;
+    }
+    const attach = nameplateAttachPoint(bounds);
+    const pos = nameplatePivotPosition(stockX, stockY, attach.x, attach.y);
+    setNodePivot(root, attach.x, attach.y);
+    root.x = pos.x + staggerX;
+    root.y = pos.y + staggerY;
+    setNodeScale(root, screen, screen);
+    return true;
+  }
+  function sharpenNameTagTextures(root, fov, ctype) {
+    var _a;
+    if (!root) return;
+    const appliedFov2 = typeof fov === "number" && fov > 0 ? fov : readAppliedWorldFov();
+    const screen = nameplateScreenScale(appliedFov2);
+    const modes = scaleModes();
+    const res = nameplateTextResolution(appliedFov2);
+    if (ctype != null && String(ctype).trim()) {
+      root.__ecuNameplateCtype = String(ctype);
+    }
+    const profile = detectViewportProfile();
+    const themed = activeTheme().nameplate;
+    const phonePixel = profile === "phone" && !themed;
+    const curSx = root.scale && typeof root.scale.x === "number" ? root.scale.x : NaN;
+    if (profile === "phone" || root.__ecuNameplateFov !== appliedFov2 || !(curSx === screen)) {
+      const ok = applyNameplateScreenScale(root, screen);
+      if (ok) root.__ecuNameplateFov = appliedFov2;
+    }
+    const visit = (node) => {
+      if (!node) return;
+      const isText2 = looksLikePixiText(node);
+      if (typeof node.roundPixels !== "undefined") {
+        node.roundPixels = phonePixel ? true : !isText2;
+      }
+      const bt = node.texture && node.texture.baseTexture;
+      if (bt) {
+        if (isText2) {
+          const mode = phonePixel ? modes.nearest : modes.linear;
+          if (mode != null) bt.scaleMode = mode;
+        } else if (modes.nearest != null) {
+          bt.scaleMode = modes.nearest;
+        }
+      }
+      if (isText2 && !themed) {
+        if (typeof node.resolution === "number" && node.resolution !== res) {
+          node.resolution = res;
+        } else if (typeof node.resolution !== "number") {
+          try {
+            node.resolution = res;
+          } catch (e2) {
+          }
+        }
+        if (!phonePixel) applyNameplateGlyphDenseness(node, res);
+        const bt2 = node.texture && node.texture.baseTexture;
+        if (bt2) {
+          const mode = phonePixel ? modes.nearest : modes.linear;
+          if (mode != null) bt2.scaleMode = mode;
+        }
+      }
+      const kids = node.children;
+      if (!kids || !kids.length) return;
+      for (let i = 0; i < kids.length; i++) visit(kids[i]);
+    };
+    visit(root);
+    const plateCtype = root.__ecuNameplateCtype || ctype;
+    if (themed) {
+      const owner = root.__ecuNameplateOwnerId;
+      themed.dressNameplate(root, {
+        ctype: plateCtype || void 0,
+        isOwn: (((_a = window.X) == null ? void 0 : _a.characters) || []).some((own) => own.name === owner)
+      });
+    } else {
+      beautifyNameTag(root, { ctype: plateCtype });
+    }
+    if (phonePixel && modes.nearest != null) {
+      const forceNearest = (node) => {
+        if (!node) return;
+        if (looksLikePixiText(node)) {
+          const bt = node.texture && node.texture.baseTexture;
+          if (bt) bt.scaleMode = modes.nearest;
+          if (typeof node.roundPixels !== "undefined") node.roundPixels = true;
+        }
+        const kids = node.children;
+        if (!kids) return;
+        for (let i = 0; i < kids.length; i++) forceNearest(kids[i]);
+      };
+      forceNearest(root);
+    }
+  }
+  function bustNameTagCaches() {
+    const bump = (ent) => {
+      if (!ent) return;
+      ent.ntag_cache = null;
+      if (ent.name_tag) {
+        if (typeof ent.name_tag.__ecuNameplateStockY === "number") {
+          setNodeScale(ent.name_tag, 1, 1);
+          setNodePivot(ent.name_tag, 0, 0);
+          ent.name_tag.x = typeof ent.name_tag.__ecuNameplateStockX === "number" ? ent.name_tag.__ecuNameplateStockX : 0;
+          ent.name_tag.y = ent.name_tag.__ecuNameplateStockY;
+        }
+        ent.name_tag.__ecuNameplateFov = void 0;
+        ent.name_tag.__ecuNameplateStockX = void 0;
+        ent.name_tag.__ecuNameplateStockY = void 0;
+        ent.name_tag.__ecuNameplateStyled = void 0;
+        ent.name_tag.__ecuNameplateCtype = void 0;
+        const kids = ent.name_tag.children;
+        if (kids) {
+          for (let i = 0; i < kids.length; i++) {
+            const k = kids[i];
+            if (k) k.__ecuNamepad = void 0;
+          }
+        }
+      }
+    };
+    const w = window;
+    bump(w.character);
+    bump(w.observing);
+    const ents = w.entities;
+    if (!ents) return;
+    for (const id in ents) {
+      if (!Object.prototype.hasOwnProperty.call(ents, id)) continue;
+      bump(ents[id]);
+    }
+  }
+  function resyncNameplateScales(fov) {
+    const f = typeof fov === "number" && fov > 0 ? fov : readAppliedWorldFov();
+    const touch = (ent) => {
+      if (!ent || !ent.name_tag) return;
+      const oid = ent.id != null && String(ent.id) ? String(ent.id) : ent.name != null && String(ent.name) ? String(ent.name) : void 0;
+      if (oid) ent.name_tag.__ecuNameplateOwnerId = oid;
+      sharpenNameTagTextures(ent.name_tag, f, resolveNameplateCtype(ent));
+    };
+    const w = window;
+    touch(w.character);
+    touch(w.observing);
+    const ents = w.entities;
+    if (!ents) return;
+    for (const id in ents) {
+      if (!Object.prototype.hasOwnProperty.call(ents, id)) continue;
+      touch(ents[id]);
+    }
+  }
+  function wrapAddNameTag() {
+    const w = window;
+    if (typeof w.__ecuAddNameTag === "function") return true;
+    if (typeof w.add_name_tag !== "function") return false;
+    const orig = w.add_name_tag;
+    const wrapped = function(element) {
+      var _a, _b;
+      const sz = w.SZ;
+      const prevFont = sz && sz.font;
+      if (sz) {
+        sz.font = (_b = (_a = activeTheme().nameplate) == null ? void 0 : _a.fontFamily()) != null ? _b : resolveNameplateFontFamily();
+      }
+      try {
+        orig.call(this, element);
+      } finally {
+        if (sz) sz.font = prevFont;
+      }
+      if (element && element.name_tag) {
+        const oid = element.id != null && String(element.id) ? String(element.id) : element.name != null && String(element.name) ? String(element.name) : void 0;
+        if (oid) element.name_tag.__ecuNameplateOwnerId = oid;
+        sharpenNameTagTextures(
+          element.name_tag,
+          void 0,
+          resolveNameplateCtype(element)
+        );
+      }
+    };
+    w.__ecuAddNameTag = wrapped;
+    w.add_name_tag = wrapped;
+    return true;
+  }
+  var installed4 = false;
+  function installNameplateSharpness() {
+    if (installed4) return;
+    installed4 = true;
+    window.__ecuBustNameTags = bustNameTagCaches;
+    let fovResyncRaf = null;
+    let pendingFov;
+    onWorldFovApplied((fov) => {
+      pendingFov = fov;
+      if (fovResyncRaf != null) return;
+      fovResyncRaf = window.requestAnimationFrame(() => {
+        fovResyncRaf = null;
+        const f = pendingFov;
+        pendingFov = void 0;
+        bustNameTagCaches();
+        resyncNameplateScales(f);
+      });
+    });
+    installNameplateContrast();
+    const kick = () => {
+      if (!wrapAddNameTag()) return false;
+      bustNameTagCaches();
+      resyncNameplateScales();
+      return true;
+    };
+    if (kick()) return;
+    const started2 = Date.now();
+    const id = window.setInterval(() => {
+      if (kick() || Date.now() - started2 > 3e4) {
+        window.clearInterval(id);
+      }
+    }, 250);
+  }
+
+  // src/host/theme.ts
+  function tokenCssFor(theme) {
+    if (!theme.tokens) return "";
+    const decls = Object.entries(theme.tokens).filter(([, value]) => typeof value === "string" && value.length > 0).map(([key, value]) => {
+      const kebab = key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+      return `  --ecu-theme-${kebab}: ${value};`;
+    });
+    if (!decls.length) return "";
+    return `html[data-ecu-theme="${theme.id}"] {
+${decls.join("\n")}
+}`;
+  }
+  function applyTheme() {
+    const root = document.documentElement;
+    const theme = activeTheme();
+    root.setAttribute("data-ecu-theme", theme.id);
+    root.style.setProperty("--ecu-theme-font-weight", themeFontWeight());
+    const themed = theme.id !== "ecu";
+    root.classList.toggle("ecu-theme-font", themed);
+    if (themed) root.style.setProperty("--ecu-theme-font", `"${themeFont()}"`);
+    else root.style.removeProperty("--ecu-theme-font");
+  }
+  var FONT_CSS = `
+html.ecu-theme-font #comm-ui,
+html.ecu-theme-font .ecu-chrome-stack,
+html.ecu-theme-font .ecu-cooltip {
+  font-family: var(--ecu-theme-font), pixel, sans-serif !important;
+}
+`;
+  function installTheme() {
+    const style = document.createElement("style");
+    style.id = "ecu-theme-css";
+    style.textContent = THEMES.map((theme) => [tokenCssFor(theme), theme.styles || ""].filter(Boolean).join("\n")).join(
+      "\n"
+    ) + FONT_CSS;
+    document.head.append(style);
+    applyTheme();
+    window.addEventListener("ecu:settings", (ev) => {
+      const patch = ev.detail || {};
+      if (patch.theme == null && patch.themeFont == null) return;
+      applyTheme();
+      rebuildCharactersHud();
+      bustNameTagCaches();
+    });
   }
 
   // src/host/disconnectOverlay.ts
@@ -33283,7 +38647,7 @@ body > .comm-disconnect-overlay .comm-disconnect-reason {
   50% { transform: scale(1.03); filter: brightness(1.18); }
 }
 `;
-  var installed3 = false;
+  var installed5 = false;
   var everConnected = false;
   var overlayEl = null;
   var unsubTick = null;
@@ -33531,8 +38895,8 @@ body > .comm-disconnect-overlay .comm-disconnect-reason {
     }
   }
   function installDisconnectOverlay() {
-    if (installed3) return;
-    installed3 = true;
+    if (installed5) return;
+    installed5 = true;
     if (liveSocket(typeof window !== "undefined" ? window.socket : void 0)) {
       everConnected = true;
       rememberObserveSecretFromRoster();
@@ -33550,7 +38914,7 @@ body > .comm-disconnect-overlay .comm-disconnect-reason {
 
   // src/host/pageTitle.ts
   var BRAND = "Adventure Land";
-  var installed4 = false;
+  var installed6 = false;
   var lastTitle = null;
   function serverLabel3() {
     const region = getServerRegion() || "";
@@ -33582,8 +38946,8 @@ body > .comm-disconnect-overlay .comm-disconnect-reason {
     if (document.title !== next) document.title = next;
   }
   function installPageTitle() {
-    if (installed4) return;
-    installed4 = true;
+    if (installed6) return;
+    installed6 = true;
     applyPageTitle();
     subscribeTick(() => applyPageTitle());
   }
@@ -35669,8 +41033,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.21.2" : "unknown";
-    const builtAt = true ? "2026-12-22T20:36:50.677Z" : "unknown";
+    const version = true ? "0.22.0" : "unknown";
+    const builtAt = true ? "2026-12-22T23:42:21.433Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -40096,7 +45460,7 @@ button.comm-mail__stack-u {
   // src/ui/meter/meterShellHelpers.ts
   function presentationFor(inst) {
     const p = inst.presentation || "bars";
-    if (p === "table") return "bars";
+    if (p === "table" || p === "scoreboard") return "bars";
     if ((p === "realtime" || p === "compare") && supportsViewModes(inst.query)) {
       return "bars";
     }
@@ -40955,7 +46319,7 @@ button.comm-mail__stack-u {
       layoutProfileMode,
       detectedProfile
     );
-    const [layout, setLayout] = React.useState(
+    const [layout2, setLayout] = React.useState(
       () => layoutForProfile(settings0, viewportProfile)
     );
     const [windowsLocked, setWindowsLocked] = React.useState(
@@ -41017,7 +46381,7 @@ button.comm-mail__stack-u {
       saveSettings({ windowsLocked: locked });
     };
     const panelIsLocked = (id) => {
-      const pos = layout[id];
+      const pos = layout2[id];
       if (pos && typeof pos.locked === "boolean") return pos.locked;
       return windowsLocked;
     };
@@ -41128,7 +46492,7 @@ button.comm-mail__stack-u {
       panelOpacity,
       layoutEdit,
       setLayoutEdit,
-      layout,
+      layout: layout2,
       setLayout,
       viewportProfile,
       layoutProfileMode,
@@ -41154,7 +46518,7 @@ button.comm-mail__stack-u {
   }
 
   // src/host/viewportRefit.ts
-  var installed5 = false;
+  var installed7 = false;
   var scheduleTimer = null;
   var pendingTimeouts = [];
   function forceGameViewportRefit() {
@@ -41193,8 +46557,8 @@ button.comm-mail__stack-u {
     }, 50);
   }
   function installViewportRefit() {
-    if (installed5 || typeof window === "undefined") return;
-    installed5 = true;
+    if (installed7 || typeof window === "undefined") return;
+    installed7 = true;
     const onFs = () => scheduleGameViewportRefit();
     document.addEventListener("fullscreenchange", onFs);
     document.addEventListener("webkitfullscreenchange", onFs);
@@ -41206,7 +46570,7 @@ button.comm-mail__stack-u {
   }
 
   // src/host/worldFov.ts
-  var installed6 = false;
+  var installed8 = false;
   var appliedOnce = false;
   var persistTimer4 = null;
   var resizeHooked = false;
@@ -41344,8 +46708,8 @@ button.comm-mail__stack-u {
     }, 2e3);
   }
   function installWorldFov() {
-    if (installed6) return;
-    installed6 = true;
+    if (installed8) return;
+    installed8 = true;
     installResizeHook();
     installViewportRefit();
     installDesktopPhoneChromeWatchdog();
@@ -41359,7 +46723,7 @@ button.comm-mail__stack-u {
   }
 
   // src/host/worldZoom.ts
-  var installed7 = false;
+  var installed9 = false;
   var appliedOnce2 = false;
   var wheelInstalled = false;
   var pinchInstalled = false;
@@ -41430,7 +46794,7 @@ button.comm-mail__stack-u {
       patchSettings({ worldZoom: zoom });
     }, PERSIST_DEBOUNCE_MS5);
   }
-  function rendererView() {
+  function rendererView2() {
     const renderer = window.renderer;
     if (renderer && renderer.view) return renderer.view;
     const stage = document.getElementById("stage") || document.getElementById("game") || document.body;
@@ -41473,13 +46837,13 @@ button.comm-mail__stack-u {
     return opts.targetOnCanvas;
   }
   function pointOverCanvas(clientX, clientY) {
-    const view = rendererView();
+    const view = rendererView2();
     if (!view) return false;
     const r = view.getBoundingClientRect();
     return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
   }
   function targetOnCanvas(target) {
-    const view = rendererView();
+    const view = rendererView2();
     if (!view) return false;
     return target === view || target instanceof Node && view.contains(target);
   }
@@ -41535,7 +46899,7 @@ button.comm-mail__stack-u {
         return false;
       }
     }
-    const view = rendererView();
+    const view = rendererView2();
     if (!view) return false;
     return pinchMidpointInRect(
       a.clientX,
@@ -41688,8 +47052,8 @@ button.comm-mail__stack-u {
     });
   }
   function installWorldZoom() {
-    if (installed7) return;
-    installed7 = true;
+    if (installed9) return;
+    installed9 = true;
     installWheelZoom();
     installPinchZoom();
     installWorldFov();
@@ -43953,16 +49317,16 @@ button.comm-mail__stack-u {
   function applyEdgePanelsToState(state3, panels) {
     const byId = {};
     for (let i = 0; i < panels.length; i++) byId[panels[i].id] = panels[i];
-    const layout = { ...state3.layout };
+    const layout2 = { ...state3.layout };
     const hudIds = hudWindowIds();
     for (let i = 0; i < hudIds.length; i++) {
       const id = hudIds[i];
       const p = byId[id];
-      if (!p || !layout[id]) continue;
-      layout[id] = applySnapFields(layout[id], p);
-      if (p.frameW != null) layout[id] = { ...layout[id], frameW: p.frameW };
-      if (p.frameH != null) layout[id] = { ...layout[id], frameH: p.frameH };
-      layout[id] = applyWindowFramePersist(layout[id], id);
+      if (!p || !layout2[id]) continue;
+      layout2[id] = applySnapFields(layout2[id], p);
+      if (p.frameW != null) layout2[id] = { ...layout2[id], frameW: p.frameW };
+      if (p.frameH != null) layout2[id] = { ...layout2[id], frameH: p.frameH };
+      layout2[id] = applyWindowFramePersist(layout2[id], id);
     }
     const meters = state3.meters.map((m) => {
       const p = byId[m.id];
@@ -43978,7 +49342,7 @@ button.comm-mail__stack-u {
         frameH: p.frameH != null ? p.frameH : m.frameH
       };
     });
-    return { ...state3, layout, meters };
+    return { ...state3, layout: layout2, meters };
   }
   function moveCommWindowWithGroup(state3, id, pos) {
     const panels = windowsToEdgePanels(state3);
@@ -44095,17 +49459,17 @@ button.comm-mail__stack-u {
     }
     const ids = new Set(group.map((g) => g.id));
     ids.add(id);
-    const layout = { ...state3.layout };
+    const layout2 = { ...state3.layout };
     const hudIds = hudWindowIds();
     for (let i = 0; i < hudIds.length; i++) {
       const hid = hudIds[i];
-      if (!ids.has(hid) || !layout[hid]) continue;
-      layout[hid] = { ...layout[hid], scale: clamped };
+      if (!ids.has(hid) || !layout2[hid]) continue;
+      layout2[hid] = { ...layout2[hid], scale: clamped };
     }
     const meters = state3.meters.map(
       (m) => ids.has(m.id) ? { ...m, scale: clamped } : m
     );
-    return { ...state3, layout, meters };
+    return { ...state3, layout: layout2, meters };
   }
   function applyFrameSizeToCommWindows(state3, id, size, options) {
     size = filterPersistedFrameSize(id, size);
@@ -48076,7 +53440,9 @@ button.comm-mail__stack-u {
   display: inline-flex;
   width: var(--tl-icon);
   height: var(--tl-icon);
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95));
+  /* outline, not filter: drop-shadow \u2014 a filter per icon repaints each one
+     every frame while the live track scrolls (9 \u2192 15 fps on a 3-player fight). */
+  outline: 1px solid rgba(0, 0, 0, 0.95);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -48141,8 +53507,7 @@ button.comm-mail__stack-u {
   background: rgba(255, 0, 0, 0.25);
 }
 .ecu-meter-tl-block.is-gear .ecu-meter-tl-block-ico {
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95))
-    drop-shadow(0 0 2px rgba(255, 176, 32, 0.95));
+  outline-color: rgba(255, 176, 32, 0.95);
 }
 .ecu-meter-tl-block.is-gear .ecu-meter-tl-block-ico:hover {
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95))
@@ -49265,28 +54630,21 @@ button.comm-mail__stack-u {
   min-height: 0;
   min-width: 0;
 }
+/* sized to the pie by its view; faces are placed over it */
 .ecu-meter-pie-canvas-wrap {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative;
+  flex: none;
+}
+/* the mouse passes through to the canvas, which shows the slice's tooltip */
+.ecu-meter-pie-face {
+  position: absolute;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px #000);
 }
 .ecu-meter-pie canvas {
   display: block;
   max-width: 100%;
   max-height: 100%;
-}
-.ecu-meter-pie-legend {
-  flex: 0 1 42%;
-  min-width: 96px;
-  max-width: 48%;
-  max-height: 100%;
-  overflow: auto;
-  font-size: var(--meter-fs-body);
-  scrollbar-width: thin;
 }
 .ecu-meter-graph-canvas-wrap {
   flex: 1 1 auto;
@@ -51206,18 +56564,29 @@ ${parts.map(cssSlice).join("\n")}
   function isTotalRow(row3) {
     return row3.id === TOTAL_ROW_ID;
   }
+  function isSumRow(row3) {
+    return isTotalRow(row3) || row3.id.startsWith("__party__");
+  }
+  function shareBase(row3, rows, total) {
+    if (row3.party == null) return total;
+    let sum = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (!isSumRow(rows[i]) && rows[i].party === row3.party) sum += rows[i].value;
+    }
+    return sum || 1;
+  }
   function splashSuffix(row3) {
     if (!(row3.splashDamage != null && row3.splashDamage > 0)) return "";
     return ` <span class="ecu-meter-splash-hint" title="Explosion splash damage">+${formatCompactNumber(row3.splashDamage)}</span>`;
   }
-  function formatRowValue(row3, share, opts) {
+  function formatRowValue(row3, share2, opts) {
     if (opts.metric === "avoidance") {
       return `${(row3.value * 100).toFixed(1)}%`;
     }
     const splash = splashSuffix(row3);
     const rate = row3.rate != null ? row3.rate : null;
     const ratePrimary = row3.primary === "rate" && rate != null;
-    const pctStr = opts.pct !== false ? `${share.toFixed(opts.detailsFormat !== false ? 1 : 0)}%` : "";
+    const pctStr = opts.pct !== false ? `${share2.toFixed(opts.detailsFormat !== false ? 1 : 0)}%` : "";
     if (opts.detailsFormat !== false) {
       if (ratePrimary) {
         const inner = pctStr ? `${formatCompactNumber(row3.value)}, ${pctStr}` : formatCompactNumber(row3.value);
@@ -51251,7 +56620,7 @@ ${parts.map(cssSlice).join("\n")}
     let fromVisible = 0;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      if (isTotalRow(r)) continue;
+      if (isSumRow(r)) continue;
       fromVisible = Math.max(fromVisible, barAmount(r));
       if (r.barMax > 0) fromMeta = Math.max(fromMeta, r.barMax);
     }
@@ -51260,29 +56629,30 @@ ${parts.map(cssSlice).join("\n")}
   function groupSum(rows) {
     let sum = 0;
     for (let i = 0; i < rows.length; i++) {
-      if (isTotalRow(rows[i])) continue;
+      if (isSumRow(rows[i])) continue;
       sum += rows[i].value;
     }
     return sum || 1;
   }
   function rankText(r, paintIndex, painted) {
-    if (isTotalRow(r)) return "";
+    if (isSumRow(r)) return "";
     if (r.rank != null) return `${r.rank}.`;
     let actorsBefore = 0;
     for (let j = 0; j < paintIndex; j++) {
-      if (!isTotalRow(painted[j])) actorsBefore++;
+      if (!isSumRow(painted[j])) actorsBefore++;
     }
     return `${actorsBefore + 1}.`;
   }
   function barWidthPct(row3, max) {
-    if (isTotalRow(row3)) return 100;
-    return max ? barAmount(row3) / max * 100 : 0;
+    if (isSumRow(row3)) return 100;
+    const scale = row3.party != null ? row3.barMax : max;
+    return scale ? barAmount(row3) / scale * 100 : 0;
   }
   function isSkillOrTargetRow(row3) {
     return row3.kind === "ability" || row3.kind === "channel" || row3.kind === "target";
   }
   function barRowIconHtml(r, opts) {
-    if (isTotalRow(r)) return "";
+    if (isSumRow(r)) return "";
     if (isSkillOrTargetRow(r)) {
       return rowIconHtml(
         { id: r.id, name: r.name, ctype: r.ctype, mtype: r.mtype, kind: r.kind },
@@ -51293,7 +56663,7 @@ ${parts.map(cssSlice).join("\n")}
     return classIconHtml(r.ctype, 14);
   }
   function iconCacheKey(r, opts) {
-    if (isTotalRow(r)) return "";
+    if (isSumRow(r)) return "";
     if (isSkillOrTargetRow(r)) return `${r.kind}:${r.id}`;
     if (!opts.classIcons || !r.ctype) return "";
     return `class:${r.ctype}`;
@@ -51319,17 +56689,17 @@ ${parts.map(cssSlice).join("\n")}
   function makeRowEl(r, i, opts, max, total, painted) {
     const el = document.createElement("div");
     const isAbility = r.kind === "ability" || r.kind === "channel";
-    el.className = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isTotalRow(r) ? " is-total" : "") + (isAbility ? " has-skill" : "") + (opts.onClick || opts.onContextMenu ? " clickable" : "");
+    el.className = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isSumRow(r) ? " is-total" : "") + (isAbility ? " has-skill" : "") + (opts.onClick || opts.onContextMenu ? " clickable" : "");
     el.dataset.id = r.id || String(i);
     const pct = barWidthPct(r, max);
-    const share = total ? r.value / total * 100 : 0;
-    const icon = barRowIconHtml(r, opts);
+    const share2 = r.value / shareBase(r, painted, total) * 100;
+    const icon2 = barRowIconHtml(r, opts);
     const anim = opts.animate !== false ? " ecu-meter-fill-anim" : "";
     const rankLabel = opts.rank !== false ? rankText(r, i, painted) : "";
     el.innerHTML = `
     <div class="ecu-meter-fill${anim}" style="width:${pct}%;background:${rowColor(r)}"></div>
     ${opts.rank !== false ? `<span class="ecu-meter-rank">${rankLabel}</span>` : "<span></span>"}
-    <span class="ecu-meter-who">${icon}<span class="ecu-meter-label"></span></span>
+    <span class="ecu-meter-who">${icon2}<span class="ecu-meter-label"></span></span>
     <span class="ecu-meter-vals"></span>`;
     const label = el.querySelector(".ecu-meter-label");
     if (label) label.textContent = r.name;
@@ -51339,7 +56709,7 @@ ${parts.map(cssSlice).join("\n")}
       if (key) who.dataset.iconId = key;
     }
     const vals = el.querySelector(".ecu-meter-vals");
-    if (vals) vals.innerHTML = formatRowValue(r, share, opts);
+    if (vals) vals.innerHTML = formatRowValue(r, share2, opts);
     return el;
   }
   function bindRow(el, r, opts) {
@@ -51428,7 +56798,7 @@ ${parts.map(cssSlice).join("\n")}
       const el = kids[i];
       const nextId2 = r.id || String(i);
       if (el.dataset.id !== nextId2) el.dataset.id = nextId2;
-      const nextClass = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isTotalRow(r) ? " is-total" : "") + (r.kind === "ability" || r.kind === "channel" ? " has-skill" : "") + (merged.onClick || merged.onContextMenu ? " clickable" : "");
+      const nextClass = "ecu-meter-row" + (r.you ? " you" : "") + (r.selected ? " is-selected" : "") + (isSumRow(r) ? " is-total" : "") + (r.kind === "ability" || r.kind === "channel" ? " has-skill" : "") + (merged.onClick || merged.onContextMenu ? " clickable" : "");
       if (el.className !== nextClass) el.className = nextClass;
       const fill = el.querySelector(".ecu-meter-fill");
       const pct = barWidthPct(r, max);
@@ -51448,8 +56818,8 @@ ${parts.map(cssSlice).join("\n")}
       const nameHost = el.querySelector(".ecu-meter-who");
       if (nameHost) syncRowIcon(nameHost, r, merged);
       const vals = el.querySelector(".ecu-meter-vals");
-      const share = total ? r.value / total * 100 : 0;
-      const nextVals = formatRowValue(r, share, merged);
+      const share2 = r.value / shareBase(r, sorted, total) * 100;
+      const nextVals = formatRowValue(r, share2, merged);
       if (vals && vals.innerHTML !== nextVals) vals.innerHTML = nextVals;
       bindRow(el, r, merged);
     }
@@ -51598,12 +56968,12 @@ ${parts.map(cssSlice).join("\n")}
     const pct = total > 0 ? value / total * 100 : 0;
     return `${formatCompactNumber(value)} (${pct.toFixed(1)}%)`;
   }
-  function sectionHeader(icon, title, hint, maximized) {
+  function sectionHeader(icon2, title, hint, maximized) {
     const canExpand = !!hint;
     const maxCls = canExpand && maximized ? " is-max" : "";
     const kbd = canExpand ? `<span class="ecu-meter-tt-kbd">${hint}</span>` : "";
     return `<div class="ecu-meter-tt-sec${maxCls}">
-    <span class="ecu-meter-tt-sec-l">${icon}<span class="ecu-meter-tt-sec-t">${title}</span></span>
+    <span class="ecu-meter-tt-sec-l">${icon2}<span class="ecu-meter-tt-sec-t">${title}</span></span>
     ${kbd}
   </div>`;
   }
@@ -51674,7 +57044,7 @@ ${parts.map(cssSlice).join("\n")}
     const avoidance = metric === "avoidance";
     const rate = row3.rate != null ? `<div class="line"><span>Rate</span><b>${formatCompactRate(row3.rate)}/s</b></div>` : "";
     const abs = avoidance ? `<div class="line"><span>Value</span><b>${(row3.value * 100).toFixed(1)}%</b></div>` : `<div class="line"><span>Total</span><b>${formatCompactNumber(row3.value)}</b></div>${rate}`;
-    const isPlayerRow = row3.id !== "__total__" && row3.kind !== "channel" && row3.kind !== "ability" && row3.kind !== "target";
+    const isPlayerRow = !row3.id.startsWith("__") && row3.kind !== "channel" && row3.kind !== "ability" && row3.kind !== "target";
     const headIcon = isPlayerRow ? characterIconHtml(row3.id, {
       size: METER_TT_ICON,
       ctype: row3.ctype,
@@ -51687,7 +57057,7 @@ ${parts.map(cssSlice).join("\n")}
     if (row3.kind === "target") {
       return targetBarTooltipHtml(row3);
     }
-    if (row3.id === "__total__" || row3.kind === "channel" || row3.kind === "ability") {
+    if (row3.id.startsWith("__") || row3.kind === "channel" || row3.kind === "ability") {
       return `${head}<div class="ecu-meter-tt-foot">Click row \u2192 Inspector</div>`;
     }
     const m = metricForBreakdown(metric);
@@ -51901,7 +57271,8 @@ ${parts.map(cssSlice).join("\n")}
         const pinId = followLive ? youId2 || p.highlightId : p.highlightId;
         const isPlayerRoot = p.query.kind === "players" || p.query.kind === "avoidance" || p.query.kind === "rolling" || p.query.kind === "snapshot" || p.query.kind === "channel";
         const rankedAmt = (r) => r.barValue != null ? r.barValue : r.value;
-        const sorted = result.rows.slice().sort((a, b) => rankedAmt(b) - rankedAmt(a));
+        const isGrouped = result.rows.some((r) => r.party != null);
+        const sorted = isGrouped ? result.rows.slice() : result.rows.slice().sort((a, b) => rankedAmt(b) - rankedAmt(a));
         let totalVal = 0;
         let totalRate = 0;
         let ratePrimary = false;
@@ -51910,7 +57281,7 @@ ${parts.map(cssSlice).join("\n")}
           if (sorted[i].rate != null) totalRate += sorted[i].rate;
           if (sorted[i].primary === "rate") ratePrimary = true;
         }
-        const wantTotal = app.showTotalBar && isPlayerRoot;
+        const wantTotal = app.showTotalBar && isPlayerRoot && !isGrouped;
         const rows = toPoolRows(sorted, pinId, p.selectedRowId, youId2);
         if (wantTotal && rows.length) {
           const topBarMax = ((_a = sorted[0]) == null ? void 0 : _a.barMax) || (ratePrimary ? totalRate : totalVal) || 1;
@@ -52049,7 +57420,19 @@ ${parts.map(cssSlice).join("\n")}
     );
   }
 
+  // src/ui/meter/chartSkin.ts
+  function chartSkin(canvas) {
+    const css = getComputedStyle(canvas);
+    const font = css.getPropertyValue("--ecu-theme-font").trim();
+    return {
+      background: css.getPropertyValue("--ecu-chart-bg").trim() || "#111",
+      fontFamily: (font ? font + ", " : "") + "sans-serif"
+    };
+  }
+
   // src/ui/chrome/MetricChart.ts
+  var PAD_L = 6;
+  var PAD_R = 6;
   function transformValues(series, opts) {
     let out = series.map((s) => ({
       ...s,
@@ -52117,7 +57500,8 @@ ${parts.map(cssSlice).join("\n")}
       canvas.style.height = height + "px";
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = "#111";
+      const skin = chartSkin(canvas);
+      ctx.fillStyle = skin.background;
       ctx.fillRect(0, 0, width, height);
       let maxPoints = 0;
       let maxVal = 0;
@@ -52130,13 +57514,13 @@ ${parts.map(cssSlice).join("\n")}
       }
       if (maxPoints < 2 || maxVal <= 0) {
         ctx.fillStyle = "#888";
-        ctx.font = "15px sans-serif";
+        ctx.font = `15px ${skin.fontFamily}`;
         ctx.textAlign = "center";
         ctx.fillText(emptyText, width / 2, height / 2);
         return;
       }
-      const padL = 6;
-      const padR = 6;
+      const padL = PAD_L;
+      const padR = PAD_R;
       const padT = 8;
       const padB = 16;
       const plotW = width - padL - padR;
@@ -52165,7 +57549,14 @@ ${parts.map(cssSlice).join("\n")}
           ctx.lineTo(lastX, padT + plotH);
           ctx.lineTo(padL, padT + plotH);
           ctx.closePath();
-          ctx.fillStyle = color;
+          if (props.stack) {
+            ctx.fillStyle = color;
+          } else {
+            const fade = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+            fade.addColorStop(0, color);
+            fade.addColorStop(1, "transparent");
+            ctx.fillStyle = fade;
+          }
           ctx.globalAlpha = 0.35;
           ctx.fill();
           ctx.globalAlpha = 1;
@@ -52182,7 +57573,7 @@ ${parts.map(cssSlice).join("\n")}
         ctx.stroke();
       }
       ctx.fillStyle = "#ccc";
-      ctx.font = "14px sans-serif";
+      ctx.font = `14px ${skin.fontFamily}`;
       ctx.textAlign = "left";
       const topLabel = props.normalize ? "100%" : Math.round(maxVal).toLocaleString();
       ctx.fillText(topLabel, padL, 12);
@@ -52195,8 +57586,17 @@ ${parts.map(cssSlice).join("\n")}
       props.stack,
       props.normalize
     ]);
+    const onHover = props.onHoverSample;
+    const samples2 = series.reduce((most, s) => Math.max(most, s.values.length), 0);
     return e("canvas", {
       ref,
+      onMouseMove: onHover ? (ev) => {
+        if (samples2 < 2) return onHover(ev.nativeEvent, null);
+        const rect = ev.currentTarget.getBoundingClientRect();
+        const at = (ev.clientX - rect.left - PAD_L) / (width - PAD_L - PAD_R);
+        onHover(ev.nativeEvent, Math.round(Math.min(1, Math.max(0, at)) * (samples2 - 1)));
+      } : void 0,
+      onMouseLeave: onHover ? (ev) => onHover(ev.nativeEvent, null) : void 0,
       style: {
         display: "block",
         width,
@@ -52205,6 +57605,119 @@ ${parts.map(cssSlice).join("\n")}
         background: "#111"
       }
     });
+  }
+
+  // src/ui/meter/views/timeline/timelineFormat.ts
+  function fmtClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+  function fmtAt(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}m ${r}s`;
+  }
+  function fmtWall(ms) {
+    const d = new Date(toServerMs(ms));
+    const h = String(d.getHours()).padStart(2, "0");
+    const m = String(d.getMinutes()).padStart(2, "0");
+    const s = String(d.getSeconds()).padStart(2, "0");
+    return `${h}:${m}:${s}`;
+  }
+  function wallAtElapsed(originMs, atSec) {
+    if (!(originMs > 0)) return "";
+    return fmtWall(originMs + Math.max(0, atSec) * 1e3);
+  }
+  function tipAtLabel(originMs, atSec) {
+    const wall = wallAtElapsed(originMs, atSec);
+    return wall ? `${fmtAt(atSec)} \xB7 ${wall}` : fmtAt(atSec);
+  }
+  function prettySlot(slot) {
+    const spaced = slot.replace(/([0-9]+)$/, " $1");
+    return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  }
+  function gearSwapKind(oldName, newName) {
+    if (oldName && newName) return "swap";
+    if (newName) return "equip";
+    if (oldName) return "unequip";
+    return "unknown";
+  }
+  function gearItemLabel(name, level) {
+    if (!name) return "(empty)";
+    const pretty = itemDisplayName(name);
+    if (level != null && level > 0) return `${pretty} +${level}`;
+    return pretty;
+  }
+  function gearItemNameOnly(name) {
+    if (!name) return "(empty)";
+    return itemDisplayName(name);
+  }
+  function gearItemIconHtml(name, skin, size, title, opts) {
+    if (!name && !skin) {
+      return `<span class="ecu-meter-tt-gear-empty" style="width:${size}px;height:${size}px"></span>`;
+    }
+    if (opts && opts.instance && name) {
+      return itemInstanceHtml(name, {
+        skin,
+        level: opts.level,
+        size,
+        title,
+        nativeTitle: false
+      });
+    }
+    if (name) {
+      return itemIconHtml(name, {
+        skin,
+        size,
+        title,
+        nativeTitle: false
+      });
+    }
+    return itemIconHtml(skin, {
+      skin,
+      size,
+      title,
+      nativeTitle: false
+    });
+  }
+  function prettyKey(key) {
+    if (!key) return "?";
+    const cond = conditionDisplayName(key);
+    if (cond !== key) return cond;
+    const skill = skillDisplayName(key);
+    if (skill !== key) return skill;
+    return key.replace(/_/g, " ");
+  }
+  function blockIconHtml(b, size) {
+    if (b.kind === "death") {
+      return gameIconHtml("death", { kind: "death", size });
+    }
+    if (b.kind === "condition") {
+      return gameIconHtml(b.key, {
+        kind: "condition",
+        size,
+        title: b.label
+      });
+    }
+    if (b.kind === "gear") {
+      return gearItemIconHtml(
+        b.newName || b.oldName || b.key,
+        b.skin,
+        size,
+        b.label
+      );
+    }
+    return gameIconHtml(b.key, { kind: "auto", size, title: b.label });
+  }
+  function blockCategoryLabel(b) {
+    if (b.kind === "death") return "Death";
+    if (b.kind === "cast") return "Cooldown";
+    if (b.kind === "gear") return "Gear";
+    if (b.condKind === "debuff") return "Debuff";
+    return "Buff";
   }
 
   // src/ui/meter/views/MeterDeathView.ts
@@ -52372,7 +57885,7 @@ ${parts.map(cssSlice).join("\n")}
             e(
               "span",
               { className: "ecu-meter-death-side-time" },
-              new Date(row3.at).toLocaleTimeString()
+              fmtWall(row3.at)
             )
           )
         )
@@ -52387,7 +57900,7 @@ ${parts.map(cssSlice).join("\n")}
           e(
             "div",
             { className: "ecu-meter-death-meta" },
-            `#${idx + 1} \xB7 ${new Date(d.at).toLocaleTimeString()}`
+            `#${idx + 1} \xB7 ${fmtWall(d.at)}`
           ),
           killerLabel ? e(
             "div",
@@ -53603,7 +59116,7 @@ ${parts.map(cssSlice).join("\n")}
                     e(
                       "span",
                       { className: "ecu-meter-enc-deathtime" },
-                      new Date(d.at).toLocaleTimeString()
+                      fmtWall(d.at)
                     ),
                     e(
                       "span",
@@ -53637,6 +59150,7 @@ ${parts.map(cssSlice).join("\n")}
   var TL_PPS_MIN = 16;
   var TL_PPS_MAX = 176;
   var TL_ZOOM_STEP = 1.12;
+  var TL_GROW_STEP_PX = 256;
   var TL_BAR_MIN_PX = 4;
   var TL_CAST_BAR_GAP_PX = 4;
   var TL_TICK_MIN_PX = 72;
@@ -53648,19 +59162,22 @@ ${parts.map(cssSlice).join("\n")}
   var TL_COALESCE_SEC = 0.3;
   var TL_CULL_DUR_MAX = 180;
   var TL_ICON_Z = 1e4;
-  var TL_CAT_ORDER = ["cast", "buff", "debuff", "gear"];
+  var TL_CAT_ORDER = ["cast", "skill", "buff", "debuff", "aura", "gear"];
+  var TL_LONG_BUFF_SEC = 60;
   function blockCat(b) {
     if (b.kind === "death") return "death";
-    if (b.kind === "cast") return "cast";
+    if (b.kind === "cast") return b.isSkill ? "skill" : "cast";
     if (b.kind === "gear") return "gear";
     if (b.condKind === "debuff") return "debuff";
-    return "buff";
+    return b.isLong ? "aura" : "buff";
   }
   function laneCatsFromBlocks(blocks) {
     const seen = {
       cast: false,
+      skill: false,
       buff: false,
       debuff: false,
+      aura: false,
       gear: false
     };
     for (let i = 0; i < blocks.length; i++) {
@@ -53693,119 +59210,6 @@ ${parts.map(cssSlice).join("\n")}
   function visualDurationSec(b) {
     if (b.kind === "death" || b.kind === "gear") return 0;
     return Math.max(0, b.durationSec);
-  }
-
-  // src/ui/meter/views/timeline/timelineFormat.ts
-  function fmtClock(sec) {
-    const s = Math.max(0, Math.floor(sec));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-  }
-  function fmtAt(sec) {
-    const s = Math.max(0, Math.floor(sec));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${m}m ${r}s`;
-  }
-  function fmtWall(ms) {
-    const d = new Date(ms);
-    const h = String(d.getHours()).padStart(2, "0");
-    const m = String(d.getMinutes()).padStart(2, "0");
-    const s = String(d.getSeconds()).padStart(2, "0");
-    return `${h}:${m}:${s}`;
-  }
-  function wallAtElapsed(originMs, atSec) {
-    if (!(originMs > 0)) return "";
-    return fmtWall(originMs + Math.max(0, atSec) * 1e3);
-  }
-  function tipAtLabel(originMs, atSec) {
-    const wall = wallAtElapsed(originMs, atSec);
-    return wall ? `${fmtAt(atSec)} \xB7 ${wall}` : fmtAt(atSec);
-  }
-  function prettySlot(slot) {
-    const spaced = slot.replace(/([0-9]+)$/, " $1");
-    return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-  }
-  function gearSwapKind(oldName, newName) {
-    if (oldName && newName) return "swap";
-    if (newName) return "equip";
-    if (oldName) return "unequip";
-    return "unknown";
-  }
-  function gearItemLabel(name, level) {
-    if (!name) return "(empty)";
-    const pretty = itemDisplayName(name);
-    if (level != null && level > 0) return `${pretty} +${level}`;
-    return pretty;
-  }
-  function gearItemNameOnly(name) {
-    if (!name) return "(empty)";
-    return itemDisplayName(name);
-  }
-  function gearItemIconHtml(name, skin, size, title, opts) {
-    if (!name && !skin) {
-      return `<span class="ecu-meter-tt-gear-empty" style="width:${size}px;height:${size}px"></span>`;
-    }
-    if (opts && opts.instance && name) {
-      return itemInstanceHtml(name, {
-        skin,
-        level: opts.level,
-        size,
-        title,
-        nativeTitle: false
-      });
-    }
-    if (name) {
-      return itemIconHtml(name, {
-        skin,
-        size,
-        title,
-        nativeTitle: false
-      });
-    }
-    return itemIconHtml(skin, {
-      skin,
-      size,
-      title,
-      nativeTitle: false
-    });
-  }
-  function prettyKey(key) {
-    if (!key) return "?";
-    const cond = conditionDisplayName(key);
-    if (cond !== key) return cond;
-    const skill = skillDisplayName(key);
-    if (skill !== key) return skill;
-    return key.replace(/_/g, " ");
-  }
-  function blockIconHtml(b, size) {
-    if (b.kind === "death") {
-      return gameIconHtml("death", { kind: "death", size });
-    }
-    if (b.kind === "condition") {
-      return gameIconHtml(b.key, {
-        kind: "condition",
-        size,
-        title: b.label
-      });
-    }
-    if (b.kind === "gear") {
-      return gearItemIconHtml(
-        b.newName || b.oldName || b.key,
-        b.skin,
-        size,
-        b.label
-      );
-    }
-    return gameIconHtml(b.key, { kind: "auto", size, title: b.label });
-  }
-  function blockCategoryLabel(b) {
-    if (b.kind === "death") return "Death";
-    if (b.kind === "cast") return "Cooldown";
-    if (b.kind === "gear") return "Gear";
-    if (b.condKind === "debuff") return "Debuff";
-    return "Buff";
   }
 
   // src/ui/meter/views/timeline/timelineTipHtml.ts
@@ -53868,12 +59272,12 @@ ${parts.map(cssSlice).join("\n")}
     if (!name) return gearEmptySideHtml();
     const display = gearItemNameOnly(name);
     const tipTitle = gearItemLabel(name, level);
-    const icon = gearItemIconHtml(name, skin, GEAR_TT_ICON, tipTitle, {
+    const icon2 = gearItemIconHtml(name, skin, GEAR_TT_ICON, tipTitle, {
       level,
       instance: true
     });
     return `<div class="ecu-meter-tt-gear-side">
-    <span class="ecu-meter-tt-gear-ico">${icon}</span>
+    <span class="ecu-meter-tt-gear-ico">${icon2}</span>
     <span class="ecu-meter-tt-gear-text">
       <span class="ecu-meter-tt-gear-name">${escapeHtml(display)}</span>
       <span class="ecu-meter-tt-gear-key">${escapeHtml(name)}</span>
@@ -53963,10 +59367,12 @@ ${parts.map(cssSlice).join("\n")}
     let letter;
     switch (cat) {
       case "cast":
+      case "skill":
         cls = "is-cd";
         letter = "CD";
         break;
       case "buff":
+      case "aura":
         cls = "is-buff";
         letter = "Bf";
         break;
@@ -53991,13 +59397,14 @@ ${parts.map(cssSlice).join("\n")}
   }
   function tipEventRowHtml(b, muted, showAt, originMs) {
     const tone = muted ? " is-muted" : " is-primary";
-    const icon = blockIconHtml(b, METER_TT_ICON);
+    const icon2 = blockIconHtml(b, METER_TT_ICON);
     const elapsedSec = conditionElapsedSec(b);
-    const elapsed = b.kind === "condition" && elapsedSec > 0 ? `<span class="ecu-meter-tt-ev-elapsed">${elapsedSec.toFixed(1)}s</span>` : "";
+    const span = b.kind === "condition" && elapsedSec > 0 ? `${elapsedSec.toFixed(1)}s` : b.kind === "cast" && b.durationSec > 0 ? `${b.durationSec.toFixed(1)}s cooldown` : "";
+    const elapsed = span ? `<span class="ecu-meter-tt-ev-elapsed">${span}</span>` : "";
     const at = showAt ? `<span class="ecu-meter-tt-ev-at">${escapeHtml(tipAtLabel(originMs, b.atSec))}</span>` : "";
     return `<div class="ecu-meter-tt-ev-row${tone}">
     ${eventPillHtml(b)}
-    ${icon}
+    ${icon2}
     <span class="ecu-meter-tt-ev-main"><span class="ecu-meter-tt-ev-name">${escapeHtml(b.label)}</span>${elapsed}</span>
     ${at}
   </div>`;
@@ -54130,8 +59537,8 @@ ${parts.map(cssSlice).join("\n")}
     return lo;
   }
   function blockOverlapsView(b, viewLeft, viewRight, pps, iconPx) {
-    const layout = blockLayoutPx(b, pps, iconPx);
-    return layout.left + layout.width > viewLeft && layout.left < viewRight;
+    const layout2 = blockLayoutPx(b, pps, iconPx);
+    return layout2.left + layout2.width > viewLeft && layout2.left < viewRight;
   }
   function isViewUnmeasured(range) {
     return range.left <= -1e8;
@@ -54265,7 +59672,7 @@ ${parts.map(cssSlice).join("\n")}
   }
   function TimelineEventInner(props) {
     const b = props.block;
-    const layout = blockLayoutPx(b, props.pps, props.iconPx);
+    const layout2 = blockLayoutPx(b, props.pps, props.iconPx);
     const tip = (ev) => {
       const laneBlocks = props.laneBlocksRef.current[props.laneId] || [];
       const scroll = timelineScrollView(ev.target);
@@ -54304,7 +59711,7 @@ ${parts.map(cssSlice).join("\n")}
     if (b.kind === "death") {
       return e("div", {
         className: "ecu-meter-tl-death",
-        style: { left: `${layout.left}px`, zIndex: iconZ },
+        style: { left: `${layout2.left}px`, zIndex: iconZ },
         onMouseEnter: onEnter,
         onMouseMove: onMove,
         onMouseLeave: onLeave
@@ -54313,11 +59720,11 @@ ${parts.map(cssSlice).join("\n")}
     return e(
       "div",
       {
-        className: "ecu-meter-tl-block" + (b.kind === "cast" ? " is-cast" : "") + (b.kind === "gear" ? " is-gear" : "") + (b.condKind === "buff" ? " is-buff" : "") + (b.condKind === "debuff" ? " is-debuff" : "") + (layout.showBar ? "" : " is-no-bar") + (split ? " is-sub" : ""),
+        className: "ecu-meter-tl-block" + (b.kind === "cast" ? " is-cast" : "") + (b.kind === "gear" ? " is-gear" : "") + (b.condKind === "buff" ? " is-buff" : "") + (b.condKind === "debuff" ? " is-debuff" : "") + (layout2.showBar ? "" : " is-no-bar") + (split ? " is-sub" : ""),
         "data-tl-key": b.domKey,
         style: {
-          left: `${layout.left}px`,
-          width: `${layout.width}px`,
+          left: `${layout2.left}px`,
+          width: `${layout2.width}px`,
           ...split ? {
             ["--tl-sub-i"]: String(props.subIndex),
             ["--tl-subs"]: String(props.subCount)
@@ -54332,7 +59739,7 @@ ${parts.map(cssSlice).join("\n")}
         onMouseMove: onMove,
         onMouseLeave: onLeave
       }),
-      layout.showBar ? e("div", { className: "ecu-meter-tl-block-bar" }) : null,
+      layout2.showBar ? e("div", { className: "ecu-meter-tl-block-bar" }) : null,
       e("div", {
         className: "ecu-meter-tl-block-hit",
         style: { zIndex: barZ },
@@ -54372,13 +59779,19 @@ ${parts.map(cssSlice).join("\n")}
     return { names, ctypes };
   }
   function fillCastNextSame(blocks) {
-    const nextAt = {};
+    const volleyAt = {};
+    const afterVolley = {};
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
       if (b.kind !== "cast") continue;
       const k = skillKey(b);
-      if (nextAt[k] != null) b.nextSameAtSec = nextAt[k];
-      nextAt[k] = b.atSec;
+      const later = volleyAt[k];
+      if (later == null || later - b.atSec >= TL_COALESCE_SEC) {
+        afterVolley[k] = later;
+      }
+      const next = afterVolley[k];
+      if (next != null) b.nextSameAtSec = next;
+      volleyAt[k] = b.atSec;
     }
   }
   function eventsInScope(items, idOf, seg, partyFocus) {
@@ -54546,6 +59959,7 @@ ${parts.map(cssSlice).join("\n")}
           startedAtMs: c.startedAt,
           isOpen: !c.endedAt,
           condKind: ck,
+          isLong: ck === "buff" && t1 - t0 >= TL_LONG_BUFF_SEC,
           source: lane.name,
           actorId: c.actorId
         });
@@ -54564,6 +59978,7 @@ ${parts.map(cssSlice).join("\n")}
           label: prettyKey(src),
           atSec: t0,
           durationSec: skillCooldownSec(src, c.attackMs),
+          isSkill: !sharesAttackCooldown(src),
           source: lane.name,
           actorId: c.actorId
         });
@@ -54866,6 +60281,7 @@ ${parts.map(cssSlice).join("\n")}
       trackW: -1,
       pps: -1,
       clock: null,
+      now: null,
       wall: null,
       scale: null,
       clockText: "",
@@ -54960,25 +60376,35 @@ ${parts.map(cssSlice).join("\n")}
       const elapsed = isLiveRef.current ? Math.max((Date.now() - startRef.current) / 1e3, 1 / ppsNow) : Math.max(elapsedSecRef.current, 1 / ppsNow);
       const horizon = isLiveRef.current ? Math.max(durSecRef.current, elapsed, 1 / ppsNow) : Math.max(durSecRef.current, 1 / ppsNow);
       const elapsedW = Math.ceil(elapsed * ppsNow);
-      const contentWR = Math.ceil(horizon * ppsNow);
-      const padR = freezePadRef.current != null ? freezePadRef.current : followRef.current ? Math.max(0, viewTrackW - elapsedW) : 0;
+      const growStep = isLiveRef.current ? TL_GROW_STEP_PX : 1;
+      const contentWR = Math.ceil(horizon * ppsNow / growStep) * growStep;
+      const padR = freezePadRef.current != null ? freezePadRef.current : followRef.current ? Math.ceil(Math.max(0, viewTrackW - elapsedW) / growStep) * growStep : 0;
       const trackWR = padR + contentWR;
       const followTarget = Math.max(0, padR + elapsedW - viewTrackW);
       followTargetRef.current = followTarget;
-      if (cache3.contentW !== contentWR || cache3.elapsedW !== elapsedW || cache3.pad !== padR || cache3.trackW !== trackWR) {
+      if (cache3.contentW !== contentWR || cache3.pad !== padR || cache3.trackW !== trackWR) {
         cache3.contentW = contentWR;
-        cache3.elapsedW = elapsedW;
         cache3.pad = padR;
         cache3.trackW = trackWR;
         root.style.setProperty("--tl-pad", `${padR}px`);
         root.style.setProperty("--tl-content-w", `${contentWR}px`);
-        root.style.setProperty("--tl-elapsed-w", `${elapsedW}px`);
         root.style.setProperty("--tl-track-w", `${trackWR}px`);
       }
       if (!cache3.clock || !root.contains(cache3.clock)) {
         cache3.clock = root.querySelector("[data-tl-clock]");
         cache3.wall = root.querySelector("[data-tl-wall]");
         cache3.scale = root.querySelector("[data-tl-scale]");
+      }
+      if (!cache3.now || !root.contains(cache3.now)) {
+        cache3.now = root.querySelector(".ecu-meter-tl-now");
+        cache3.elapsedW = -1;
+      }
+      if (cache3.now && cache3.elapsedW !== elapsedW) {
+        cache3.elapsedW = elapsedW;
+        cache3.now.style.setProperty(
+          "--tl-elapsed-w",
+          `${elapsedW}px`
+        );
       }
       const clockText = fmtClock(elapsed);
       if (cache3.clock && cache3.clockText !== clockText) {
@@ -55078,6 +60504,7 @@ ${parts.map(cssSlice).join("\n")}
         trackW: -1,
         pps: -1,
         clock: null,
+        now: null,
         wall: null,
         scale: null,
         clockText: "",
@@ -55450,6 +60877,13 @@ ${parts.map(cssSlice).join("\n")}
     });
   }
 
+  // src/meters/meterFace.ts
+  function meterFaceHtml(id, size, who) {
+    const themed = activeTheme().faceHtml;
+    if (themed) return themed(id, size, who);
+    return characterIconHtml(id, { size, ctype: who.ctype, name: who.name });
+  }
+
   // src/ui/meter/paintMetricCanvas.ts
   function transformValues2(series, opts) {
     let out = series.map((s) => ({
@@ -55513,7 +60947,8 @@ ${parts.map(cssSlice).join("\n")}
     canvas.style.height = height + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#111";
+    const skin = chartSkin(canvas);
+    ctx.fillStyle = skin.background;
     ctx.fillRect(0, 0, width, height);
     let maxPoints = 0;
     let maxVal = 0;
@@ -55526,7 +60961,7 @@ ${parts.map(cssSlice).join("\n")}
     }
     if (maxPoints < 2 || maxVal <= 0) {
       ctx.fillStyle = "#888";
-      ctx.font = "12px sans-serif";
+      ctx.font = `12px ${skin.fontFamily}`;
       ctx.textAlign = "center";
       ctx.fillText(emptyText, width / 2, height / 2);
       return;
@@ -55578,7 +61013,7 @@ ${parts.map(cssSlice).join("\n")}
       ctx.stroke();
     }
     ctx.fillStyle = "#ccc";
-    ctx.font = "11px sans-serif";
+    ctx.font = `11px ${skin.fontFamily}`;
     ctx.textAlign = "left";
     const topLabel = opts.normalize ? "100%" : Math.round(maxVal).toLocaleString();
     ctx.fillText(topLabel, padL, 12);
@@ -55613,7 +61048,15 @@ ${parts.map(cssSlice).join("\n")}
     }
     return series;
   }
+  function innerSize(el) {
+    const cs = getComputedStyle(el);
+    return {
+      w: el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0),
+      h: el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0)
+    };
+  }
   function MeterHistoryChart(props) {
+    var _a;
     const React = getReact();
     const wrapRef = React.useRef(null);
     const [box, setBox] = React.useState({ w: 280, h: 120 });
@@ -55621,9 +61064,10 @@ ${parts.map(cssSlice).join("\n")}
       const el = wrapRef.current;
       if (!el) return;
       const measure = () => {
+        const inner = innerSize(el);
         setBox({
-          w: Math.max(80, el.clientWidth),
-          h: Math.max(60, el.clientHeight)
+          w: Math.max(80, inner.w),
+          h: Math.max(60, inner.h)
         });
       };
       measure();
@@ -55642,6 +61086,21 @@ ${parts.map(cssSlice).join("\n")}
     const series = historyToSeries(props.result, void 0, void 0);
     const w = props.width || box.w;
     const h = props.height || box.h;
+    const points = props.result.points;
+    const onHoverSample = (ev, index) => {
+      var _a2, _b, _c, _d;
+      if (index == null) return hideMeterTooltip();
+      const meta2 = getPlayerMeta();
+      const lines = series.map((s) => ({ id: s.id, label: s.label, value: s.values[index] || 0 })).filter((line) => line.value > 0).sort((a, b) => b.value - a.value).map(
+        (line) => {
+          var _a3;
+          return `<div class="line"><span>${meterFaceHtml(line.id, 24, { ctype: (_a3 = meta2[line.id]) == null ? void 0 : _a3.ctype, name: line.label })} ${escapeHtml(line.label)}</span><b>${formatCompactNumber(line.value)}</b></div>`;
+        }
+      );
+      const first = (_b = (_a2 = points[0]) == null ? void 0 : _a2.at) != null ? _b : 0;
+      const at = (_d = (_c = points[Math.min(points.length - 1, index)]) == null ? void 0 : _c.at) != null ? _d : first;
+      showMeterTooltip(ev, `<h4>${Math.round((at - first) / 1e3)}s</h4>${lines.join("") || "\u2014"}`);
+    };
     return e(
       "div",
       { className: "ecu-meter-chart-fill", ref: wrapRef },
@@ -55653,10 +61112,12 @@ ${parts.map(cssSlice).join("\n")}
           height: h,
           series,
           emptyText: "No samples yet",
-          fill: props.fill,
+          // the area under each line is coloured, not left blank
+          fill: (_a = props.fill) != null ? _a : true,
           stack: props.stack,
           integrate: props.integrate,
-          normalize: props.normalize
+          normalize: props.normalize,
+          onHoverSample
         })
       )
     );
@@ -55696,14 +61157,9 @@ ${parts.map(cssSlice).join("\n")}
         p.instance.seriesEnabled,
         isCompare ? void 0 : win
       );
-      const width = Math.max(
-        200,
-        wrapRef.current && wrapRef.current.clientWidth || 280
-      );
-      const height = Math.max(
-        80,
-        wrapRef.current && wrapRef.current.clientHeight || 120
-      );
+      const inner = wrapRef.current ? innerSize(wrapRef.current) : { w: 280, h: 120 };
+      const width = Math.max(200, inner.w || 280);
+      const height = Math.max(80, inner.h || 120);
       paintMetricCanvas(canvas, {
         width,
         height,
@@ -55945,6 +61401,16 @@ ${parts.map(cssSlice).join("\n")}
       label
     );
   }
+  function pieShare(value, result) {
+    if (result.kind !== "pie") return "";
+    const sum = result.slices.reduce((total, slice) => total + slice.value, 0);
+    return sum > 0 ? `${(value / sum * 100).toFixed(1)}%` : "";
+  }
+  var PIE_FACE_MAX = 64;
+  var pieGeometry = (box) => {
+    const size = Math.max(64, Math.min(box.w, box.h) - 8);
+    return { size, radius: size * 0.46 };
+  };
   function MeterPieView(props) {
     const React = getReact();
     const wrapRef = React.useRef(null);
@@ -55954,10 +61420,8 @@ ${parts.map(cssSlice).join("\n")}
       const el = wrapRef.current;
       if (!el) return;
       const measure = () => {
-        setBox({
-          w: Math.max(80, el.clientWidth),
-          h: Math.max(80, el.clientHeight)
-        });
+        const inner = innerSize(el);
+        setBox({ w: Math.max(80, inner.w), h: Math.max(80, inner.h) });
       };
       measure();
       if (typeof ResizeObserver === "undefined") return;
@@ -55965,14 +61429,14 @@ ${parts.map(cssSlice).join("\n")}
       ro.observe(el);
       return () => ro.disconnect();
     }, []);
+    const slices = props.result.kind === "pie" ? props.result.slices : [];
+    const sum = slices.reduce((total, slice) => total + slice.value, 0);
+    const { size, radius } = pieGeometry(box);
     React.useEffect(() => {
       const canvas = canvasRef.current;
-      if (!canvas || props.result.kind !== "pie") return;
+      if (!canvas) return;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      const legendShare = 0.42;
-      const availW = Math.max(60, Math.floor(box.w * (1 - legendShare) - 10));
-      const size = Math.max(64, Math.min(availW, box.h - 8));
       const dpr = window.devicePixelRatio || 1;
       canvas.width = size * dpr;
       canvas.height = size * dpr;
@@ -55980,9 +61444,6 @@ ${parts.map(cssSlice).join("\n")}
       canvas.style.height = size + "px";
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
-      const slices = props.result.slices;
-      let sum = 0;
-      for (let i = 0; i < slices.length; i++) sum += slices[i].value;
       if (!(sum > 0)) {
         ctx.fillStyle = "#888";
         ctx.font = "12px sans-serif";
@@ -55990,24 +61451,61 @@ ${parts.map(cssSlice).join("\n")}
         ctx.fillText("Empty", size / 2, size / 2);
         return;
       }
-      const radius = size * 0.38;
       let angle = -Math.PI / 2;
       for (let i = 0; i < slices.length; i++) {
-        const slice = slices[i];
-        const frac = slice.value / sum;
-        const next = angle + frac * Math.PI * 2;
+        const next = angle + slices[i].value / sum * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(size / 2, size / 2);
         ctx.arc(size / 2, size / 2, radius, angle, next);
         ctx.closePath();
-        ctx.fillStyle = slice.color || "#666";
+        ctx.fillStyle = slices[i].color || "#666";
         ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
         angle = next;
       }
-    }, [props.result, box]);
+    }, [props.result, size]);
     if (props.result.kind !== "pie") {
       return e("div", { style: { padding: "8px", color: "#888" } }, "No pie");
     }
+    const faces = [];
+    let start = -Math.PI / 2;
+    for (const slice of slices) {
+      const sweep = sum > 0 ? slice.value / sum * Math.PI * 2 : 0;
+      const mid = start + sweep / 2;
+      start += sweep;
+      const ring = radius * 0.62;
+      const face = Math.min(PIE_FACE_MAX, radius * 0.45);
+      if (!slice.ctype || sweep * ring < face * 1.15) continue;
+      faces.push(
+        e("div", {
+          key: slice.id,
+          className: "ecu-meter-pie-face",
+          style: {
+            left: size / 2 + Math.cos(mid) * ring - face / 2,
+            top: size / 2 + Math.sin(mid) * ring - face / 2
+          },
+          dangerouslySetInnerHTML: {
+            __html: meterFaceHtml(slice.id, face, { ctype: slice.ctype, name: slice.name })
+          }
+        })
+      );
+    }
+    const sliceAt = (ev) => {
+      const rect = ev.currentTarget.getBoundingClientRect();
+      const x = ev.clientX - rect.left - size / 2;
+      const y = ev.clientY - rect.top - size / 2;
+      if (Math.hypot(x, y) > radius || !(sum > 0)) return null;
+      let turn = Math.atan2(y, x) + Math.PI / 2;
+      if (turn < 0) turn += Math.PI * 2;
+      let at = 0;
+      for (const slice of slices) {
+        at += slice.value / sum * Math.PI * 2;
+        if (turn <= at) return slice;
+      }
+      return slices[slices.length - 1];
+    };
     return e(
       "div",
       { className: "ecu-meter-chart-fill", ref: wrapRef },
@@ -56016,19 +61514,21 @@ ${parts.map(cssSlice).join("\n")}
         { className: "ecu-meter-pie" },
         e(
           "div",
-          { className: "ecu-meter-pie-canvas-wrap" },
-          e("canvas", { ref: canvasRef })
-        ),
-        e(
-          "div",
-          { className: "ecu-meter-pie-legend", style: { ...PIXEL_TEXT } },
-          ...props.result.slices.map(
-            (s) => e(
-              "div",
-              { key: s.id, style: { color: s.color || "#ccc" } },
-              `${s.name} ${Math.round(s.value)}`
-            )
-          )
+          { className: "ecu-meter-pie-canvas-wrap", style: { width: size, height: size } },
+          e("canvas", {
+            ref: canvasRef,
+            onMouseMove: (ev) => {
+              const slice = sliceAt(ev);
+              if (!slice) return hideMeterTooltip();
+              const face = slice.ctype ? meterFaceHtml(slice.id, 32, { ctype: slice.ctype, name: slice.name }) + " " : "";
+              showMeterTooltip(
+                ev.nativeEvent,
+                `<h4>${face}${escapeHtml(slice.name)}</h4><div class="line"><span>Total</span><b>${formatCompactNumber(slice.value)}</b></div><div class="line"><span>Share</span><b>${pieShare(slice.value, props.result)}</b></div>`
+              );
+            },
+            onMouseLeave: hideMeterTooltip
+          }),
+          ...faces
         )
       )
     );
@@ -56266,7 +61766,7 @@ ${parts.map(cssSlice).join("\n")}
         onPatch: onPatchInstance
       });
     }
-    if (pres === "line" || result.kind === "history") {
+    if (pres === "line" && activeQuery.kind !== "snapshot" || result.kind === "history") {
       const hist = result.kind === "history" ? result : runMeterQuery(
         { kind: "history" },
         {
@@ -56279,7 +61779,16 @@ ${parts.map(cssSlice).join("\n")}
     if (pres === "pie" || result.kind === "pie") {
       const metric = metricFromModeQuery(rootQuery(instance));
       const pieMetric = metric === "heal" || metric === "healing_required" ? "heal" : metric === "taken" ? "taken" : "damage";
-      const pie = result.kind === "pie" ? result : runMeterQuery(
+      const pie = result.kind === "pie" ? result : result.kind === "ranked" ? {
+        kind: "pie",
+        slices: result.rows.filter((r) => !r.id.startsWith("__") && r.value > 0).map((r) => ({
+          id: r.id,
+          name: r.name,
+          value: r.value,
+          color: classColors[r.ctype || ""] || "#666",
+          ctype: r.ctype
+        }))
+      } : runMeterQuery(
         { kind: "pie", metric: pieMetric },
         {
           segmentRef: selectedset,
@@ -56520,6 +62029,7 @@ ${parts.map(cssSlice).join("\n")}
     const items = [];
     for (let i = 0; i < VIEW_MODES.length; i++) {
       const vm = VIEW_MODES[i];
+      if (vm.id === "line" && rootQuery(ctx.instance).kind === "snapshot") continue;
       items.push({
         label: vm.label,
         selected: cur === vm.id,
@@ -59687,7 +65197,7 @@ ${parts.map(cssSlice).join("\n")}
     const dock = phoneDockHeightPx() || PHONE_DOCK_FALLBACK_PX;
     return Math.max(0, viewportH - dock - PHONE_EDGE_BOTTOM_BAND_PX);
   }
-  var installed8 = false;
+  var installed10 = false;
   var handlersRef = null;
   var stroke = null;
   function fire(edge) {
@@ -59790,8 +65300,8 @@ ${parts.map(cssSlice).join("\n")}
   }
   function installPhoneEdgeGestures(handlers) {
     handlersRef = handlers;
-    if (!installed8 && typeof window !== "undefined") {
-      installed8 = true;
+    if (!installed10 && typeof window !== "undefined") {
+      installed10 = true;
       window.addEventListener("touchstart", onTouchStart, {
         passive: true,
         capture: true
@@ -59816,8 +65326,8 @@ ${parts.map(cssSlice).join("\n")}
   function uninstallPhoneEdgeGestures() {
     handlersRef = null;
     stroke = null;
-    if (!installed8 || typeof window === "undefined") return;
-    installed8 = false;
+    if (!installed10 || typeof window === "undefined") return;
+    installed10 = false;
     window.removeEventListener("touchstart", onTouchStart, true);
     window.removeEventListener("touchmove", onTouchMove, true);
     window.removeEventListener("touchend", onTouchEnd, true);
@@ -59872,7 +65382,7 @@ ${parts.map(cssSlice).join("\n")}
     const chromeH = bottom ? Math.round(bottom.getBoundingClientRect().height) : 0;
     return Math.max(0, viewportH - dock - Math.max(chromeH, 0) - 8);
   }
-  var installed9 = false;
+  var installed11 = false;
   var handlersRef2 = null;
   var stroke2 = null;
   function onTouchStart2(ev) {
@@ -59935,8 +65445,8 @@ ${parts.map(cssSlice).join("\n")}
   }
   function installPhoneHomePageGestures(handlers) {
     handlersRef2 = handlers;
-    if (!installed9 && typeof window !== "undefined") {
-      installed9 = true;
+    if (!installed11 && typeof window !== "undefined") {
+      installed11 = true;
       window.addEventListener("touchstart", onTouchStart2, {
         passive: true,
         capture: true
@@ -59957,8 +65467,8 @@ ${parts.map(cssSlice).join("\n")}
   function uninstallPhoneHomePageGestures() {
     handlersRef2 = null;
     stroke2 = null;
-    if (!installed9 || typeof window === "undefined") return;
-    installed9 = false;
+    if (!installed11 || typeof window === "undefined") return;
+    installed11 = false;
     window.removeEventListener("touchstart", onTouchStart2, true);
     window.removeEventListener("touchend", onTouchEnd2, true);
     window.removeEventListener("touchcancel", onTouchEnd2, true);
@@ -61344,10 +66854,10 @@ html.ecu-phone-dock-on body {
   }
   function eventChips(events, keyPrefix) {
     const shown = events.slice(0, 6);
-    const chips = [];
+    const chips2 = [];
     for (let i = 0; i < shown.length; i++) {
       const ev = shown[i];
-      chips.push(
+      chips2.push(
         e(
           "span",
           {
@@ -61360,7 +66870,7 @@ html.ecu-phone-dock-on body {
       );
     }
     if (events.length > shown.length) {
-      chips.push(
+      chips2.push(
         e(
           "span",
           {
@@ -61372,7 +66882,7 @@ html.ecu-phone-dock-on body {
         )
       );
     }
-    return chips;
+    return chips2;
   }
   function PhoneServerSheet(props) {
     const React = getReact();
@@ -65095,44 +70605,44 @@ html.ecu-phone-dock-on body {
   // src/ui/frames/AbilityTimelineBigIconPanel.ts
   function renderAbilityBigIcons(model, prefs) {
     ensureAbilityTimelineCss();
-    const icons = collectBigIcons(model.sections, prefs);
-    if (!icons.length) return null;
+    const icons2 = collectBigIcons(model.sections, prefs);
+    if (!icons2.length) return null;
     const size = bigIconSize(prefs.iconSize);
     const kids = [];
-    for (let i = 0; i < icons.length; i++) {
-      const icon = icons[i];
-      const cd = formatAbilityCountdown(icon.ms);
+    for (let i = 0; i < icons2.length; i++) {
+      const icon2 = icons2[i];
+      const cd = formatAbilityCountdown(icon2.ms);
       kids.push(
         e(
           "div",
           {
-            key: icon.key,
+            key: icon2.key,
             className: [
               "ecu-abil-bigicon",
-              icon.highlight === "crit" ? "ecu-abil-bigicon--crit" : "",
-              icon.highlight === "warn" ? "ecu-abil-bigicon--warn" : ""
+              icon2.highlight === "crit" ? "ecu-abil-bigicon--crit" : "",
+              icon2.highlight === "warn" ? "ecu-abil-bigicon--warn" : ""
             ].filter(Boolean).join(" "),
             ...abilityTimelineHover({
-              caster: icon.caster,
-              abilityId: icon.id,
-              abilityName: icon.skillName,
+              caster: icon2.caster,
+              abilityId: icon2.id,
+              abilityName: icon2.skillName,
               remainingLabel: cd || "ready",
-              cooldown: icon.cooldown
+              cooldown: icon2.cooldown
             })
           },
-          abilityIcon(icon.id, true, size, icon.mtype),
+          abilityIcon(icon2.id, true, size, icon2.mtype),
           e(
             "span",
             {
               className: [
                 "ecu-abil-bigicon-cd",
-                icon.highlight === "crit" ? "is-crit" : "",
-                icon.highlight === "warn" ? "is-warn" : ""
+                icon2.highlight === "crit" ? "is-crit" : "",
+                icon2.highlight === "warn" ? "is-warn" : ""
               ].filter(Boolean).join(" ")
             },
             cd
           ),
-          e("span", { className: "ecu-abil-bigicon-name" }, icon.name)
+          e("span", { className: "ecu-abil-bigicon-name" }, icon2.name)
         )
       );
     }
@@ -67186,6 +72696,99 @@ html.ecu-phone-dock-on body {
     return e("div", { key: "script-qr-block" }, ...kids);
   }
 
+  // src/themes/helpers/installedFonts.ts
+  var canListFonts = () => typeof window.queryLocalFonts === "function";
+  var isFontAccessGranted = async () => {
+    if (!canListFonts()) return false;
+    const status = await navigator.permissions.query({ name: "local-fonts" });
+    return status.state === "granted";
+  };
+  var listInstalledFonts = async () => {
+    const fonts = await window.queryLocalFonts();
+    return [...new Set(fonts.map((font) => font.family))].filter((family) => normalizeThemeFont(family) === family).sort((a, b) => a.localeCompare(b));
+  };
+
+  // src/ui/frames/settings/ThemeFontRow.ts
+  var HELP = `Empty uses ${DEFAULT_THEME_FONT}; "${GAME_FONT}" is the game's own font.`;
+  function saveFont(ev) {
+    patchSettings({ themeFont: ev.target.value });
+  }
+  function ThemeFontRow() {
+    const React = getReact();
+    const [fonts, setFonts] = React.useState([]);
+    const [failed, setFailed] = React.useState(false);
+    const load = () => listInstalledFonts().then(
+      (list) => {
+        setFonts(list);
+        setFailed(!list.length);
+      },
+      () => setFailed(true)
+    );
+    React.useEffect(() => {
+      isFontAccessGranted().then(
+        (granted) => granted ? load() : void 0,
+        () => void 0
+      );
+    }, []);
+    const saved = getSettings().themeFont;
+    const isUnlisted = !!saved && saved !== GAME_FONT && !fonts.includes(saved);
+    const families = isUnlisted ? [saved, ...fonts] : fonts;
+    const help = failed ? "The browser did not share its fonts. Allow font access for this site, or type a name." : fonts.length ? `${fonts.length} fonts on this device, each drawn in itself.` : `Name of a font installed on this device. ${HELP}`;
+    return e(
+      "div",
+      { className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Theme font"),
+        e("span", { className: "ecu-settings-help" }, help)
+      ),
+      fonts.length ? e(
+        "select",
+        {
+          "aria-label": "Theme font",
+          defaultValue: saved,
+          onChange: saveFont,
+          style: { width: 260 }
+        },
+        e("option", { value: "" }, `Default (${DEFAULT_THEME_FONT})`),
+        e("option", { value: GAME_FONT }, "Game pixel font"),
+        ...families.map(
+          (family) => e(
+            "option",
+            {
+              key: family,
+              value: family,
+              style: { fontFamily: `"${family}", sans-serif` }
+            },
+            family
+          )
+        )
+      ) : e(
+        "div",
+        { className: "ecu-settings-row-actions" },
+        e("input", {
+          type: "text",
+          "aria-label": "Theme font",
+          maxLength: 64,
+          placeholder: DEFAULT_THEME_FONT,
+          // Uncontrolled: the saved name is trimmed, which would eat a typed space.
+          defaultValue: saved,
+          onChange: saveFont
+        }),
+        canListFonts() ? e(
+          "button",
+          {
+            type: "button",
+            className: "ecu-settings-reset",
+            onClick: load
+          },
+          "List fonts"
+        ) : null
+      )
+    );
+  }
+
   // src/ui/frames/settings/commUiSettingsPane.ts
   var COMM_UI_ACTIONS = [
     {
@@ -67206,6 +72809,8 @@ html.ecu-phone-dock-on body {
     }
   ];
   var COMM_UI_SUBSECTIONS = [
+    { id: settingsSectionId("Theme"), label: "Theme" },
+    { id: settingsSectionId("Unit frames"), label: "Unit frames" },
     { id: settingsSectionId("Updates"), label: "Updates" },
     {
       id: settingsSectionId("Controls"),
@@ -67269,6 +72874,113 @@ html.ecu-phone-dock-on body {
     return "fps frame rate cap limit 30 60 performance experimental gpu cpu battery youtube farm draw background tab hidden blur covered scale resolution".includes(
       q
     );
+  }
+  function themeSectionMatches(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const labels = THEMES.map((theme) => theme.label).join(" ");
+    return `theme skin look style font typeface ${labels}`.toLowerCase().includes(q);
+  }
+  var PORTRAIT_FRAME_OPTIONS = [
+    { kind: "player", label: "Player" },
+    { kind: "target", label: "Target" },
+    { kind: "players", label: "Party / Players" },
+    { kind: "enemies", label: "Enemies" },
+    { kind: "bosses", label: "Bosses" }
+  ];
+  function unitFramesSectionMatches(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return "unit frames portraits portrait face avatar player target party players enemies boss".includes(
+      q
+    );
+  }
+  function pushUnitFrameRows(kids, bump) {
+    var _a;
+    const portraits = (_a = getSettings().unitFramePortraits) != null ? _a : DEFAULT_UNIT_FRAME_PORTRAITS;
+    kids.push(settingsSection("Unit frames"));
+    kids.push(
+      e(
+        "div",
+        { key: "unit-frame-portraits", className: "ecu-settings-row", style: { display: "block" } },
+        e(
+          "div",
+          { className: "ecu-settings-row-copy" },
+          e("span", { className: "ecu-settings-row-label" }, "Portraits on unit frames"),
+          e(
+            "span",
+            { className: "ecu-settings-help" },
+            "Show character and monster portraits beside HP/MP bars. Applies across ECU and custom themes."
+          )
+        ),
+        e(
+          "div",
+          {
+            className: "ecu-settings-seg",
+            role: "group",
+            "aria-label": "Portraits on unit frames",
+            style: { flexWrap: "wrap", gap: "4px", marginTop: "6px", padding: "4px" }
+          },
+          ...PORTRAIT_FRAME_OPTIONS.map(({ kind, label }) => {
+            const on = portraits[kind] === true;
+            return e(
+              "button",
+              {
+                key: kind,
+                type: "button",
+                className: on ? "is-on" : "",
+                "aria-pressed": on ? "true" : "false",
+                onClick: () => {
+                  patchSettings({
+                    unitFramePortraits: { ...portraits, [kind]: !on }
+                  });
+                  bump();
+                }
+              },
+              label
+            );
+          })
+        )
+      )
+    );
+  }
+  function pushThemeRows(kids, bump) {
+    const theme = activeTheme();
+    kids.push(
+      settingsSection("Theme"),
+      e(
+        "div",
+        { key: "theme", className: "ecu-settings-row" },
+        e(
+          "div",
+          { className: "ecu-settings-row-copy" },
+          e("span", { className: "ecu-settings-row-label" }, "Theme"),
+          e("span", { className: "ecu-settings-help" }, theme.help)
+        ),
+        e(
+          "div",
+          { className: "ecu-settings-seg", role: "group", "aria-label": "Theme" },
+          ...THEMES.map(
+            (option) => e(
+              "button",
+              {
+                key: option.id,
+                type: "button",
+                className: option === theme ? "is-on" : "",
+                "aria-pressed": option === theme ? "true" : "false",
+                onClick: () => {
+                  patchSettings({ theme: option.id });
+                  bump();
+                }
+              },
+              option.label
+            )
+          )
+        )
+      )
+    );
+    if (theme.id === "ecu") return;
+    kids.push(e(ThemeFontRow, { key: "theme-font" }));
   }
   function readLiveFpsStats() {
     const w = window;
@@ -67556,6 +73268,8 @@ html.ecu-phone-dock-on body {
     for (let i = 0; i < COMM_UI_ACTIONS.length; i++) {
       if (actionMatchesQuery(COMM_UI_ACTIONS[i], query)) total += 1;
     }
+    if (themeSectionMatches(query)) total += 1;
+    if (unitFramesSectionMatches(query)) total += 1;
     if (wheelZoomRowMatches(query) || joystickSideRowMatches(query)) total += 1;
     if (experimentalSectionMatches(query)) total += 1;
     if (installSectionMatches(query)) total += 1;
@@ -67574,10 +73288,16 @@ html.ecu-phone-dock-on body {
       e(
         "p",
         { key: "lead", className: "ecu-settings-lead" },
-        "Guides, onboarding, Comm UI changelog, and Adventure.land server notes."
-      ),
-      settingsSection("Updates")
+        "Theme, guides, onboarding, Comm UI changelog, and Adventure.land server notes."
+      )
     ];
+    if (themeSectionMatches(query)) {
+      pushThemeRows(kids, () => setCtrlTick((n) => n + 1));
+    }
+    if (unitFramesSectionMatches(query)) {
+      pushUnitFrameRows(kids, () => setCtrlTick((n) => n + 1));
+    }
+    kids.push(settingsSection("Updates"));
     let updateRows = 0;
     for (let i = 0; i < COMM_UI_ACTIONS.length; i++) {
       const action = COMM_UI_ACTIONS[i];
@@ -67790,7 +73510,7 @@ html.ecu-phone-dock-on body {
         )
       );
     }
-    if (tourRows === 0 && updateRows === 0 && !controlsSectionMatches(query) && !installSectionMatches(query) && !dataSectionMatches(query)) {
+    if (tourRows === 0 && updateRows === 0 && !themeSectionMatches(query) && !unitFramesSectionMatches(query) && !controlsSectionMatches(query) && !installSectionMatches(query) && !dataSectionMatches(query)) {
       kids.push(
         e(
           "p",
@@ -68424,7 +74144,7 @@ html.ecu-phone-dock-on body {
   }
 
   // src/host/emoteFxMute.ts
-  var installed10 = false;
+  var installed12 = false;
   var stockFn = null;
   var pollId = null;
   var reassertId = null;
@@ -68482,8 +74202,8 @@ html.ecu-phone-dock-on body {
     if (!isOurWrap(w.play_cosmetic_emote)) tryBind();
   }
   function installEmoteFxMute() {
-    if (installed10) return;
-    installed10 = true;
+    if (installed12) return;
+    installed12 = true;
     const w = host2();
     w.__ecuEmoteFxMuteInstalled = true;
     if (tryBind()) return;
@@ -68693,16 +74413,18 @@ html.ecu-phone-dock-on body {
   function combatTextMatches(query) {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return "combat text damage floater floating sct hit numbers base size alpha off-target crits small hits merge heal mp nameplatesct".includes(q);
+    return "combat text damage floater floating sct hit numbers base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct aoe farm crowd clump mtype radius combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison freeze penalty cooldown hide callouts class color backdrop".includes(q);
   }
   function combatTextPrefs() {
     return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
   }
   function patchCombatText(partial, bump) {
+    const prefs = combatTextPrefs();
     patchSettings({
       combatText: {
-        ...combatTextPrefs(),
-        ...partial
+        ...prefs,
+        ...partial,
+        edited: [.../* @__PURE__ */ new Set([...prefs.edited, ...Object.keys(partial)])]
       }
     });
     bump();
@@ -68731,10 +74453,103 @@ html.ecu-phone-dock-on body {
       })
     );
   }
+  var MOTION_LABELS = {
+    fountain: "Fountain",
+    seated: "Own spot"
+  };
+  var CROWD_MODE_LABELS = {
+    off: "Off",
+    clump: "Clump",
+    mtype: "By mob type"
+  };
+  function debuffsRow(ct, bump) {
+    var _a, _b;
+    const debuffs = Object.keys((_b = (_a = getG()) == null ? void 0 : _a.conditions) != null ? _b : {}).filter((id) => id !== "burned" && isConditionDebuff(id)).map((id) => {
+      var _a2;
+      return {
+        id,
+        name: conditionDisplayName(id),
+        isShown: (_a2 = ct.debuffs[id]) != null ? _a2 : isConditionShownByClient(id)
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    return e(
+      "div",
+      { key: "ct-debuffs", className: "ecu-settings-row", style: { display: "block" } },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Debuffs to show"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Click to show or hide one in combat text. Until you do, those the game itself hides are off, like Penalty Cooldown."
+        )
+      ),
+      e(
+        "div",
+        {
+          className: "ecu-settings-seg",
+          role: "group",
+          "aria-label": "Debuffs to show",
+          style: { flexWrap: "wrap", gap: "4px", marginTop: "6px", padding: "4px" }
+        },
+        ...debuffs.map(
+          ({ id, name, isShown }) => e(
+            "button",
+            {
+              key: id,
+              type: "button",
+              className: isShown ? "is-on" : "",
+              "aria-pressed": isShown ? "true" : "false",
+              onClick: () => patchCombatText({ debuffs: { ...ct.debuffs, [id]: !isShown } }, bump)
+            },
+            name
+          )
+        )
+      )
+    );
+  }
   function renderCombatTextKnobRows(bump) {
-    const ct = combatTextPrefs();
+    var _a, _b, _c, _d, _e, _f, _g, _h;
+    const ct = (_b = (_a = activeTheme().combatText) == null ? void 0 : _a.themePrefs(combatTextPrefs())) != null ? _b : combatTextPrefs();
     const rows = [
       settingsSection("Combat text"),
+      activeTheme().combatText ? e(
+        "p",
+        { key: "ct-theme", className: "ecu-settings-help" },
+        `Number motion, opacity, merge window, and the 2X backdrop follow ${activeTheme().label} until you change them.`
+      ) : null,
+      e(
+        "div",
+        { key: "ct-motion", className: "ecu-settings-row" },
+        e(
+          "div",
+          { className: "ecu-settings-row-copy" },
+          e("span", { className: "ecu-settings-row-label" }, "Number motion"),
+          e(
+            "span",
+            { className: "ecu-settings-help" },
+            "Fountain = numbers pop up, arc aside, and fall. Own spot = each takes a free spot near its target and rises slowly, so none overlap."
+          )
+        ),
+        e(
+          "div",
+          { className: "ecu-settings-seg", role: "group", "aria-label": "Number motion" },
+          ...Object.entries(MOTION_LABELS).map(
+            ([motion, label]) => e(
+              "button",
+              {
+                key: motion,
+                type: "button",
+                className: ct.motion === motion ? "is-on" : "",
+                "aria-pressed": ct.motion === motion ? "true" : "false",
+                onClick: () => patchCombatText({ motion }, bump)
+              },
+              label
+            )
+          )
+        )
+      ),
       combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
         min: 8,
         max: 28,
@@ -68742,12 +74557,19 @@ html.ecu-phone-dock-on body {
         help: "NameplateSCT formatting.size \u2014 PIXI font size before quality.",
         onChange: (n) => patchCombatText({ baseSize: n }, bump)
       }),
-      combatTextNumberRow("ct-alpha", "Alpha", ct.alpha, {
+      combatTextNumberRow("ct-alpha", "Opacity", ct.alpha, {
         min: 0.2,
         max: 1,
         step: 0.05,
-        help: "Global floater opacity.",
+        help: "How solid the text is. 1 = fully solid.",
         onChange: (n) => patchCombatText({ alpha: n }, bump)
+      }),
+      combatTextNumberRow("ct-fade", "Fade-out", ct.fadeShare, {
+        min: 0,
+        max: 0.9,
+        step: 0.04,
+        help: "Share of its time on screen a text spends fading away. 0 = solid until it is gone.",
+        onChange: (n) => patchCombatText({ fadeShare: n }, bump)
       }),
       settingsCheckboxRow(
         "ct-off-target",
@@ -68830,14 +74652,223 @@ html.ecu-phone-dock-on body {
         help: "Rapid same-target hits collapse into one floater.",
         onChange: (n) => patchCombatText({ mergeWindowMs: n }, bump)
       }),
+      settingsSection("AoE skills"),
       settingsCheckboxRow(
-        "ct-clump-merge",
-        "Clump merge",
-        ct.clumpMerge === true,
-        (next) => patchCombatText({ clumpMerge: next }, bump),
+        "ct-skill-names",
+        "Skill names",
+        ct.skillNames,
+        (next) => patchCombatText({ skillNames: next }, bump),
+        { help: "CLEAVE!, STAB!, and others over their numbers. Off = just the icon." }
+      ),
+      e(
+        "div",
+        { key: "ct-blast-mode", className: "ecu-settings-row" },
+        e(
+          "div",
+          { className: "ecu-settings-row-copy" },
+          e("span", { className: "ecu-settings-row-label" }, "AoE skill packing"),
+          e(
+            "span",
+            { className: "ecu-settings-help" },
+            "Compact = one total per cast, with the number of mobs hit (2X behind it on crit). Explicit = every mob's number, no total."
+          )
+        ),
+        e(
+          "div",
+          { className: "ecu-settings-seg", role: "group", "aria-label": "AoE skill packing" },
+          ...["compact", "explicit"].map((mode) => {
+            var _a2;
+            const on = ((_a2 = ct.blastMode) != null ? _a2 : "compact") === mode;
+            return e(
+              "button",
+              {
+                key: "blast-" + mode,
+                type: "button",
+                className: on ? "is-on" : "",
+                "aria-pressed": on ? "true" : "false",
+                onClick: () => patchCombatText({ blastMode: mode }, bump)
+              },
+              mode === "compact" ? "Compact" : "Explicit"
+            );
+          })
+        )
+      ),
+      ...((_c = ct.blastMode) != null ? _c : "compact") === "compact" ? [
+        settingsCheckboxRow(
+          "ct-pack-cleave",
+          "Combine cleave / shadowstrike",
+          ct.packCleave !== false,
+          (next) => patchCombatText({ packCleave: next }, bump)
+        ),
+        settingsCheckboxRow(
+          "ct-pack-splash",
+          "Combine explosion / blast splash",
+          ct.packSplash !== false,
+          (next) => patchCombatText({ packSplash: next }, bump),
+          { help: "One total per attack." }
+        ),
+        settingsCheckboxRow(
+          "ct-pack-volley",
+          "Combine 3-Shot / 5-Shot / Fan of Knives",
+          ct.packVolley !== false,
+          (next) => patchCombatText({ packVolley: next }, bump),
+          { help: "One total per cast, counted up as it lands. Off = every arrow's own number." }
+        ),
+        settingsCheckboxRow(
+          "ct-split-crit-packs",
+          "Split crit totals in cleave / volley",
+          ct.splitCritPacks === true,
+          (next) => patchCombatText({ splitCritPacks: next }, bump),
+          { help: "Keep crit hits in their own pack total apart from non-crit hits." }
+        ),
+        ct.motion === "fountain" && e(
+          "div",
+          { key: "ct-blast-motion", className: "ecu-settings-row" },
+          e(
+            "div",
+            { className: "ecu-settings-row-copy" },
+            e("span", { className: "ecu-settings-row-label" }, "AoE total motion"),
+            e(
+              "span",
+              { className: "ecu-settings-help" },
+              "Away = diagonal, away from the attacker. Alternate = diagonal, left/right in turn. Arc = up then falls. Pinned = stays over the pack."
+            )
+          ),
+          e(
+            "div",
+            { className: "ecu-settings-seg", role: "group", "aria-label": "AoE total motion" },
+            ...["away", "alternate", "arc", "pinned"].map((m) => {
+              var _a2;
+              const on = ((_a2 = ct.blastMotion) != null ? _a2 : "away") === m;
+              return e(
+                "button",
+                {
+                  key: "blast-motion-" + m,
+                  type: "button",
+                  className: on ? "is-on" : "",
+                  "aria-pressed": on ? "true" : "false",
+                  onClick: () => patchCombatText({ blastMotion: m }, bump)
+                },
+                m === "away" ? "Away" : m === "alternate" ? "Alternate" : m === "arc" ? "Arc" : "Pinned"
+              );
+            })
+          )
+        ),
+        combatTextNumberRow("ct-pack-min", "Combine from", (_d = ct.packMinTargets) != null ? _d : 2, {
+          min: 2,
+          max: 5,
+          step: 1,
+          help: "Mobs one AoE skill cast must hit before it becomes a total.",
+          onChange: (n) => patchCombatText({ packMinTargets: n }, bump)
+        })
+      ] : [],
+      settingsSection("AoE farm / crowd clutter"),
+      e(
+        "div",
+        { key: "ct-crowd-mode", className: "ecu-settings-row" },
+        e(
+          "div",
+          { className: "ecu-settings-row-copy" },
+          e("span", { className: "ecu-settings-row-label" }, "Crowd grouping"),
+          e(
+            "span",
+            { className: "ecu-settings-help" },
+            "Reduce clutter in big farms by folding plain monster hits together (skills keep their own numbers). Clump = nearby mobs within radius. By mob type = same monster type."
+          )
+        ),
+        e(
+          "div",
+          { className: "ecu-settings-seg", role: "group", "aria-label": "Crowd grouping" },
+          ...["off", "clump", "mtype"].map((mode) => {
+            var _a2;
+            const on = ((_a2 = ct.crowdMode) != null ? _a2 : "off") === mode;
+            return e(
+              "button",
+              {
+                key: "crowd-" + mode,
+                type: "button",
+                className: on ? "is-on" : "",
+                "aria-pressed": on ? "true" : "false",
+                onClick: () => patchCombatText(
+                  { crowdMode: mode, clumpMerge: mode === "clump" },
+                  bump
+                )
+              },
+              CROWD_MODE_LABELS[mode]
+            );
+          })
+        )
+      ),
+      ...((_e = ct.crowdMode) != null ? _e : "off") !== "off" ? [
+        combatTextNumberRow(
+          "ct-crowd-radius",
+          ct.crowdMode === "mtype" ? "Crowd radius (px, 0 = all)" : "Crowd radius (px)",
+          (_f = ct.crowdRadius) != null ? _f : 48,
+          {
+            min: ct.crowdMode === "mtype" ? 0 : 16,
+            max: 320,
+            step: 8,
+            help: ct.crowdMode === "mtype" ? "World distance to group same-type mobs. 0 groups all mobs of that type on screen." : "World distance for folding stacked/nearby monster hits together.",
+            onChange: (n) => patchCombatText({ crowdRadius: n }, bump)
+          }
+        ),
+        combatTextNumberRow(
+          "ct-crowd-min-mobs",
+          "Activate from (mobs)",
+          (_g = ct.crowdMinMobs) != null ? _g : 4,
+          {
+            min: 2,
+            max: 20,
+            step: 1,
+            help: "Minimum matching monsters in range before crowd grouping kicks in.",
+            onChange: (n) => patchCombatText({ crowdMinMobs: n }, bump)
+          }
+        )
+      ] : [],
+      settingsCheckboxRow(
+        "ct-merge-callouts",
+        "Merge callouts",
+        ct.mergeCallouts,
+        (next) => patchCombatText({ mergeCallouts: next }, bump),
         {
-          help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only."
+          help: "The same word on targets close together becomes one, as in FREEZE! \xD77. The watched character keeps its own."
         }
+      ),
+      settingsCheckboxRow(
+        "ct-class-colors",
+        "Class-colored damage",
+        ct.classColors !== false,
+        (next) => patchCombatText({ classColors: next }, bump),
+        { help: "Party hits use the attacker's class color. Off = stock white." }
+      ),
+      combatTextNumberRow("ct-crit-backdrop", "Crit 2X backdrop opacity", (_h = ct.critBackdropAlpha) != null ? _h : 0.36, {
+        min: 0,
+        max: 0.8,
+        step: 0.02,
+        help: "Faint 2X behind crit numbers. 0 = off.",
+        onChange: (n) => patchCombatText({ critBackdropAlpha: n }, bump)
+      }),
+      settingsCheckboxRow(
+        "ct-burn-foot",
+        "Burn total under feet",
+        ct.burnFootLabel !== false,
+        (next) => patchCombatText({ burnFootLabel: next }, bump),
+        { help: "Running total while burning, popped once at the end. Off = every tick floats." }
+      ),
+      settingsCheckboxRow(
+        "ct-effect-icons",
+        "Effect icons under feet",
+        ct.effectIcons !== false,
+        (next) => patchCombatText({ effectIcons: next }, bump),
+        { help: "Debuffs (stun, poison, \u2026) pop their name once, then sit as an icon under the feet until they wear off." }
+      ),
+      ct.effectIcons !== false && debuffsRow(ct, bump),
+      settingsCheckboxRow(
+        "ct-heal-icons",
+        "Icons + heal sparkles",
+        ct.healIcons !== false,
+        (next) => patchCombatText({ healIcons: next }, bump),
+        { help: "The game's icons of skills, heals, and potions before their numbers, and sparkles on heals." }
       ),
       settingsCheckboxRow(
         "ct-show-dmg",
@@ -69459,7 +75490,7 @@ html.ecu-phone-dock-on body {
     {
       id: "commUi",
       label: "Comm UI",
-      description: "What's New, server notes, desktop camera controls, experimental FPS / render scale, mobile install help (desktop only), factory-reset local Comm UI data, and guided tours.",
+      description: "Theme, What's New, server notes, desktop camera controls, experimental FPS / render scale, mobile install help (desktop only), factory-reset local Comm UI data, and guided tours.",
       countMatches: countCommUiSettingsMatches,
       subsections: COMM_UI_SUBSECTIONS,
       render: (props) => e(CommUiSettingsPane, {
@@ -69918,229 +75949,34 @@ html.ecu-phone-dock-on body {
     );
   }
 
-  // src/lib/courage.ts
-  var poolCache = createFpCache(64);
-  function applyCourageProp(pools, attrs, prop) {
-    if (!prop) return;
-    if (typeof prop.courage === "number") pools.courage += prop.courage;
-    if (typeof prop.mcourage === "number") pools.mcourage += prop.mcourage;
-    if (typeof prop.pcourage === "number") pools.pcourage += prop.pcourage;
-    if (typeof prop.str === "number") attrs.str += prop.str;
-    if (typeof prop.int === "number") attrs.int += prop.int;
-  }
-  function levelStat(base, per, level) {
-    let v = base + level * per;
-    if (level > 40) v += (level - 40) * per;
-    if (level > 55) v += (level - 55) * per;
-    if (level > 65) v += (level - 65) * per;
-    if (level > 80) v -= (level - 80) * per;
-    return Math.floor(v);
-  }
-  function baseStrInt(classDef, level) {
-    const stats = classDef.stats || {};
-    const lstats = classDef.lstats || {};
-    return {
-      str: levelStat(stats.str || 0, lstats.str || 0, level),
-      int: levelStat(stats.int || 0, lstats.int || 0, level)
-    };
-  }
-  function estimateCouragePools(entity, G = getG()) {
-    if (!G || !G.classes || !G.items) return null;
-    const ctype = playerCtype(entity);
-    if (!ctype) return null;
-    const classDef = G.classes[ctype];
-    if (!classDef) return null;
-    const level = typeof entity.level === "number" ? entity.level : 1;
-    const pools = {
-      courage: classDef.courage || 0,
-      mcourage: classDef.mcourage || 0,
-      pcourage: classDef.pcourage || 0
-    };
-    const attrs = baseStrInt(classDef, level);
-    const walked = visitEquippedStatBags(
-      entity,
-      (bag) => {
-        var _a, _b, _c;
-        applyCourageProp(pools, attrs, bag.prop);
-        if (bag.slotName === "mainhand" && ((_a = bag.itemDef) == null ? void 0 : _a.wtype)) {
-          const wtype = bag.itemDef.wtype;
-          const dh = classDef.doublehand && classDef.doublehand[wtype];
-          const mh = classDef.mainhand && classDef.mainhand[wtype];
-          applyCourageProp(pools, attrs, dh || mh || void 0);
-        }
-        if (bag.slotName === "offhand") {
-          const key = ((_b = bag.itemDef) == null ? void 0 : _b.wtype) || ((_c = bag.itemDef) == null ? void 0 : _c.type);
-          const oh = key && classDef.offhand && classDef.offhand[key];
-          applyCourageProp(pools, attrs, oh);
-        }
-      },
-      G
-    );
-    if (!walked) return null;
-    if (ctype === "warrior") pools.courage += Math.round(attrs.str / 30);
-    if (ctype === "priest") pools.mcourage += Math.round(attrs.int / 30);
-    if (ctype === "paladin") {
-      pools.pcourage += Math.round(attrs.str / 30 + attrs.int / 30);
-    }
-    return pools;
-  }
-  function estimateCouragePoolsCached(entity) {
-    const id = entity.id != null ? String(entity.id) : "";
-    if (!id) return estimateCouragePools(entity);
-    const fp = equippedFingerprint(entity);
-    const hit = poolCache.get(id, fp);
-    if (hit) return hit;
-    const pools = estimateCouragePools(entity);
-    if (pools) poolCache.set(id, fp, pools);
-    else poolCache.delete(id);
-    return pools;
-  }
-
-  // src/lib/fear.ts
-  function estimateFearFromAggro(pools, aggro) {
-    return Math.max(
-      0,
-      aggro.physical - pools.courage,
-      aggro.magical - pools.mcourage,
-      aggro.pure - pools.pcourage
-    );
-  }
-  function monsterDamageType(ent) {
-    const live2 = ent.damage_type;
-    if (live2 === "magical" || live2 === "pure" || live2 === "physical") return live2;
-    const G = getG();
-    const key = String(ent.mtype || "");
-    const def = G && G.monsters && key ? G.monsters[key] : void 0;
-    const dt = def && def.damage_type;
-    if (dt === "magical" || dt === "pure" || dt === "physical") return dt;
-    return "physical";
-  }
-  function aggroByDamageFromMobs(mobs) {
-    const out = { physical: 0, magical: 0, pure: 0 };
-    for (let i = 0; i < mobs.length; i++) {
-      const dt = monsterDamageType(mobs[i]);
-      if (dt === "magical") out.magical++;
-      else if (dt === "pure") out.pure++;
-      else out.physical++;
-    }
-    return out;
-  }
-  function estimatePlayerFear(player, aggroMobs) {
-    const pools = estimateCouragePoolsCached(player);
-    if (!pools) return void 0;
-    return estimateFearFromAggro(pools, aggroByDamageFromMobs(aggroMobs));
-  }
-
-  // src/ui/chrome/couragePoolLine.ts
-  function couragePoolLine(label, aggro, capacity) {
-    const over = aggro > capacity;
-    const cls = over ? "line ecu-cooltip-over" : "line";
-    return `<div class="${cls}"><span>${escapeCooltipHtml(label)}</span><b>${aggro}/${capacity}</b></div>`;
-  }
-
-  // src/ui/chrome/controlCooltip.ts
-  var FEAR_EXPLAIN = {
-    scared: "Attack damage \xD70.6 while courage is overrun by 1.",
-    terrified: "Attack damage \xD70.4 while courage is overrun by 2.",
-    petrified: "Attack damage \xD70.2 while courage is overrun by 3+."
-  };
-  function controlCooltipKey(ownerId, state3) {
-    if (state3.kind === "fear") return `ctrl:${ownerId}:fear-${state3.level}`;
-    return `ctrl:${ownerId}:cc-${state3.id}`;
-  }
-  function fearCooltipHtml(state3, entity, aggroMobs) {
-    const lines = [
-      `<h4>${escapeCooltipHtml(state3.label)} (Fear)</h4>`
-    ];
-    const explain = FEAR_EXPLAIN[state3.level];
-    if (explain) {
-      lines.push(`<div class="ecu-cooltip-foot">${escapeCooltipHtml(explain)}</div>`);
-    }
-    lines.push(
-      `<div class="line"><span>Overflow</span><b>${state3.fear}</b></div>`,
-      `<div class="line"><span>Tier</span><b>${escapeCooltipHtml(state3.level)}</b></div>`
-    );
-    const pools = entity ? estimateCouragePoolsCached(entity) : null;
-    const by = aggroByDamageFromMobs(aggroMobs);
-    if (pools) {
-      lines.push(
-        couragePoolLine("Physical", by.physical, pools.courage),
-        couragePoolLine("Magical", by.magical, pools.mcourage),
-        couragePoolLine("Pure", by.pure, pools.pcourage)
-      );
-    } else if (aggroMobs.length) {
-      lines.push(
-        `<div class="line"><span>Aggro P/M/U</span><b>${by.physical}/${by.magical}/${by.pure}</b></div>`
-      );
-    }
-    return lines.join("");
-  }
-  function hardCcCooltipHtml(state3, entity) {
-    var _a;
-    const G = getG();
-    const def = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[state3.id];
-    const lines = [
-      `<h4>${escapeCooltipHtml(state3.label)} (CC)</h4>`
-    ];
-    const explanation = def && typeof def.explanation === "string" ? def.explanation : void 0;
-    if (explanation) {
-      lines.push(
-        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(explanation)}</div>`
-      );
-    }
-    const live2 = entity && entity.s && entity.s[state3.id];
-    const ms = live2 && typeof live2.ms === "number" ? live2.ms : 0;
-    if (ms > 0) {
-      const sec = Math.max(1, Math.ceil(ms / 1e3));
-      lines.push(
-        `<div class="line"><span>Remaining</span><b>${sec}s</b></div>`
-      );
-    }
-    return lines.join("");
-  }
-  function controlCooltipHtml(opts) {
-    if (opts.state.kind === "fear") {
-      return fearCooltipHtml(
-        opts.state,
-        opts.entity,
-        opts.aggroMobs || []
-      );
-    }
-    return hardCcCooltipHtml(opts.state, opts.entity);
-  }
-  function controlCooltipHandlers(key, rebuild) {
-    const base = cooltipHandlers(key, rebuild);
-    return {
-      onMouseEnter: (ev) => {
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        base.onMouseEnter(ev);
-      },
-      onMouseMove: (ev) => {
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        base.onMouseMove(ev);
-      },
-      onMouseLeave: () => {
-        base.onMouseLeave();
-      }
-    };
-  }
-  function dismissControlCooltip(key) {
-    dismissCooltip(key);
-  }
-
   // src/ui/chrome/ControlBadge.ts
   function ControlIcon(props) {
     const React = getReact();
     const ref = React.useRef(null);
-    const { state: state3, iconSize } = props;
+    const { state: state3, iconSize, bare } = props;
     React.useEffect(() => {
       const el = ref.current;
       if (!el) return;
-      paintItemContainerIcon(el, state3.skin, iconSize);
-      return () => {
-        if (el) el.innerHTML = "";
+      let alive = true;
+      const paintStock = () => {
+        if (alive) paintItemContainerIcon(el, state3.skin, iconSize, { bare });
       };
-    }, [state3.skin, state3.label, iconSize]);
+      const cut = bare ? activeTheme().cutIconUrl : void 0;
+      if (cut) {
+        cut(state3.skin).then((url) => {
+          if (!alive) return;
+          const img = document.createElement("img");
+          img.src = url;
+          img.alt = state3.label;
+          img.style.cssText = `display:block;width:${iconSize}px;height:${iconSize}px;object-fit:contain;image-rendering:pixelated`;
+          el.replaceChildren(img);
+        }).catch(paintStock);
+      } else paintStock();
+      return () => {
+        alive = false;
+        el.innerHTML = "";
+      };
+    }, [state3.skin, state3.label, iconSize, bare]);
     return e("div", {
       ref,
       className: "comm-ctrl-icon",
@@ -70159,6 +75995,7 @@ html.ecu-phone-dock-on body {
     const {
       states,
       compact = false,
+      bare = false,
       entity = null,
       aggroMobs = []
     } = props;
@@ -70197,7 +76034,7 @@ html.ecu-phone-dock-on body {
           "div",
           {
             key,
-            className: "comm-ctrl-badge" + (state3.kind === "fear" ? ` is-fear is-${state3.level}` : ` is-hardcc is-${state3.id}`),
+            className: "comm-ctrl-badge" + (state3.kind === "fear" ? ` is-fear is-${state3.level}` : ` is-hardcc is-${state3.id}`) + (bare ? " is-bare" : ""),
             onMouseEnter: tipHandlers.onMouseEnter,
             onMouseMove: tipHandlers.onMouseMove,
             onMouseLeave: tipHandlers.onMouseLeave,
@@ -70206,10 +76043,10 @@ html.ecu-phone-dock-on body {
               alignItems: "center",
               gap: tight ? "3px" : "5px",
               flex: "0 0 auto",
-              padding: tight ? "1px 4px 1px 2px" : "2px 8px 2px 3px",
+              padding: bare ? 0 : tight ? "1px 4px 1px 2px" : "2px 8px 2px 3px",
               boxSizing: "border-box",
-              background: state3.background,
-              border: `${tight ? 1 : 2}px solid ${state3.border}`,
+              background: bare ? "none" : state3.background,
+              border: bare ? 0 : `${tight ? 1 : 2}px solid ${state3.border}`,
               color: state3.color,
               fontSize: tight ? TYPE.micro : TYPE.badge,
               lineHeight: 1,
@@ -70219,8 +76056,8 @@ html.ecu-phone-dock-on body {
               maxHeight: "100%"
             }
           },
-          e(ControlIcon, { state: state3, iconSize }),
-          e(
+          e(ControlIcon, { state: state3, iconSize, bare }),
+          bare ? null : e(
             "span",
             {
               style: {
@@ -70315,8 +76152,8 @@ html.ecu-phone-dock-on body {
     const label = mobLabel(mob);
     const dt = mobDamageType(mob);
     const mtype = mobMtype(mob);
-    const icon = mtype ? monsterIconHtml(mtype, COOLTIP_MONSTER_ICON, label) : "";
-    return `<div class="line ecu-cooltip-mob"><span class="ecu-cooltip-mob-label">${icon}${icon ? " " : ""}${escapeCooltipHtml(label)}</span><b>${escapeCooltipHtml(dt)}</b></div>`;
+    const icon2 = mtype ? monsterIconHtml(mtype, COOLTIP_MONSTER_ICON, label) : "";
+    return `<div class="line ecu-cooltip-mob"><span class="ecu-cooltip-mob-label">${icon2}${icon2 ? " " : ""}${escapeCooltipHtml(label)}</span><b>${escapeCooltipHtml(dt)}</b></div>`;
   }
   function aggroCooltipHtml(opts) {
     const mobs = opts.mobs || [];
@@ -70380,7 +76217,7 @@ html.ecu-phone-dock-on body {
   // src/ui/chrome/AggroSpark.ts
   function AggroSpark(props) {
     const React = getReact();
-    const { count, className, mobs = [], owner, ownerId, ownerName } = props;
+    const { count, className, mobs = [], owner, ownerId, ownerName, states = [] } = props;
     if (!(count > 0)) return null;
     const tipKey = aggroCooltipKey(ownerId != null ? String(ownerId) : "anon");
     const tipHandlers = aggroCooltipHandlers(
@@ -70418,6 +76255,7 @@ html.ecu-phone-dock-on body {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          gap: "3px",
           background: "#8a1e1e",
           border: "1px solid #e05555",
           color: "#ffd0d0",
@@ -70428,8 +76266,47 @@ html.ecu-phone-dock-on body {
           pointerEvents: "auto"
         }
       },
-      String(count)
+      String(count),
+      states.length ? e(ControlBadge, {
+        states,
+        compact: true,
+        bare: true,
+        entity: owner,
+        aggroMobs: mobs
+      }) : null
     );
+  }
+
+  // src/ui/hooks/useLeavingEffects.ts
+  function keepLeaving(shown, current, now, exitMs) {
+    const fresh = new Map(current.map((effect) => [effect.id, effect]));
+    const next = [];
+    for (const { effect, leftAt = now } of shown) {
+      const live2 = fresh.get(effect.id);
+      if (live2) next.push({ effect: live2 });
+      else if (now - leftAt < exitMs) next.push({ effect, leftAt });
+      fresh.delete(effect.id);
+    }
+    fresh.forEach((effect) => next.push({ effect }));
+    return next;
+  }
+  function useLeavingEffects(current) {
+    const React = getReact();
+    const exitMs = activeTheme().effectExitMs || 0;
+    const redraw = React.useReducer((count) => count + 1, 0)[1];
+    const shownRef = React.useRef([]);
+    const shown = keepLeaving(shownRef.current, current, Date.now(), exitMs);
+    shownRef.current = shown;
+    React.useEffect(() => {
+      const firstLeft = Math.min(...shown.map((s) => {
+        var _a;
+        return (_a = s.leftAt) != null ? _a : Infinity;
+      }));
+      if (firstLeft === Infinity) return void 0;
+      const timer = setTimeout(redraw, firstLeft + exitMs - Date.now());
+      return () => clearTimeout(timer);
+    });
+    return shown;
   }
 
   // src/ui/chrome/effectTooltip.ts
@@ -70746,20 +76623,21 @@ html.ecu-phone-dock-on body {
   function effectCooltipKey(entityId, effectId) {
     return `fx:${entityId}::${effectId}`;
   }
+  function effectIconHtml(effect, id, name) {
+    if (effect.type === "skill") return skillIconHtml(id, COOLTIP_ICON);
+    return gameIconHtml(id, {
+      kind: "condition",
+      size: COOLTIP_ICON,
+      skin: effect.skin,
+      title: name
+    });
+  }
   function effectCooltipHtml(args) {
     const m = buildEffectTipModel(args.effect, args.entity, args.remainingMs);
-    const icon = args.effect.type === "skill" ? skillIconHtml(m.id, COOLTIP_ICON) : (
-      // Citizen auras have no G.conditions entry — use live/BuiltEffect skin.
-      gameIconHtml(m.id, {
-        kind: "condition",
-        size: COOLTIP_ICON,
-        skin: args.effect.skin,
-        title: m.name
-      })
-    );
+    const icon2 = effectIconHtml(args.effect, m.id, m.name);
     const huntIcon = m.target ? monsterIconHtml(m.target.mtype, COOLTIP_MONSTER_ICON, m.target.name) : "";
     const lines = [
-      `<h4>${icon}${huntIcon ? ` ${huntIcon}` : ""} ${escapeCooltipHtml(m.name)} <span style="color:#9aa8bc;font-size:0.9em">(${escapeCooltipHtml(m.kind)})</span></h4>`
+      `<h4>${icon2}${huntIcon ? ` ${huntIcon}` : ""} ${escapeCooltipHtml(m.name)} <span style="color:#9aa8bc;font-size:0.9em">(${escapeCooltipHtml(m.kind)})</span></h4>`
     ];
     if (m.from) {
       lines.push(
@@ -70825,156 +76703,39 @@ html.ecu-phone-dock-on body {
     dismissCooltip(key);
   }
 
-  // src/lib/controlState.ts
-  var HARD_CC = [
-    {
-      id: "stoned",
-      severity: 5,
-      fallbackSkin: "condition_neutral",
-      fallbackLabel: "Stoned",
-      color: "#d8d0c0",
-      border: "#a09070",
-      background: "rgba(60,50,30,0.9)"
-    },
-    {
-      id: "deepfreezed",
-      severity: 5,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Deepfreezed",
-      color: "#b8e0ff",
-      border: "#5a9ec8",
-      background: "rgba(20,40,70,0.9)"
-    },
-    {
-      id: "stunned",
-      severity: 4,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Stunned",
-      color: "#ffd0a0",
-      border: "#c87830",
-      background: "rgba(70,40,10,0.9)"
-    },
-    {
-      id: "fingered",
-      severity: 4,
-      fallbackSkin: "condition_neutral",
-      fallbackLabel: "Deep Meditation",
-      color: "#e0d0ff",
-      border: "#8860b0",
-      background: "rgba(40,20,60,0.9)"
-    },
-    {
-      id: "sleeping",
-      severity: 3,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Sleeping",
-      color: "#d0d8e8",
-      border: "#7080a0",
-      background: "rgba(30,35,50,0.9)"
-    }
-  ];
-  var FEAR_SKIN = "skill_scare";
-  var FEAR_STYLE = {
-    // Colors from stock fear logs (#B03736 / #B04157 / gray) — borders must
-    // stay high-contrast; they are the main severity cue on the name pill.
-    scared: {
-      severity: 1,
-      label: "Scared",
-      color: "#e0e0e0",
-      border: "#a0a0a0",
-      background: "rgba(48,48,48,0.95)"
-    },
-    terrified: {
-      severity: 2,
-      label: "Terrified",
-      color: "#ffd0d8",
-      border: "#e05570",
-      background: "rgba(90,22,40,0.95)"
-    },
-    petrified: {
-      severity: 3,
-      label: "Petrified",
-      color: "#ffc8c0",
-      border: "#ff4a3a",
-      background: "rgba(100,18,18,0.95)"
-    }
-  };
-  function fearLevelFromValue(fear) {
-    if (!(fear > 0)) return null;
-    if (fear > 2) return "petrified";
-    if (fear > 1) return "terrified";
-    return "scared";
+  // src/ui/chrome/effectRing.ts
+  var ANIMATE_MAX_MS = 6e4;
+  var REFILL_MS = 200;
+  var STEPS = 120;
+  var SAME_END_MS = 100;
+  var share = (endsAt, full, now) => Math.min(1, Math.max(0, (endsAt - now) / full));
+  function ringFrames(shown, remaining, full) {
+    const refill = shown < remaining / full ? Math.min(REFILL_MS, remaining / 2) : 0;
+    const left = Math.min(1, (remaining - refill) / full);
+    const easing = `steps(${Math.max(1, Math.ceil(left * STEPS))})`;
+    const drain = [
+      { "--fx-left": left, offset: refill / remaining, easing },
+      { "--fx-left": 0, offset: 1 }
+    ];
+    return refill ? [{ "--fx-left": shown, offset: 0 }, ...drain] : drain;
   }
-  function getFearState(entity, aggroMobs) {
-    if (!entity || !isFocusablePlayer(entity)) return null;
-    const estimated = estimatePlayerFear(entity, aggroMobs);
-    if (typeof estimated !== "number") return null;
-    const level = fearLevelFromValue(estimated);
-    if (!level) return null;
-    const style = FEAR_STYLE[level];
-    return {
-      kind: "fear",
-      level,
-      fear: estimated,
-      label: style.label,
-      severity: style.severity,
-      color: style.color,
-      border: style.border,
-      background: style.background,
-      skin: FEAR_SKIN
-    };
-  }
-  function getHardCcState(entity) {
-    var _a;
-    if (!entity || !entity.s) return null;
-    const G = getG();
-    let best = null;
-    for (let i = 0; i < HARD_CC.length; i++) {
-      const def = HARD_CC[i];
-      const actual = entity.s[def.id];
-      if (!actual) continue;
-      const prop = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[def.id];
-      const skin = typeof actual.skin === "string" && actual.skin || typeof (prop == null ? void 0 : prop.skin) === "string" && prop.skin || def.fallbackSkin;
-      const label = typeof (prop == null ? void 0 : prop.name) === "string" && prop.name || def.fallbackLabel;
-      const next = {
-        kind: "hardcc",
-        id: def.id,
-        label,
-        severity: def.severity,
-        color: def.color,
-        border: def.border,
-        background: def.background,
-        skin
-      };
-      if (!best || next.severity > best.severity) best = next;
-    }
-    return best;
-  }
-  function getControlStates(entity, aggroMobs) {
-    const out = [];
-    const hard = getHardCcState(entity);
-    const fear = getFearState(entity, aggroMobs);
-    if (hard) out.push(hard);
-    if (fear) out.push(fear);
-    return out;
-  }
-  function controlBorderTint(states) {
-    if (!states.length) return void 0;
-    let best = states[0];
-    for (let i = 1; i < states.length; i++) {
-      const s = states[i];
-      const bestRank = best.kind === "fear" ? best.severity + 10 : best.severity;
-      const rank = s.kind === "fear" ? s.severity + 10 : s.severity;
-      if (rank > bestRank) best = s;
-    }
-    return best.border;
-  }
-  var PROMOTED_HARD_CC_IDS = HARD_CC.map((d) => d.id);
-  function hardCcFallbackSkin(id) {
-    for (let i = 0; i < HARD_CC.length; i++) {
-      if (HARD_CC[i].id === id) return HARD_CC[i].fallbackSkin;
-    }
-    return void 0;
+  function syncRing(el, ring, endsAt, full) {
+    var _a, _b;
+    const now = Date.now();
+    const isSame = ring && ring.full === full && Math.abs(ring.endsAt - endsAt) < SAME_END_MS;
+    if (isSame) return ring;
+    (_a = ring == null ? void 0 : ring.animation) == null ? void 0 : _a.cancel();
+    if (!(endsAt > now)) return null;
+    const next = { endsAt, full };
+    const isStill = full > ANIMATE_MAX_MS || !el.animate || ((_b = window.matchMedia) == null ? void 0 : _b.call(window, "(prefers-reduced-motion: reduce)").matches);
+    if (isStill) return next;
+    const remaining = endsAt - now;
+    const shown = ring ? share(ring.endsAt, ring.full, now) : remaining / full;
+    next.animation = el.animate(ringFrames(shown, remaining, full), {
+      duration: remaining,
+      fill: "forwards"
+    });
+    return next;
   }
 
   // src/ui/chrome/effectsModel.ts
@@ -70995,6 +76756,7 @@ html.ecu-phone-dock-on body {
             id: condition,
             skin: def.skin,
             ms: actual.ms,
+            duration: def.duration,
             stacks: typeof actual.s === "number" ? actual.s : void 0,
             intensity: typeof actual.intensity === "number" ? actual.intensity : void 0,
             charges: typeof actual.c === "number" ? actual.c : void 0,
@@ -71018,6 +76780,7 @@ html.ecu-phone-dock-on body {
         id: condition,
         skin,
         ms: actual.ms,
+        duration: prop == null ? void 0 : prop.duration,
         stacks: typeof actual.s === "number" ? actual.s : void 0,
         intensity: typeof actual.intensity === "number" ? actual.intensity : void 0,
         charges: typeof actual.c === "number" ? actual.c : void 0,
@@ -71269,10 +77032,12 @@ html.ecu-phone-dock-on body {
     const peakRemainRef = React.useRef(0);
     const lastExtendAtRef = React.useRef(0);
     const lastMsRef = React.useRef(0);
+    const ringRef = React.useRef(null);
     const paintedRef = React.useRef({
       text: "",
       color: "",
-      show: false
+      show: false,
+      left: ""
     });
     const {
       effect,
@@ -71280,7 +77045,8 @@ html.ecu-phone-dock-on body {
       entity,
       iconSize,
       hideRemainLabel = false,
-      bareIcon = false
+      bareIcon = false,
+      isLeaving = false
     } = props;
     const effectRef = React.useRef(effect);
     effectRef.current = effect;
@@ -71311,6 +77077,7 @@ html.ecu-phone-dock-on body {
       }
     };
     const paintRemainUi = () => {
+      var _a;
       const ef = effectRef.current;
       const ends = endsAtRef.current;
       const now = Date.now();
@@ -71325,6 +77092,15 @@ html.ecu-phone-dock-on body {
       const text = show && remaining > 0 ? formatDurationCompact(remaining / 1e3) : "";
       const color = remaining <= 5e3 ? "#ffcc66" : "#e8e8e8";
       const painted = paintedRef.current;
+      const full = Math.max(ef.duration || 0, peakRemainRef.current, remaining);
+      const left = ends > 0 ? (remaining / full).toFixed(2) : "1";
+      if (wrapRef.current && painted.left !== left) {
+        painted.left = left;
+        wrapRef.current.style.setProperty("--fx-left", left);
+      }
+      if (wrapRef.current && ((_a = activeTheme().layout) == null ? void 0 : _a.effectRing)) {
+        ringRef.current = syncRing(wrapRef.current, ringRef.current, ends, full);
+      }
       const label = labelRef.current;
       if (label) {
         if (painted.text !== text) {
@@ -71345,11 +77121,18 @@ html.ecu-phone-dock-on body {
       refreshEffectCooltip(cooltipKey);
     };
     const paintIcon = () => {
+      var _a, _b;
       const el = iconRef.current;
       if (!el) return;
       paintItemContainerIcon(el, effect.skin, iconSize, {
         bare: bareIcon
       });
+      const img = el.querySelector("img");
+      if (!img) return;
+      (_b = (_a = activeTheme()).cutIconUrl) == null ? void 0 : _b.call(_a, effect.skin).then((url) => {
+        img.style.cssText = "display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated";
+        img.src = url;
+      }).catch(() => void 0);
     };
     const hideTint = () => {
       const el = iconRef.current;
@@ -71525,7 +77308,7 @@ html.ecu-phone-dock-on body {
       "div",
       {
         ref: wrapRef,
-        className: `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : ""),
+        className: `comm-fx-icon ${hostClass}` + (hideRemainLabel ? " is-dense" : "") + (effect.debuff ? " is-debuff" : "") + (isLeaving ? " is-leaving" : ""),
         "data-condition": effect.id,
         "data-entity": entityId,
         [INFO_SOURCE_ATTR]: clickable ? "" : void 0,
@@ -71550,7 +77333,8 @@ html.ecu-phone-dock-on body {
           overflow: hideRemainLabel ? "hidden" : "visible",
           flex: "0 0 auto",
           cursor: clickable ? "pointer" : "help",
-          pointerEvents: "auto"
+          pointerEvents: "auto",
+          "--fx-size": `${iconSize}px`
         }
       },
       e("div", {
@@ -71589,8 +77373,129 @@ html.ecu-phone-dock-on body {
     );
   }
 
+  // src/ui/chrome/EffectsOverflow.ts
+  var TIP_ICON_SIZE = 22;
+  var TIP_CLOSE_MS = 150;
+  var stopPropagation = (ev) => ev.stopPropagation();
+  function EffectsTip(props) {
+    const { effects, anchor, tipRef } = props;
+    const shown = useLeavingEffects(effects);
+    const isLow = anchor.top > window.innerHeight / 2;
+    const isRight = anchor.left > window.innerWidth / 2;
+    const groups = [
+      { title: "Buffs", list: shown.filter(({ effect }) => !effect.debuff) },
+      { title: "Debuffs", list: shown.filter(({ effect }) => effect.debuff) }
+    ].filter(({ list }) => list.length);
+    return e(
+      "div",
+      {
+        ref: tipRef,
+        className: "ecu-cooltip is-open comm-fx-tip",
+        role: "tooltip",
+        // React passes a portal's events on to the row's panel, which would select or drag.
+        onClick: stopPropagation,
+        onMouseDown: stopPropagation,
+        onPointerDown: stopPropagation,
+        style: {
+          [isLow ? "bottom" : "top"]: isLow ? window.innerHeight - anchor.top + 8 : anchor.bottom + 8,
+          [isRight ? "right" : "left"]: isRight ? window.innerWidth - anchor.right : anchor.left
+        }
+      },
+      ...groups.map(
+        ({ title, list }) => e(
+          "section",
+          { key: title },
+          e("h4", {}, title),
+          e(
+            "div",
+            { className: "comm-fx-tip__icons" },
+            ...list.map(
+              ({ effect, leftAt }) => e(EffectIcon, {
+                key: effect.id,
+                effect,
+                hostClass: `comm-fx-tip-${effect.entity.id}-${effect.id}`.replace(
+                  /[^a-zA-Z0-9_\-]/g,
+                  "_"
+                ),
+                entity: effect.entity,
+                iconSize: TIP_ICON_SIZE,
+                isLeaving: leftAt != null
+              })
+            )
+          )
+        )
+      )
+    );
+  }
+  function EffectsOverflow(props) {
+    const React = getReact();
+    const { title, hiddenCount, effects, iconSize, fontSize } = props;
+    const [anchor, setAnchor] = React.useState(null);
+    const tipRef = React.useRef(null);
+    React.useEffect(() => {
+      if (!anchor) return void 0;
+      let closeTimer = 0;
+      const onMouseMove = (ev) => {
+        var _a;
+        const isInside = ((_a = tipRef.current) == null ? void 0 : _a.contains(ev.target)) || ev.clientX >= anchor.left && ev.clientX <= anchor.right && ev.clientY >= anchor.top && ev.clientY <= anchor.bottom;
+        if (isInside) {
+          window.clearTimeout(closeTimer);
+          closeTimer = 0;
+        } else if (!closeTimer) {
+          closeTimer = window.setTimeout(() => setAnchor(null), TIP_CLOSE_MS);
+        }
+      };
+      const root = document.documentElement;
+      document.addEventListener("mousemove", onMouseMove, true);
+      root.addEventListener("mouseleave", onMouseMove);
+      return () => {
+        window.clearTimeout(closeTimer);
+        document.removeEventListener("mousemove", onMouseMove, true);
+        root.removeEventListener("mouseleave", onMouseMove);
+      };
+    }, [anchor]);
+    const chip = e(
+      "div",
+      {
+        className: "comm-fx-overflow",
+        "aria-label": title,
+        onMouseEnter: (ev) => {
+          ensureCooltipCss();
+          setAnchor(ev.currentTarget.getBoundingClientRect());
+        },
+        style: {
+          flex: "0 0 auto",
+          minWidth: `${Math.max(22, iconSize - 4)}px`,
+          height: `${iconSize}px`,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "rgba(20,20,20,0.9)",
+          border: "1px solid #555",
+          color: "#ccc",
+          fontSize,
+          lineHeight: 1,
+          ...PIXEL_TEXT,
+          cursor: "help",
+          boxSizing: "border-box",
+          pointerEvents: "auto"
+        }
+      },
+      `+${hiddenCount}`
+    );
+    return e(
+      React.Fragment,
+      null,
+      hiddenCount > 0 ? chip : null,
+      anchor ? getReactDOM().createPortal(
+        e(EffectsTip, { effects, anchor, tipRef }),
+        document.body
+      ) : null
+    );
+  }
+
   // src/ui/chrome/EffectsRow.ts
-  var ICON_SIZE = 22;
+  var ICON_SIZE3 = 22;
   function EffectsRow(props) {
     const React = getReact();
     const lastEffectsRef = React.useRef([]);
@@ -71612,9 +77517,8 @@ html.ecu-phone-dock-on body {
         orderIdsRef.current = [];
       }
     }
-    if (!effects.length) return null;
     const entityId = String(props.entity.id);
-    const iconSize = typeof props.iconSize === "number" && props.iconSize > 0 ? props.iconSize : ICON_SIZE;
+    const iconSize = typeof props.iconSize === "number" && props.iconSize > 0 ? props.iconSize : ICON_SIZE3;
     const compact = !!props.compact;
     const inline = !!props.inline;
     const gap = compact || inline ? "3px" : "6px";
@@ -71623,7 +77527,10 @@ html.ecu-phone-dock-on body {
     const minHeight = inline ? iconSize : iconSize + (compact ? 8 : 14) + 16;
     const maxVisible = typeof props.maxVisible === "number" ? props.maxVisible : compact || inline ? 4 : 0;
     const overflow = maxVisible > 0 && effects.length > maxVisible ? effects.length - maxVisible : 0;
-    const shown = overflow > 0 ? effects.slice(0, maxVisible) : effects;
+    const shown = useLeavingEffects(
+      overflow > 0 ? effects.slice(0, maxVisible) : effects
+    );
+    if (!shown.length) return null;
     const hidden = overflow > 0 ? effects.slice(maxVisible) : [];
     const overflowTitle = hidden.map((ef) => {
       const label = ef.name || ef.id;
@@ -71654,7 +77561,7 @@ html.ecu-phone-dock-on body {
           overflow: inline || compact && maxVisible > 0 ? "hidden" : "visible"
         }
       },
-      ...shown.map((ef) => {
+      ...shown.map(({ effect: ef, leftAt }) => {
         const hostClass = `comm-fx-${entityId}-${ef.id}`.replace(
           /[^a-zA-Z0-9_\-]/g,
           "_"
@@ -71666,35 +77573,18 @@ html.ecu-phone-dock-on body {
           entity: props.entity,
           iconSize,
           hideRemainLabel: inline,
-          bareIcon: inline
+          bareIcon: inline,
+          isLeaving: leftAt != null
         });
       }),
-      overflow > 0 ? e(
-        "div",
-        {
-          key: `${entityId}-overflow`,
-          className: "comm-fx-overflow",
-          title: overflowTitle,
-          style: {
-            flex: "0 0 auto",
-            minWidth: `${Math.max(22, iconSize - 4)}px`,
-            height: `${iconSize}px`,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(20,20,20,0.9)",
-            border: "1px solid #555",
-            color: "#ccc",
-            fontSize: compact ? TYPE.badge : TYPE.secondary,
-            lineHeight: 1,
-            ...PIXEL_TEXT,
-            cursor: "default",
-            boxSizing: "border-box",
-            pointerEvents: "auto"
-          }
-        },
-        `+${overflow}`
-      ) : null
+      e(EffectsOverflow, {
+        key: `${entityId}-overflow`,
+        title: overflowTitle,
+        hiddenCount: overflow,
+        effects: effects.map((ef) => ({ ...ef, entity: props.entity })),
+        iconSize,
+        fontSize: compact ? TYPE.badge : TYPE.secondary
+      })
     );
   }
 
@@ -71725,14 +77615,13 @@ html.ecu-phone-dock-on body {
     const stabilized = stabilizeEffectOrder(collected, orderIdsRef.current);
     orderIdsRef.current = stabilized.orderIds;
     const entries = stabilized.effects;
-    if (!entries.length) {
-      orderIdsRef.current = [];
-      return null;
-    }
     const iconSize = typeof props.iconSize === "number" && props.iconSize > 0 ? props.iconSize : 22;
     const maxVisible = typeof props.maxVisible === "number" ? props.maxVisible : 8;
     const overflow = maxVisible > 0 && entries.length > maxVisible ? entries.length - maxVisible : 0;
-    const shown = overflow > 0 ? entries.slice(0, maxVisible) : entries;
+    const shown = useLeavingEffects(
+      overflow > 0 ? entries.slice(0, maxVisible) : entries
+    );
+    if (!shown.length) return null;
     const hidden = overflow > 0 ? entries.slice(maxVisible) : [];
     const overflowTitle = hidden.map((ef) => {
       const label = ef.name || ef.id;
@@ -71756,7 +77645,7 @@ html.ecu-phone-dock-on body {
           pointerEvents: "none"
         }
       },
-      ...shown.map((ef) => {
+      ...shown.map(({ effect: ef, leftAt }) => {
         const hostClass = `comm-fx-shared-${ef.id}`.replace(
           /[^a-zA-Z0-9_\-]/g,
           "_"
@@ -71766,34 +77655,18 @@ html.ecu-phone-dock-on body {
           effect: ef,
           hostClass,
           entity: ef.entity,
-          iconSize
+          iconSize,
+          isLeaving: leftAt != null
         });
       }),
-      overflow > 0 ? e(
-        "div",
-        {
-          className: "comm-fx-overflow",
-          title: overflowTitle,
-          style: {
-            flex: "0 0 auto",
-            minWidth: `${Math.max(22, iconSize - 4)}px`,
-            height: `${iconSize}px`,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(20,20,20,0.9)",
-            border: "1px solid #555",
-            color: "#ccc",
-            fontSize: TYPE.countBadge,
-            lineHeight: 1,
-            ...PIXEL_TEXT,
-            cursor: "default",
-            boxSizing: "border-box",
-            pointerEvents: "auto"
-          }
-        },
-        `+${overflow}`
-      ) : null
+      e(EffectsOverflow, {
+        key: "overflow",
+        title: overflowTitle,
+        hiddenCount: overflow,
+        effects: entries,
+        iconSize,
+        fontSize: TYPE.countBadge
+      })
     );
   }
 
@@ -71863,12 +77736,16 @@ html.ecu-phone-dock-on body {
   }
 
   // src/lib/chipOutline.ts
-  function chipOutline(opts) {
-    if (opts.hasAggro) return "1px solid #e05555";
-    if (opts.controlTint) return `1px solid ${opts.controlTint}`;
-    if (opts.observed) return "1px solid #e13758";
-    if (opts.selected) return "1px solid #fff";
+  function chipOutlineColor(opts) {
+    if (opts.hasAggro) return "#e05555";
+    if (opts.controlTint) return opts.controlTint;
+    if (opts.observed) return "#e13758";
+    if (opts.selected) return "#fff";
     return void 0;
+  }
+  function chipOutline(opts) {
+    const color = chipOutlineColor(opts);
+    return color && `1px solid ${color}`;
   }
 
   // src/lib/stickyPresence.ts
@@ -71961,7 +77838,7 @@ html.ecu-phone-dock-on body {
     return n;
   }
   function renderPlayerChip(player, ctx) {
-    var _a;
+    var _a, _b;
     const pid = String(player.id);
     const selected = ctx.selectedEntity != null && String(ctx.selectedEntity) === pid;
     const observed = ctx.observingId != null && String(ctx.observingId) === pid;
@@ -71971,18 +77848,40 @@ html.ecu-phone-dock-on body {
     const dead = isActuallyDead(player);
     const controlStates = getControlStates(player, aggroMobs);
     const controlTint = controlBorderTint(controlStates);
-    const outline = chipOutline({
-      hasAggro,
-      controlTint,
-      observed,
-      selected
-    });
+    const outlineState = { hasAggro, controlTint, observed, selected };
+    const outline = chipOutline(outlineState);
+    const theme = activeTheme();
+    const layout2 = (_a = theme.layout) != null ? _a : {};
+    const hasThemedVitals = !!theme.UnitVitals;
+    const showPortrait = getSettings().unitFramePortraits.players;
+    const fearOnAggro = !!layout2.ownsControlBadges;
+    const hardCcOnPortrait = showPortrait;
+    const aggroStates = fearOnAggro ? controlStates.filter((state3) => state3.kind === "fear") : [];
+    const nameStates = controlStates.filter(
+      (state3) => !(fearOnAggro && state3.kind === "fear") && !(hardCcOnPortrait && state3.kind === "hardcc")
+    );
+    const nameCluster = [
+      e(InspectButton, { key: "inspect", entity: player, compact: true }),
+      e(NameWithControl, {
+        key: "name",
+        className: "ecu-chip-namecluster",
+        name: layout2.ownsLevelBadge ? String(player.id) : `${(_b = player.level) != null ? _b : ""} ${player.id}`,
+        states: nameStates,
+        compact: true,
+        iconSize: 16,
+        entity: player,
+        aggroMobs
+      })
+    ];
     const showBuffs = showUnderChipBuffs(
       ctx.buffMode,
       ctx.visibleChipCount,
       observed
     );
-    const maxVisible = underChipBuffMaxVisible(ctx.buffMode);
+    const maxVisible = underChipBuffMaxVisible(
+      ctx.buffMode,
+      layout2.effectIconPitch ? Math.floor(ctx.chipWidth / layout2.effectIconPitch) - 1 : void 0
+    );
     const tipKey = unitCooltipKey(pid);
     const tipHandlers = unitCooltipHandlers(
       tipKey,
@@ -72031,59 +77930,100 @@ html.ecu-phone-dock-on body {
             pointerEvents: "auto"
           }
         },
-        e(
+        hasThemedVitals ? e(
+          VitalsColumn,
+          {
+            entity: player,
+            entityId: player.id,
+            hp: player.hp || 0,
+            maxHp: player.max_hp || 1,
+            mp: player.mp,
+            maxMp: player.max_mp,
+            isCompact: true,
+            isFocused: observed,
+            showPortrait,
+            frameColor: observed ? void 0 : chipOutlineColor(outlineState),
+            portraitSize: ctx.chipWidth < 160 ? 40 : void 0
+          },
+          ...nameCluster
+        ) : e(
           "div",
           {
             style: {
-              position: "relative",
-              minHeight: "26px",
-              height: "26px",
-              overflow: "visible",
-              background: "rgba(0,0,0,0.45)",
-              outline,
-              boxShadow: hasAggro ? "inset 0 0 0 1px rgba(224,85,85,0.55)" : observed ? "inset 0 -2px 0 #e13758" : void 0
+              display: "flex",
+              alignItems: "stretch",
+              gap: showPortrait ? "3px" : void 0
             }
           },
-          e("div", {
-            style: {
-              display: "block",
-              height: "100%",
-              width: `${hpPct(player)}%`,
-              background: color
-            }
-          }),
+          showPortrait ? e(UnitPortrait, { entity: player, size: 33 }) : null,
           e(
             "div",
-            {
-              style: {
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: 0,
-                bottom: 0,
-                display: "flex",
-                alignItems: "center",
-                padding: "0 7px",
-                minWidth: 0,
-                overflow: "visible",
-                fontSize: TYPE.name,
-                letterSpacing: "0.04em",
-                lineHeight: 1,
-                color: "#fff",
-                pointerEvents: "none",
-                ...PIXEL_TEXT
-              }
-            },
-            e(InspectButton, { entity: player, compact: true }),
-            e(NameWithControl, {
-              className: "ecu-chip-namecluster",
-              name: `${(_a = player.level) != null ? _a : ""} ${player.id}`,
-              states: controlStates,
-              compact: true,
-              iconSize: 16,
-              entity: player,
-              aggroMobs
-            })
+            { style: { flex: "1 1 auto", minWidth: 0 } },
+            e(
+              "div",
+              {
+                style: {
+                  position: "relative",
+                  minHeight: "26px",
+                  height: "26px",
+                  overflow: "visible",
+                  background: "rgba(0,0,0,0.45)",
+                  outline,
+                  boxShadow: hasAggro ? "inset 0 0 0 1px rgba(224,85,85,0.55)" : observed ? "inset 0 -2px 0 #e13758" : void 0
+                }
+              },
+              e("div", {
+                style: {
+                  display: "block",
+                  height: "100%",
+                  width: `${hpPct(player)}%`,
+                  background: color
+                }
+              }),
+              e(
+                "div",
+                {
+                  style: {
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    padding: "0 7px",
+                    minWidth: 0,
+                    overflow: "visible",
+                    fontSize: TYPE.name,
+                    letterSpacing: "0.04em",
+                    lineHeight: 1,
+                    color: "#fff",
+                    pointerEvents: "none",
+                    ...PIXEL_TEXT
+                  }
+                },
+                ...nameCluster
+              )
+            ),
+            e(
+              "div",
+              {
+                style: {
+                  marginTop: "2px",
+                  height: "5px",
+                  overflow: "hidden",
+                  background: "rgba(0,0,0,0.45)"
+                }
+              },
+              e("div", {
+                style: {
+                  display: "block",
+                  height: "100%",
+                  width: `${mpPct(player)}%`,
+                  background: "#3a6fd8"
+                }
+              })
+            )
           )
         ),
         e(AggroSpark, {
@@ -72092,27 +78032,9 @@ html.ecu-phone-dock-on body {
           mobs: aggroMobs,
           owner: player,
           ownerId: pid,
-          ownerName: String(player.name || player.id)
-        }),
-        e(
-          "div",
-          {
-            style: {
-              marginTop: "2px",
-              height: "5px",
-              overflow: "hidden",
-              background: "rgba(0,0,0,0.45)"
-            }
-          },
-          e("div", {
-            style: {
-              display: "block",
-              height: "100%",
-              width: `${mpPct(player)}%`,
-              background: "#3a6fd8"
-            }
-          })
-        )
+          ownerName: String(player.name || player.id),
+          states: aggroStates
+        })
       ),
       showBuffs ? e(EffectsRow, {
         key: `fx-${pid}`,
@@ -72149,7 +78071,7 @@ html.ecu-phone-dock-on body {
         e(
           "div",
           {
-            className: "ecu-roster-party-name",
+            className: "ecu-roster-party-name is-party",
             style: {
               fontSize: TYPE.secondary,
               color: "#ccc",
@@ -72204,6 +78126,7 @@ html.ecu-phone-dock-on body {
     );
   }
   function Players(props) {
+    var _a, _b, _c, _d;
     const React = getReact();
     const [buffMode, setBuffMode] = React.useState(
       () => getSettings().partyBuffMode || "auto"
@@ -72212,8 +78135,11 @@ html.ecu-phone-dock-on body {
       () => getSettings().partyRosterShow || "all"
     );
     const phone = detectViewportProfile() === "phone";
-    const chipWidth = phone ? PHONE_CHIP_WIDTH : PARTY_CHIP_WIDTH;
-    const maxCols = phone ? PHONE_MAX_COLS : PARTY_MAX_COLS;
+    const layout2 = (_a = activeTheme().layout) != null ? _a : {};
+    const showPortrait = getSettings().unitFramePortraits.players;
+    const desktopChipWidth = showPortrait ? (_b = layout2.rosterChipWidthWithPortrait) != null ? _b : PARTY_CHIP_WIDTH + 36 : (_c = layout2.rosterChipWidth) != null ? _c : PARTY_CHIP_WIDTH;
+    const chipWidth = phone ? PHONE_CHIP_WIDTH : desktopChipWidth;
+    const maxCols = phone ? PHONE_MAX_COLS : (_d = layout2.rosterMaxCols) != null ? _d : PARTY_MAX_COLS;
     const observing = findObserving(props.entities, props.observingId);
     const allParties = partyGroups(props.entities);
     const parties = filterPartiesForShow({
@@ -72717,7 +78643,7 @@ html.ecu-phone-dock-on body {
       () => props.dummy ? "" : monsterSprite(props.mtype, { size: CARD_ICON_SIZE }),
       [props.mtype, props.dummy]
     );
-    const icon = iconHtml ? wrapIconHtml(iconHtml) : null;
+    const icon2 = iconHtml ? wrapIconHtml(iconHtml) : null;
     const tone = cardTone(props);
     const accent = props.borderColor.charAt(0) === "#" ? props.borderColor : void 0;
     const hoverLines = props.hoverLines || [];
@@ -72769,7 +78695,7 @@ html.ecu-phone-dock-on body {
       e(
         "div",
         { key: "head", className: "ecu-inst-card__head" },
-        icon ? e("div", { key: "icon", className: "ecu-inst-card__icon" }, icon) : void 0,
+        icon2 ? e("div", { key: "icon", className: "ecu-inst-card__icon" }, icon2) : void 0,
         e(
           "div",
           { key: "id", className: "ecu-inst-card__id" },
@@ -73984,13 +79910,14 @@ html.ecu-phone-dock-on body {
   function hpBucket(entity) {
     return Math.round(hpPctRaw(entity) / 5) * 5;
   }
-  function groupIdenticalEnemies(enemies) {
+  function groupIdenticalEnemies(enemies, byTarget = false) {
+    var _a;
     const buckets = {};
     const order = [];
     for (let i = 0; i < enemies.length; i++) {
       const enemy = enemies[i];
       const mtype = enemy.mtype || "?";
-      const key = `${mtype}@${hpBucket(enemy)}`;
+      const key = `${mtype}@${hpBucket(enemy)}` + (byTarget ? `>${(_a = enemy.target) != null ? _a : ""}` : "");
       if (!buckets[key]) {
         buckets[key] = [];
         order.push(key);
@@ -74028,6 +79955,12 @@ html.ecu-phone-dock-on body {
     return false;
   }
   function Enemies(props) {
+    var _a;
+    const theme = activeTheme();
+    const layout2 = (_a = theme.layout) != null ? _a : {};
+    const hasThemedVitals = !!theme.UnitVitals;
+    const showPortrait = getSettings().unitFramePortraits.enemies;
+    const groupByTarget = !!layout2.enemiesGroupByTarget && showPortrait;
     const enemies = aggroedMonsters(props.entities);
     const enemiesToSquash = [];
     const importantEnemies = [];
@@ -74040,7 +79973,7 @@ html.ecu-phone-dock-on body {
       const mtype = enemiesToSquash[i].mtype || "?";
       squashEnemiesCounts[mtype] = (squashEnemiesCounts[mtype] || 0) + 1;
     }
-    const groups = groupIdenticalEnemies(importantEnemies);
+    const groups = groupIdenticalEnemies(importantEnemies, groupByTarget);
     const maxGroupsToShow = 10;
     const shown = groups.slice(0, maxGroupsToShow);
     let moreEnemiesCount = 0;
@@ -74064,6 +79997,8 @@ html.ecu-phone-dock-on body {
       e(
         "div",
         {
+          // Themed like the party headings.
+          className: "ecu-roster-party-name",
           style: {
             fontSize: TYPE.secondary,
             color: "#ccc",
@@ -74088,20 +80023,56 @@ html.ecu-phone-dock-on body {
           }
         },
         ...shown.map((group) => {
+          var _a2;
           const focus = group.focus;
           const count = group.members.length;
           const selected = groupContainsId(group, props.selectedEntity);
-          const label = focus.name || focus.mtype || focus.id;
+          const mobName = focus.name || focus.mtype || focus.id;
+          const target = groupByTarget && focus.target != null ? String(focus.target) : "";
+          const label = target ? `\u2192 ${target}` : mobName;
+          const nameRow = [
+            e(InspectButton, { key: "inspect", entity: focus, compact: true }),
+            e(
+              "span",
+              {
+                key: "name",
+                style: {
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  color: target ? resolveClassColor((_a2 = findEntityById(target)) == null ? void 0 : _a2.ctype, "#f4f4f4") : void 0,
+                  ...PIXEL_TEXT
+                }
+              },
+              label
+            ),
+            count > 1 ? e(
+              "span",
+              {
+                key: "count",
+                style: {
+                  flexShrink: 0,
+                  fontSize: TYPE.count,
+                  color: "#ffe8e8",
+                  ...PIXEL_TEXT
+                }
+              },
+              `\xD7${count}`
+            ) : void 0
+          ];
           return e(
             "div",
             {
-              key: group.key,
+              // Not group.key: it changes with the HP, and a new row forgets what its bar was showing.
+              key: focus.id,
+              title: target ? `${mobName} \u2192 ${target}` : void 0,
               style: {
                 position: "relative",
                 flex: "0 0 auto",
-                width: "168px",
+                width: hasThemedVitals ? showPortrait ? "216px" : "176px" : showPortrait ? "198px" : "168px",
                 cursor: "pointer",
-                overflow: "hidden",
+                // Themed bars lean a little past their box.
+                overflow: hasThemedVitals ? "visible" : "hidden",
+                pointerEvents: hasThemedVitals ? "auto" : void 0,
                 boxSizing: "border-box"
               },
               onClick: () => {
@@ -74109,73 +80080,76 @@ html.ecu-phone-dock-on body {
                 props.setSelectedEntity(focus.id);
               }
             },
-            e(
+            hasThemedVitals ? e(
+              VitalsColumn,
+              {
+                entity: focus,
+                entityId: focus.id,
+                hp: focus.hp || 0,
+                maxHp: focus.max_hp || 1,
+                showMp: false,
+                isCompact: true,
+                showPortrait,
+                frameColor: selected ? "#fff" : void 0
+              },
+              ...nameRow
+            ) : e(
               "div",
               {
                 style: {
-                  position: "relative",
-                  height: "26px",
-                  overflow: "hidden",
-                  background: "rgba(0,0,0,0.45)",
-                  outline: selected ? "1px solid #fff" : void 0
+                  display: "flex",
+                  alignItems: "stretch",
+                  gap: showPortrait ? "3px" : void 0
                 }
               },
-              e("div", {
-                style: {
-                  display: "block",
-                  height: "100%",
-                  width: `${group.hpPct}%`,
-                  background: "#c44"
-                }
-              }),
+              showPortrait ? e(UnitPortrait, { entity: focus, size: 26 }) : null,
               e(
                 "div",
                 {
                   style: {
-                    position: "absolute",
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "4px",
-                    padding: "0 7px",
-                    whiteSpace: "nowrap",
-                    textOverflow: "ellipsis",
+                    flex: "1 1 auto",
+                    minWidth: 0,
+                    position: "relative",
+                    height: "26px",
                     overflow: "hidden",
-                    fontSize: TYPE.name,
-                    letterSpacing: "0.04em",
-                    lineHeight: 1,
-                    color: "#ffd0d0",
-                    pointerEvents: "none",
-                    ...PIXEL_TEXT
+                    background: "rgba(0,0,0,0.45)",
+                    outline: selected ? "1px solid #fff" : void 0
                   }
                 },
-                e(InspectButton, { entity: focus, compact: true }),
+                e("div", {
+                  style: {
+                    display: "block",
+                    height: "100%",
+                    width: `${group.hpPct}%`,
+                    background: "#c44"
+                  }
+                }),
                 e(
-                  "span",
+                  "div",
                   {
                     style: {
-                      overflow: "hidden",
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "0 7px",
+                      whiteSpace: "nowrap",
                       textOverflow: "ellipsis",
+                      overflow: "hidden",
+                      fontSize: TYPE.name,
+                      letterSpacing: "0.04em",
+                      lineHeight: 1,
+                      color: "#ffd0d0",
+                      pointerEvents: "none",
                       ...PIXEL_TEXT
                     }
                   },
-                  label
-                ),
-                count > 1 ? e(
-                  "span",
-                  {
-                    style: {
-                      flexShrink: 0,
-                      fontSize: TYPE.count,
-                      color: "#ffe8e8",
-                      ...PIXEL_TEXT
-                    }
-                  },
-                  `\xD7${count}`
-                ) : void 0
+                  ...nameRow
+                )
               )
             )
           );
@@ -74206,6 +80180,7 @@ html.ecu-phone-dock-on body {
             key: enemyMtype,
             role: "button",
             title: `Target ${enemyMtype}`,
+            className: "ecu-enemies-more",
             style: {
               background: "rgba(0,0,0,0.55)",
               padding: "3px 8px",
@@ -74226,6 +80201,7 @@ html.ecu-phone-dock-on body {
       moreEnemiesCount ? e(
         "div",
         {
+          className: "ecu-enemies-more",
           style: {
             background: "rgba(0,0,0,0.55)",
             padding: "3px 8px",
@@ -76068,6 +82044,7 @@ html.ecu-phone-dock-on body {
     elixir: { shade: "shade20_elixir", s_op: 0.4 }
   };
   var GEAR_SLOT_SIZE = 40;
+  var GEAR_CELL_SIZE = GEAR_SLOT_SIZE + 10;
   var EMPTY_BCOLOR = "#292929";
   function shadeFor(slotName) {
     return SLOT_SHADE[slotName] || { shade: "placeholder", s_op: 0.4 };
@@ -76179,8 +82156,8 @@ html.ecu-phone-dock-on body {
       } else {
         content = e("div", {
           style: {
-            width: `${GEAR_SLOT_SIZE + 6}px`,
-            height: `${GEAR_SLOT_SIZE + 6}px`,
+            width: `${GEAR_CELL_SIZE}px`,
+            height: `${GEAR_CELL_SIZE}px`,
             background: "#000",
             border: `2px solid ${EMPTY_BCOLOR}`,
             boxSizing: "border-box"
@@ -76237,7 +82214,10 @@ html.ecu-phone-dock-on body {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: "2px",
+          justifyContent: "center",
+          // An item's own box leaves its border out, which let neighbours overlap.
+          width: `${GEAR_CELL_SIZE}px`,
+          height: `${GEAR_CELL_SIZE}px`,
           position: "relative",
           cursor: clickable ? "pointer" : "default",
           pointerEvents: "auto",
@@ -76441,18 +82421,20 @@ ${ESTIMATE_HINT}`,
   function CompareToWatched(props) {
     var _a, _b, _c, _d;
     const { entity, watching, entityEco, watchEco } = props;
+    const { PaperdollVersus } = activeTheme();
     const watchName = watching.name || watching.id;
     const luck = luckDelta(entityEco, watchEco);
     const gold = goldDelta(entityEco, watchEco);
     return e(
       "div",
       {
+        className: "comm-paperdoll-vs",
         style: {
           borderTop: "1px solid #2a2a2a",
           paddingTop: "6px"
         }
       },
-      e(
+      PaperdollVersus ? e(PaperdollVersus, { entity, watching }) : e(
         "div",
         {
           style: {
@@ -76468,6 +82450,7 @@ ${ESTIMATE_HINT}`,
       e(
         "div",
         {
+          className: "comm-paperdoll-vs-grid",
           style: {
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
@@ -76588,6 +82571,7 @@ ${ESTIMATE_HINT}`,
     return e(
       "div",
       {
+        className: "comm-stat",
         title: props.title,
         style: {
           display: "flex",
@@ -76595,6 +82579,7 @@ ${ESTIMATE_HINT}`,
           gap: "6px",
           fontSize: TYPE.secondary,
           lineHeight: "16px",
+          ...props.accent ? { "--stat-accent": props.accent } : {},
           ...PIXEL_TEXT
         }
       },
@@ -76614,6 +82599,7 @@ ${ESTIMATE_HINT}`,
     return e(
       "div",
       {
+        className: "comm-vitals-bar is-" + props.label.toLowerCase(),
         title: `${props.label} ${value}`,
         style: {
           position: "relative",
@@ -76653,7 +82639,6 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/ui/paperdoll/PaperdollDummy.ts
-  var DUMMY_SLOT = 46;
   var PAPERDOLL_SHELL = {
     display: "flex",
     flexDirection: "column",
@@ -76696,8 +82681,8 @@ ${ESTIMATE_HINT}`,
           e("div", {
             key: `s${r}-${c}`,
             style: {
-              width: DUMMY_SLOT,
-              height: DUMMY_SLOT,
+              width: GEAR_CELL_SIZE,
+              height: GEAR_CELL_SIZE,
               background: "#0a0a0a",
               border: "2px solid #292929",
               boxSizing: "border-box"
@@ -76818,13 +82803,7 @@ ${ESTIMATE_HINT}`,
     );
   }
 
-  // src/ui/frames/EntityInfo.ts
-  function snapshotEntity(ent) {
-    const copy = Object.assign({}, ent);
-    if (ent.slots) copy.slots = Object.assign({}, ent.slots);
-    if (ent.s) copy.s = Object.assign({}, ent.s);
-    return copy;
-  }
+  // src/lib/maxXp.ts
   function resolveMaxXp(entity) {
     var _a, _b;
     if (entity.max_xp != null && entity.max_xp > 0) return entity.max_xp;
@@ -76832,6 +82811,14 @@ ${ESTIMATE_HINT}`,
     if (level == null) return void 0;
     const cap = (_b = (_a = getG()) == null ? void 0 : _a.levels) == null ? void 0 : _b[String(level)];
     return typeof cap === "number" && cap > 0 ? cap : void 0;
+  }
+
+  // src/ui/frames/EntityInfo.ts
+  function snapshotEntity(ent) {
+    const copy = Object.assign({}, ent);
+    if (ent.slots) copy.slots = Object.assign({}, ent.slots);
+    if (ent.s) copy.s = Object.assign({}, ent.s);
+    return copy;
   }
   function EntityInfo(props) {
     var _a, _b, _c;
@@ -76854,7 +82841,9 @@ ${ESTIMATE_HINT}`,
     }
     const accent = isPlayerClass(entity.ctype) ? resolveClassColor(entity.ctype) : entity.type === "monster" ? "#c44" : "#888";
     const isPlayer = !!(entity.player || entity.type === "character");
-    const title = `${entity.name || entity.id}` + (entity.mtype ? ` (${entity.mtype})` : "") + ` \xB7 ${(_a = entity.level) != null ? _a : 1}` + (entity.type === "monster" ? ` #${entity.id}` : "");
+    const { PaperdollTitle: PaperdollTitle2, PaperdollBars: PaperdollBars2, PaperdollFigure } = activeTheme();
+    const name = `${entity.name || entity.id}` + (entity.mtype ? ` (${entity.mtype})` : "");
+    const title = `${name} \xB7 ${(_a = entity.level) != null ? _a : 1}` + (entity.type === "monster" ? ` #${entity.id}` : "");
     const watching = props.observing;
     const compare = !stale && isPlayer && watching && String(watching.id) !== String(entity.id) && !!(watching.player || watching.type === "character");
     const liveWatching = watching && watching.id != null ? findEntity(props.entities, String(watching.id)) || watching : watching;
@@ -76883,6 +82872,7 @@ ${ESTIMATE_HINT}`,
         "div",
         {
           "data-comm-drag-handle": "true",
+          className: "comm-paperdoll-hd",
           style: {
             display: "flex",
             alignItems: "center",
@@ -76899,6 +82889,7 @@ ${ESTIMATE_HINT}`,
           }
         },
         e("div", {
+          className: "comm-paperdoll-dot",
           style: {
             width: "7px",
             height: "7px",
@@ -76920,7 +82911,7 @@ ${ESTIMATE_HINT}`,
             },
             title
           },
-          title
+          PaperdollTitle2 ? e(PaperdollTitle2, { entity, name }) : title
         ),
         e(InspectButton, { entity, title: "Inspect entity JSON" })
       ),
@@ -76945,6 +82936,7 @@ ${ESTIMATE_HINT}`,
         e(
           "div",
           {
+            className: "comm-paperdoll-meta",
             style: {
               display: "flex",
               flexWrap: "wrap",
@@ -76959,7 +82951,10 @@ ${ESTIMATE_HINT}`,
           entity.age != null ? e("span", {}, `age ${entity.age}`) : null,
           !isPlayer && entity.mtype ? e("span", {}, entity.mtype) : null
         ),
-        e(
+        PaperdollBars2 ? (
+          // Keyed, or another unit's HP would slide in as damage.
+          e(PaperdollBars2, { key: "bars-" + entity.id, entity, maxXp })
+        ) : e(
           "div",
           { style: PAPERDOLL_VITALS },
           e(VitalsBar, {
@@ -76978,7 +82973,7 @@ ${ESTIMATE_HINT}`,
         ),
         e(
           "div",
-          { style: PAPERDOLL_STATS_GRID },
+          { className: "comm-paperdoll-stats", style: PAPERDOLL_STATS_GRID },
           entity.attack ? e(Stat, {
             label: "ATK",
             value: `${entity.attack}${entity.damage_type ? ` ${entity.damage_type}` : ""}`
@@ -77021,6 +83016,7 @@ ${ESTIMATE_HINT}`,
         entity.slots ? e(
           "div",
           {
+            className: "comm-paperdoll-gear",
             style: {
               borderTop: "1px solid #2a2a2a",
               paddingTop: "6px"
@@ -77029,6 +83025,7 @@ ${ESTIMATE_HINT}`,
           e(
             "div",
             {
+              className: "comm-paperdoll-gear-title",
               style: {
                 fontSize: TYPE.micro,
                 color: "#888",
@@ -77039,11 +83036,16 @@ ${ESTIMATE_HINT}`,
             },
             compare ? "GEAR \xB7 \u0394 vs watched" : "GEAR"
           ),
-          e(GearGrid, {
-            entity,
-            compareTo: compare ? watching : null,
-            gearEditable: canEditObservedGear(entity, stale)
-          })
+          e(
+            "div",
+            { className: "comm-paperdoll-gear-row" },
+            PaperdollFigure && isPlayer ? e(PaperdollFigure, { entity }) : null,
+            e(GearGrid, {
+              entity,
+              compareTo: compare ? watching : null,
+              gearEditable: canEditObservedGear(entity, stale)
+            })
+          )
         ) : null
       )
     );
@@ -77107,7 +83109,7 @@ ${ESTIMATE_HINT}`,
   function isOpen2(kind) {
     return kind === "buff" ? isBuffDialogOpen() : isItemDialogOpen();
   }
-  var LABELS = {
+  var LABELS2 = {
     buff: { label: "Buff info", hint: "Click a buff / condition" },
     item: { label: "Item info", hint: "Click a gear slot" }
   };
@@ -77146,7 +83148,7 @@ ${ESTIMATE_HINT}`,
         unsub2();
       };
     }, [kind]);
-    const meta2 = LABELS[kind];
+    const meta2 = LABELS2[kind];
     const showDummy = !!props.layoutEdit && !open;
     return e(
       "div",
@@ -77188,317 +83190,9 @@ ${ESTIMATE_HINT}`,
     );
   }
 
-  // src/ui/chrome/hpThresholdCooltip.ts
-  function hpThresholdCooltipKey(markKey) {
-    return `hp-phase:${markKey}`;
-  }
-  function liveSkillExplanation(abilityId) {
-    var _a, _b, _c, _d;
-    const skill = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[abilityId];
-    if (skill && typeof skill.explanation === "string" && skill.explanation) {
-      return skill.explanation;
-    }
-    const cond = (_d = (_c = getG()) == null ? void 0 : _c.conditions) == null ? void 0 : _d[abilityId];
-    if (cond && typeof cond.explanation === "string" && cond.explanation) {
-      return cond.explanation;
-    }
-    return "";
-  }
-  function liveMonsterExplanation(mtype) {
-    var _a, _b;
-    const def = (_b = (_a = getG()) == null ? void 0 : _a.monsters) == null ? void 0 : _b[mtype];
-    if (def && typeof def.explanation === "string" && def.explanation) {
-      return def.explanation;
-    }
-    return "";
-  }
-  function hpThresholdCooltipHtml(mark) {
-    const pct = Math.round(mark.ratio * 100);
-    const lines = [];
-    if (mark.abilityId) {
-      const icon2 = skillIconHtml(mark.abilityId, COOLTIP_ICON);
-      lines.push(
-        `<h4>${icon2} ${escapeCooltipHtml(mark.title)}</h4>`
-      );
-      lines.push(
-        `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
-      );
-      if (mark.fired) {
-        lines.push(
-          `<div class="line"><span>Status</span><b>Passed</b></div>`
-        );
-      }
-      const detail2 = mark.detail || liveSkillExplanation(mark.abilityId);
-      if (detail2) {
-        lines.push(
-          `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail2)}</div>`
-        );
-      }
-      return lines.join("");
-    }
-    const child = mark.mtype || "";
-    const icon = child ? monsterIconHtml(child, COOLTIP_MONSTER_ICON, mark.childName || child) : "";
-    lines.push(
-      `<h4>${icon}${icon ? " " : ""}${escapeCooltipHtml(mark.title)}</h4>`
-    );
-    lines.push(
-      `<div class="line"><span>Phase</span><b>${pct}% HP</b></div>`
-    );
-    if (mark.count != null && mark.count > 0 && child) {
-      lines.push(
-        `<div class="line"><span>Spawns</span><b>${mark.count}\xD7 ${escapeCooltipHtml(mark.childName || child)}</b></div>`
-      );
-    }
-    if (mark.fired) {
-      lines.push(
-        `<div class="line"><span>Status</span><b>Passed</b></div>`
-      );
-    }
-    const detail = mark.detail || (child ? liveMonsterExplanation(child) : "") || "";
-    if (detail) {
-      lines.push(
-        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(detail)}</div>`
-      );
-    }
-    return lines.join("");
-  }
-  function hpThresholdCooltipHandlers(mark) {
-    const key = hpThresholdCooltipKey(mark.key);
-    return cooltipHandlers(key, () => hpThresholdCooltipHtml(mark));
-  }
-  function dismissHpThresholdCooltip(markKey) {
-    dismissCooltip(
-      markKey != null ? hpThresholdCooltipKey(markKey) : void 0
-    );
-  }
-
-  // src/ui/chrome/HpThresholdMarkChip.ts
-  var HIT_W = 12;
-  function HpThresholdMarkChip(props) {
-    const React = getReact();
-    const { mark } = props;
-    const tipKey = hpThresholdCooltipKey(mark.key);
-    const tipHandlers = hpThresholdCooltipHandlers(mark);
-    React.useEffect(() => {
-      return () => {
-        dismissHpThresholdCooltip(mark.key);
-      };
-    }, [tipKey, mark.key]);
-    const stopAnd = (fn) => (ev) => {
-      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-      fn(ev);
-    };
-    const lineW = mark.abilityId ? 3 : 2;
-    return e(
-      "span",
-      {
-        className: "comm-hp-threshold" + (mark.fired ? " comm-hp-threshold--fired" : "") + (mark.abilityId ? " is-ability" : ""),
-        "data-ecu-hp-phase": mark.key,
-        onMouseEnter: stopAnd(tipHandlers.onMouseEnter),
-        onMouseMove: stopAnd(tipHandlers.onMouseMove),
-        onMouseLeave: () => {
-          tipHandlers.onMouseLeave();
-        },
-        style: {
-          position: "absolute",
-          top: "-4px",
-          bottom: "-4px",
-          left: `${mark.leftPct}%`,
-          width: `${HIT_W}px`,
-          marginLeft: `${-HIT_W / 2}px`,
-          boxSizing: "border-box",
-          // Transparent hit pad; the visible tick is the ::after-like child.
-          background: "transparent",
-          pointerEvents: "auto",
-          cursor: "help",
-          zIndex: 6
-        }
-      },
-      e("span", {
-        className: "comm-hp-threshold__tick",
-        style: {
-          position: "absolute",
-          top: "2px",
-          bottom: "2px",
-          left: "50%",
-          width: `${lineW}px`,
-          marginLeft: `${-lineW / 2}px`,
-          background: mark.fired ? "#666" : mark.abilityId ? "#8cf" : "#c88",
-          opacity: mark.fired ? 0.5 : 0.95,
-          boxShadow: mark.abilityId ? "0 0 0 1px rgba(0,0,0,0.55)" : void 0,
-          pointerEvents: "none"
-        }
-      })
-    );
-  }
-
-  // src/ui/chrome/VitalsColumn.ts
-  function hpBarHeightPx(nameStyle) {
-    const fs = nameStyle && nameStyle.fontSize;
-    let px = 21;
-    if (typeof fs === "number" && Number.isFinite(fs) && fs > 0) {
-      px = fs;
-    } else if (typeof fs === "string") {
-      const m = /^(\d+(?:\.\d+)?)px$/i.exec(fs.trim());
-      if (m) px = parseFloat(m[1]);
-    }
-    return Math.max(30, Math.round(px * 1.25 + 10));
-  }
-  function VitalsColumn(props) {
-    const {
-      hp,
-      maxHp,
-      mp,
-      maxMp,
-      hpColor = "red",
-      showMp = true,
-      children,
-      onClick,
-      nameStyle,
-      entityId,
-      hpThresholdMarks
-    } = props;
-    const max = maxHp > 0 ? maxHp : 1;
-    const cur = Math.max(0, hp || 0);
-    const hpPct2 = cur / max;
-    const mpPct2 = maxMp && maxMp > 0 ? (mp || 0) / maxMp : 0;
-    const barH = hpBarHeightPx(nameStyle);
-    const marks = hpThresholdMarks || [];
-    const ghosts = getHpBarGhosts(entityId);
-    const MIN_GHOST_PCT = 0.02;
-    const pendingOnFill = Math.min(cur, Math.max(0, ghosts.pendingDamage));
-    let pendingDmgW = pendingOnFill > 0 ? pendingOnFill / max : 0;
-    if (pendingOnFill > 0) {
-      pendingDmgW = Math.max(pendingDmgW, Math.min(MIN_GHOST_PCT, hpPct2));
-    }
-    const pendingStartPct = hpPct2 - pendingDmgW;
-    const missing = Math.max(0, max - cur);
-    const healAmt = Math.min(missing, Math.max(0, ghosts.pendingHeal));
-    let healGhostW = healAmt > 0 ? healAmt / max : 0;
-    if (healAmt > 0) {
-      healGhostW = Math.max(healGhostW, Math.min(MIN_GHOST_PCT, 1 - hpPct2));
-    }
-    return e(
-      "div",
-      {
-        style: {
-          display: "flex",
-          width: "100%",
-          flexDirection: "column",
-          minWidth: 0,
-          pointerEvents: "none"
-        }
-      },
-      e(
-        "div",
-        {
-          style: {
-            background: "black",
-            position: "relative",
-            width: "100%",
-            height: `${barH}px`,
-            minHeight: `${barH}px`,
-            maxHeight: `${barH}px`,
-            boxSizing: "border-box",
-            // Fear pill may paint slightly outside; do not clip to an L-shape.
-            overflow: "visible"
-          }
-        },
-        e("div", {
-          style: {
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: 0,
-            width: getPercent(hpPct2, 1),
-            background: hpColor
-          }
-        }),
-        pendingDmgW > 5e-4 ? e("div", {
-          className: "comm-hp-ghost is-pending-damage",
-          style: {
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: getPercent(pendingStartPct, 1),
-            width: getPercent(pendingDmgW, 1),
-            // Incoming — amber on the trailing edge of remaining HP.
-            background: "rgba(255, 200, 50, 0.85)",
-            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.35)",
-            pointerEvents: "none",
-            zIndex: 0
-          }
-        }) : null,
-        healGhostW > 5e-4 ? e("div", {
-          className: "comm-hp-ghost is-heal",
-          style: {
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: getPercent(hpPct2, 1),
-            width: getPercent(healGhostW, 1),
-            // Into missing HP (black track).
-            background: "rgba(70, 220, 120, 0.75)",
-            boxShadow: "inset 1px 0 0 rgba(0,0,0,0.25)",
-            pointerEvents: "none",
-            zIndex: 0
-          }
-        }) : null,
-        e(
-          "div",
-          {
-            style: Object.assign(
-              {
-                padding: "0 10px",
-                whiteSpace: "nowrap",
-                overflow: "visible",
-                position: "relative",
-                textShadow: "none",
-                fontWeight: "normal",
-                cursor: onClick ? "pointer" : void 0,
-                width: "100%",
-                height: "100%",
-                boxSizing: "border-box",
-                display: "flex",
-                alignItems: "center",
-                lineHeight: "1.25",
-                zIndex: 1,
-                pointerEvents: onClick ? "auto" : "none"
-              },
-              nameStyle || {}
-            ),
-            onClick
-          },
-          children
-        ),
-        ...marks.map(
-          (m) => e(HpThresholdMarkChip, { key: m.key, mark: m })
-        )
-      ),
-      showMp ? e(
-        "div",
-        {
-          style: {
-            background: "black",
-            width: "100%",
-            height: "5px",
-            boxSizing: "border-box"
-          }
-        },
-        e("div", {
-          style: {
-            background: "#3a5fd4",
-            height: "100%",
-            width: getPercent(mpPct2, 1)
-          }
-        })
-      ) : null
-    );
-  }
-
   // src/ui/chrome/ObservedUnit.ts
   function ObservedUnit(props) {
-    var _a;
+    var _a, _b;
     const {
       entity,
       hpColor,
@@ -77514,15 +83208,26 @@ ${ESTIMATE_HINT}`,
       effectsBeside = false,
       showMp = true,
       aggroLabel,
+      aggroCtype,
       aggroHot = false,
       aggroMobs = [],
       hpThresholdMarks,
       footer,
       hideInspect = false
     } = props;
-    const inBarMeta = effectsBeside && !effectsOverlay;
+    const layout2 = (_a = activeTheme().layout) != null ? _a : {};
+    const isBoss = effectsBeside && !effectsOverlay;
+    const metaBelow = isBoss && !!layout2.bossMetaBelow;
+    const inBarMeta = isBoss && !metaBelow;
     const controlStates = getControlStates(entity, aggroMobs);
     const controlTint = controlBorderTint(controlStates);
+    const fearOnAggro = !!layout2.ownsControlBadges;
+    const hardCcOnPortrait = props.showPortrait === true || props.showPortrait !== false && !!layout2.ownsControlBadges;
+    const aggroStates = fearOnAggro ? controlStates.filter((state3) => state3.kind === "fear") : [];
+    const nameStates = controlStates.filter(
+      (state3) => !(fearOnAggro && state3.kind === "fear") && !(hardCcOnPortrait && state3.kind === "hardcc")
+    );
+    const boxTint = layout2.ownsFrameTint ? void 0 : controlTint;
     const aggroCount = aggroMobs.length;
     const dead = isActuallyDead(entity);
     const tipKey = unitCooltipKey(String(entity.id));
@@ -77535,10 +83240,13 @@ ${ESTIMATE_HINT}`,
         aggroCount
       })
     );
-    const name = `${(_a = entity.level) != null ? _a : 1} ${entity.name || entity.id}` + (entity.type === "monster" ? ` #${entity.id}` : "");
+    const name = (
+      // Themed bars tag the level themselves when `ownsLevelBadge` is set.
+      (layout2.ownsLevelBadge ? "" : `${(_b = entity.level) != null ? _b : 1} `) + (entity.name || entity.id) + (entity.type === "monster" ? ` #${entity.id}` : "")
+    );
     const nameCluster = e(NameWithControl, {
       name,
-      states: controlStates,
+      states: nameStates,
       compact: false,
       // Keep fear/CC icons inside the fixed HP track so overlay buff timers
       // do not jump under neighboring panels when control appears.
@@ -77546,7 +83254,7 @@ ${ESTIMATE_HINT}`,
       entity,
       aggroMobs
     });
-    const aggroChip = aggroLabel != null && aggroLabel !== "" ? e(
+    const aggroChip = !metaBelow && aggroLabel != null && aggroLabel !== "" ? e(
       "span",
       {
         className: "comm-boss-aggro",
@@ -77607,7 +83315,8 @@ ${ESTIMATE_HINT}`,
       entity,
       compact: !!effectsCompact || inBarMeta,
       inline: inBarMeta,
-      maxVisible: effectsMaxVisible,
+      // Under the plate there is room for all of them.
+      maxVisible: metaBelow ? 0 : effectsMaxVisible,
       iconSize: effectsIconSize
     }) : null;
     const hasRightMeta = !!(aggroChip || trailingEl || inBarMeta && effectsRow);
@@ -77626,15 +83335,15 @@ ${ESTIMATE_HINT}`,
       hideInspect ? null : e(InspectButton, { entity, compact: inBarMeta }),
       nameCluster,
       // TTK (or other mid label) sits just right of the name/id.
-      inBarMeta ? midEl : null,
+      isBoss ? midEl : null,
       hasRightMeta || midEl ? e("span", { style: { flex: "1 1 auto", minWidth: 4 } }) : null,
       // Right edge: buffs → aggro → HP% (flush right via trailing marginLeft auto).
       inBarMeta ? effectsRow : null,
       aggroChip,
-      !inBarMeta ? midEl : null,
+      !isBoss ? midEl : null,
       trailingEl
     );
-    const effectsSlot = effectsRow == null || inBarMeta ? null : effectsOverlay ? e(
+    const effectsSlot = effectsRow == null || isBoss ? null : effectsOverlay ? e(
       "div",
       {
         className: "comm-fx-overlay",
@@ -77682,6 +83391,10 @@ ${ESTIMATE_HINT}`,
       e(
         VitalsColumn,
         {
+          entity,
+          showPortrait: props.showPortrait,
+          frameColor: controlTint,
+          isFocused: !!window.observing && window.observing.id === entity.id,
           entityId: entity.id,
           hp: entity.hp || 0,
           maxHp: entity.max_hp || 1,
@@ -77689,6 +83402,9 @@ ${ESTIMATE_HINT}`,
           maxMp: entity.max_mp,
           hpColor,
           showMp,
+          isBoss,
+          target: metaBelow && aggroLabel ? { name: aggroLabel, ctype: aggroCtype } : void 0,
+          effects: metaBelow ? effectsRow : void 0,
           hpThresholdMarks,
           nameStyle: {
             fontSize: fontSize != null ? fontSize : "21px",
@@ -77716,8 +83432,9 @@ ${ESTIMATE_HINT}`,
           position: "relative",
           overflow: "visible",
           pointerEvents: "none",
-          outline: controlTint ? `1px solid ${controlTint}` : void 0,
-          outlineOffset: controlTint ? "1px" : void 0
+          // Themed bars tint their own frame.
+          outline: boxTint ? `1px solid ${boxTint}` : void 0,
+          outlineOffset: boxTint ? "1px" : void 0
         }
       },
       e(AggroSpark, {
@@ -77725,7 +83442,8 @@ ${ESTIMATE_HINT}`,
         mobs: aggroMobs,
         owner: entity,
         ownerId: String(entity.id),
-        ownerName: String(entity.name || entity.id)
+        ownerName: String(entity.name || entity.id),
+        states: aggroStates
       }),
       vitals,
       effectsSlot,
@@ -77798,6 +83516,17 @@ ${ESTIMATE_HINT}`,
     const name = props.sampleName || props.label;
     const hpColor = props.hpColor || "#555";
     const inBarMeta = !!props.showEffectsPlaceholder && props.showMp === false;
+    if (activeTheme().UnitVitals) {
+      return e(
+        "div",
+        { className: "comm-unit comm-unit-dummy", style: { opacity: 0.72 } },
+        e(
+          VitalsColumn,
+          { hp: 62, maxHp: 100, mp: 40, maxMp: 100, showMp: props.showMp },
+          name
+        )
+      );
+    }
     return e(
       "div",
       {
@@ -77964,12 +83693,25 @@ ${ESTIMATE_HINT}`,
   function PlayerFrame(props) {
     const { observing, aggroMobs = [], layoutEdit } = props;
     const phone = props.compact === true;
+    const ThemedFrame = activeTheme().PlayerFrame;
+    if (observing && ThemedFrame && !phone) {
+      return e(ThemedFrame, {
+        key: `obs-${String(observing.id)}`,
+        entity: observing,
+        aggroCount: aggroMobs.length,
+        onOpen: () => {
+          setXTarget(observing);
+          props.setSelectedEntity(String(observing.id));
+        }
+      });
+    }
     if (observing) {
       return e(ObservedUnit, {
         key: `obs-${String(observing.id)}`,
         entity: observing,
         hpColor: classColors[observing.ctype || ""] || "#666",
         fontSize: phone ? "16px" : "21px",
+        showPortrait: getSettings().unitFramePortraits.player,
         // Match party/boss density — default EffectsRow 36px dominates the frame.
         effectsIconSize: phone ? 18 : 22,
         effectsOverlay: true,
@@ -78035,6 +83777,7 @@ ${ESTIMATE_HINT}`,
         entity: target,
         hpColor: classColors[target.ctype || ""] || "red",
         fontSize: phone ? "16px" : "21px",
+        showPortrait: getSettings().unitFramePortraits.target,
         trailing: targetTrailing(observing, target),
         // Match party/boss density — default EffectsRow 36px dominates the frame.
         effectsIconSize: phone ? 18 : 22,
@@ -78238,6 +83981,11 @@ ${ESTIMATE_HINT}`,
     pointerEvents: "none"
   };
   function BossBarPanel(props) {
+    var _a, _b;
+    const layout2 = (_a = activeTheme().layout) != null ? _a : {};
+    const showMp = !!layout2.bossShowMp;
+    const showPortrait = getSettings().unitFramePortraits.bosses;
+    const stackStyle = layout2.bossStackPadding ? { ...STACK_STYLE, boxSizing: "border-box", padding: layout2.bossStackPadding } : STACK_STYLE;
     const bosses = sortBosses(
       activeBosses(props.entities),
       props.observing && props.observing.id != null ? String(props.observing.id) : void 0
@@ -78247,12 +83995,12 @@ ${ESTIMATE_HINT}`,
       if (!props.layoutEdit) return null;
       return e(
         "div",
-        { style: STACK_STYLE },
+        { style: stackStyle },
         e(FrameDummy, {
           label: "Boss",
           sampleName: "Cooperative Boss",
           hpColor: "#8a2a2a",
-          showMp: false,
+          showMp,
           showEffectsPlaceholder: true,
           showAggroInBar: true
         })
@@ -78290,7 +84038,8 @@ ${ESTIMATE_HINT}`,
             entity: boss,
             hpColor: onMe ? "#d43838" : "#c42a2a",
             fontSize: "22px",
-            showMp: false,
+            showMp,
+            showPortrait,
             showEffects: true,
             // Name · TTK · … · buffs · aggro · HP% (bare icons, no under-timers).
             effectsBeside: true,
@@ -78300,6 +84049,7 @@ ${ESTIMATE_HINT}`,
             midLabel: bossTtkLabel(boss),
             trailing: getPercent(ratio, 1),
             aggroLabel,
+            aggroCtype: (_b = findEntity(props.entities, boss.target)) == null ? void 0 : _b.ctype,
             aggroHot: onMe,
             hpThresholdMarks: marks.length ? marks : void 0,
             onSelect: (id) => {
@@ -78310,7 +84060,7 @@ ${ESTIMATE_HINT}`,
         )
       );
     }
-    return e("div", { style: STACK_STYLE }, ...rows);
+    return e("div", { style: stackStyle }, ...rows);
   }
 
   // src/ui/frames/AbilityTimelinePanel.ts
@@ -78420,8 +84170,8 @@ ${ESTIMATE_HINT}`,
       () => monsterSprite(mtype, { size: MOB_ICON_SIZE }),
       [mtype]
     );
-    let icon = null;
-    if (html) icon = wrapIconHtml(html);
+    let icon2 = null;
+    if (html) icon2 = wrapIconHtml(html);
     const countBadge = e(
       "span",
       {
@@ -78443,7 +84193,7 @@ ${ESTIMATE_HINT}`,
       },
       `\xD7${count}`
     );
-    if (!icon) {
+    if (!icon2) {
       return e(
         "span",
         {
@@ -78477,7 +84227,7 @@ ${ESTIMATE_HINT}`,
           flexShrink: 0
         }
       },
-      icon,
+      icon2,
       countBadge
     );
   }
@@ -78588,7 +84338,7 @@ ${ESTIMATE_HINT}`,
       nameBlock,
       e("span", { style: trailingStyle }, trailing)
     ) : nameBlock;
-    const chips = e(
+    const chips2 = e(
       "div",
       {
         style: {
@@ -78669,7 +84419,7 @@ ${ESTIMATE_HINT}`,
         }
       },
       vitals,
-      chips
+      chips2
     );
   }
   function ThreatTable(props) {
@@ -79396,7 +85146,7 @@ ${ESTIMATE_HINT}`,
       ),
       sparkSvg(stats.goldSeries)
     );
-    const chips = e(
+    const chips2 = e(
       "div",
       {
         className: "ecu-farm__chips",
@@ -79474,7 +85224,7 @@ ${ESTIMATE_HINT}`,
             )
           )
         ),
-        shown.length ? chips : e(
+        shown.length ? chips2 : e(
           "div",
           {
             className: "ecu-farm__empty",
@@ -80033,7 +85783,7 @@ ${ESTIMATE_HINT}`,
   var BOSS = "#c77dff";
   var TARGET_RING = "#ff9f43";
   var SELECT_RING = "#ffffff";
-  var CROSSHAIR = "rgba(255, 230, 109, 0.35)";
+  var CROSSHAIR2 = "rgba(255, 230, 109, 0.35)";
   var MAX_WALL_STROKES = 3500;
   var PAD3 = 4;
   function makeProjector(extent, width, height, pad3 = PAD3) {
@@ -80191,7 +85941,7 @@ ${ESTIMATE_HINT}`,
     }
     if (typeof opts.focusX === "number" && typeof opts.focusY === "number" && Number.isFinite(opts.focusX + opts.focusY)) {
       const c = project(opts.focusX, opts.focusY);
-      ctx.strokeStyle = CROSSHAIR;
+      ctx.strokeStyle = CROSSHAIR2;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(c.sx - 10, c.sy);
@@ -84872,7 +90622,23 @@ ${ESTIMATE_HINT}`,
   line-height: 16px;
   font-size: 12px;
 }
-` + phoneShellExpandCss("chat", "ecu-chat-shell-expanded", ".ecu-chat");
+` + phoneShellExpandCss("chat", "ecu-chat-shell-expanded", ".ecu-chat") + `
+/* Desktop expand: the chat window, large over the game, until restored. */
+[data-panel="chat"].ecu-chat-shell-wide {
+  position: fixed !important;
+  left: 12vw !important;
+  right: 12vw !important;
+  top: 8vh !important;
+  bottom: 14vh !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  transform: none !important;
+  z-index: 470 !important;
+}
+[data-panel="chat"].ecu-chat-shell-wide .ecu-chat { height: 100%; min-height: 0; }
+`;
   var injected13 = false;
   function ensureChatCss() {
     if (typeof document === "undefined") return;
@@ -85544,6 +91310,11 @@ ${ESTIMATE_HINT}`,
           return;
         }
         shell.classList.remove("ecu-chat-shell-expanded");
+        shell.classList.toggle("ecu-chat-shell-wide", expanded);
+        if (expanded) {
+          shell.setAttribute("data-ecu-suspend-frame-resize", "1");
+          return;
+        }
         shell.removeAttribute("data-ecu-suspend-frame-resize");
         syncPhoneSheetOpenClass();
         const saved = preExpandSizeRef.current;
@@ -85560,7 +91331,7 @@ ${ESTIMATE_HINT}`,
         if (timer) window.clearTimeout(timer);
         const shell = findPanelShell(rootRef.current, "chat");
         if (shell) {
-          shell.classList.remove("ecu-chat-shell-expanded");
+          shell.classList.remove("ecu-chat-shell-expanded", "ecu-chat-shell-wide");
           shell.removeAttribute("data-ecu-suspend-frame-resize");
         }
         syncPhoneSheetOpenClass();
@@ -90500,15 +96271,15 @@ ${ESTIMATE_HINT}`,
     if (!item) {
       mini.textContent = (opts == null ? void 0 : opts.emptyLabel) || "+";
     } else {
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: item.name,
         level: item.level,
         q: item.q,
         p: item.p,
         size: 36
       });
-      mini.appendChild(icon);
+      mini.appendChild(icon2);
       if ((opts == null ? void 0 : opts.showLevel) && item.level != null) {
         const lv = document.createElement("span");
         lv.className = "ecu-upg__mini-lv";
@@ -90537,15 +96308,15 @@ ${ESTIMATE_HINT}`,
   function paintTrialResult(trial, item, nextLevel) {
     trial.result.innerHTML = "";
     trial.result.classList.remove("is-empty");
-    const icon = document.createElement("span");
-    mountItemIcon(icon, {
+    const icon2 = document.createElement("span");
+    mountItemIcon(icon2, {
       name: item.name,
       level: nextLevel,
       q: item.q,
       p: item.p,
       size: 56
     });
-    trial.result.appendChild(icon);
+    trial.result.appendChild(icon2);
     trial.resultLevel.textContent = String(nextLevel);
     trial.result.appendChild(trial.resultLevel);
   }
@@ -90612,13 +96383,13 @@ ${ESTIMATE_HINT}`,
       btn.className = "ecu-upg__tile" + (s.recommended ? " is-rec" : "") + (s.buy ? " is-buy" : "") + (selectedId2 === id ? " is-on" : "");
       btn.disabled = cantAfford;
       btn.title = s.displayName + " \xB7 " + s.name + (s.type === "pscroll" ? " \xB7 stat scroll" : " \xB7 grade " + s.grade) + (s.recommended ? " \xB7 best match" : "") + (s.buy ? " \xB7 buy " + formatBuyGold(s.buyPrice || 0) + "g" + (cantAfford ? " \xB7 not enough gold" : "") : " \xB7 \xD7" + s.q);
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: s.name,
         q: s.buy ? void 0 : s.q,
         size: 40
       });
-      btn.appendChild(icon);
+      btn.appendChild(icon2);
       if (s.buy) {
         const badge = document.createElement("span");
         badge.className = "ecu-upg__tile-badge is-buy";
@@ -90673,13 +96444,13 @@ ${ESTIMATE_HINT}`,
       btn.className = "ecu-upg__tile" + (o.buy ? " is-buy" : "") + (selectedId2 === id ? " is-on" : "");
       btn.disabled = cantAfford;
       btn.title = o.displayName + " \xB7 " + o.name + (o.grade != null ? " \xB7 grade " + o.grade : "") + (o.buy ? " \xB7 buy " + formatBuyGold(o.buyPrice || 0) + "g" + (cantAfford ? " \xB7 not enough gold" : "") : " \xB7 \xD7" + o.q);
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: o.name,
         q: o.buy ? void 0 : o.q,
         size: 40
       });
-      btn.appendChild(icon);
+      btn.appendChild(icon2);
       if (o.buy) {
         const badge = document.createElement("span");
         badge.className = "ecu-upg__tile-badge is-buy";
@@ -90711,15 +96482,15 @@ ${ESTIMATE_HINT}`,
         level: p.level,
         p: p.p != null ? String(p.p) : void 0
       }) + " \xB7 bag slot " + p.slot;
-      const icon = document.createElement("span");
-      mountItemIcon(icon, {
+      const icon2 = document.createElement("span");
+      mountItemIcon(icon2, {
         name: p.name,
         level: p.level,
         q: p.q,
         p: p.p,
         size: 40
       });
-      btn.appendChild(icon);
+      btn.appendChild(icon2);
       btn.addEventListener("click", () => onToggle(p.slot));
       host6.appendChild(btn);
     }
@@ -95344,6 +101115,9 @@ ${ESTIMATE_HINT}`,
           {
             type: "button",
             disabled: busy || inBank,
+            // a theme may draw these four as icons: what each is, and the count for a badge
+            "data-ecu-bag-action": "upgrade",
+            "data-count": inBank ? void 0 : String(shrineCandidates.total),
             title: inBank ? "Cannot upgrade or compound inside the bank \u2014 leave the bank first." : "Available upgrades and compounds in your bag \u2014 click an item to open the shrine dialog.",
             onClick: (ev) => {
               ev.preventDefault();
@@ -95446,6 +101220,7 @@ ${ESTIMATE_HINT}`,
         "button",
         {
           type: "button",
+          "data-ecu-bag-action": "craft",
           title: "Open Crafting Workbench (filter by Bag / Bank mats + Queue)",
           onClick: (ev) => {
             ev.preventDefault();
@@ -95473,6 +101248,7 @@ ${ESTIMATE_HINT}`,
         {
           type: "button",
           disabled: busy,
+          "data-ecu-bag-action": "sort",
           title: "Sort inventory on the watched character (configure rules in Settings \u2192 Bag). Uses swap()/imove \u2014 may take several moves.",
           onClick: (ev) => {
             ev.preventDefault();
@@ -95500,6 +101276,7 @@ ${ESTIMATE_HINT}`,
         {
           type: "button",
           disabled: refreshing,
+          "data-ecu-bag-action": "refresh",
           title: "Reconnect observer for a fresh inventory snapshot. Stock /comm has no lighter inventory refresh \u2014 falls back to re-drawing the local snapshot if reconnect is unavailable.",
           onClick: (ev) => {
             ev.preventDefault();
@@ -106526,9 +112303,9 @@ ${ESTIMATE_HINT}`,
     const { m, selected, selectedIds, toggleCheck, nested, keyPrefix } = opts;
     const unread2 = m.read === false;
     const checked = !!selectedIds[m.id];
-    const chips = [];
+    const chips2 = [];
     if (m.item && m.taken) {
-      chips.push(
+      chips2.push(
         e(
           "span",
           {
@@ -106583,7 +112360,7 @@ ${ESTIMATE_HINT}`,
             },
             mailRowTitle(m)
           ),
-          chips.length ? e("span", { className: "comm-mail__chips" }, ...chips) : null
+          chips2.length ? e("span", { className: "comm-mail__chips" }, ...chips2) : null
         ),
         e("div", { className: "comm-mail__meta", title: meta2 }, meta2)
       ),
@@ -108191,6 +113968,10 @@ ${ESTIMATE_HINT}`,
       frameTarget = resolveTarget(framePlayer);
     }
     const byTarget = deps.combat.byTarget;
+    const targetId = frameTarget ? String(frameTarget.id) : "";
+    if (targetId && activeTheme().hideBossTarget && deps.visible("bossBar") && activeBosses(snap.entities).some((boss) => String(boss.id) === targetId)) {
+      frameTarget = void 0;
+    }
     return [
       panel(
         "players",
@@ -108719,7 +114500,7 @@ ${ESTIMATE_HINT}`,
     const {
       layoutEdit,
       setLayoutEdit,
-      layout,
+      layout: layout2,
       setLayout,
       viewportProfile,
       layoutProfileMode,
@@ -108894,7 +114675,7 @@ ${ESTIMATE_HINT}`,
     });
     meterInstancesForTourRef.current = meters.meterInstances;
     const windowActions = useCommWindowActions({
-      layout,
+      layout: layout2,
       setLayout,
       meters: meters.meterInstances,
       setMeters: meters.setMeterInstances,
@@ -109112,6 +114893,17 @@ ${ESTIMATE_HINT}`,
         root.classList.remove("ecu-phone-layout-edit");
       };
     }, [viewportProfile, layoutEdit]);
+    const [, themeBump] = React.useState(0);
+    React.useEffect(() => {
+      const onSettings = (ev) => {
+        const patch = ev.detail || {};
+        if (patch.theme != null || patch.unitFramePortraits != null) {
+          themeBump((n) => n + 1);
+        }
+      };
+      window.addEventListener("ecu:settings", onSettings);
+      return () => window.removeEventListener("ecu:settings", onSettings);
+    }, []);
     const [layoutGuideActive, setLayoutGuideActive] = React.useState(
       () => isLayoutGuideActive()
     );
@@ -109161,7 +114953,7 @@ ${ESTIMATE_HINT}`,
     const panelDeps = {
       snap,
       layoutEdit,
-      layout,
+      layout: layout2,
       meterInstances: meters.meterInstances,
       getGraphState: windowActions.graphState,
       viewportProfile,
@@ -109378,1094 +115170,6 @@ ${ESTIMATE_HINT}`,
     );
   }
 
-  // src/host/nameplateStyle.ts
-  var STOCK_NAME_BORDER = 7433580;
-  var STOCK_NAME_FILL = 2105119;
-  var NAMEPLATE_FONT_FAMILIES = [
-    "Consolas",
-    "Menlo",
-    "Monaco",
-    "Courier New",
-    "monospace"
-  ];
-  function resolveNameplateFontFamily(profile) {
-    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
-    if (p === "phone") {
-      if (typeof window !== "undefined") {
-        const sz = window.SZ;
-        if (sz && typeof sz.font === "string" && sz.font.trim()) return sz.font;
-      }
-      return "pixel";
-    }
-    const faces = NAMEPLATE_FONT_FAMILIES;
-    const fonts = typeof document !== "undefined" ? document.fonts : void 0;
-    if (fonts && typeof fonts.check === "function") {
-      for (let i = 0; i < faces.length; i++) {
-        const face = faces[i];
-        try {
-          if (fonts.check('12px "' + face + '"') || fonts.check("12px " + face)) {
-            return face;
-          }
-        } catch (e2) {
-        }
-      }
-    }
-    return faces[0] || "Consolas";
-  }
-  function hexLuminance(hex) {
-    const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || "").trim());
-    if (!m) return 1;
-    const n = parseInt(m[1], 16);
-    const toLin = (c) => {
-      const s = c / 255;
-      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-    };
-    const r = toLin(n >> 16 & 255);
-    const g = toLin(n >> 8 & 255);
-    const b = toLin(n & 255);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  }
-  function mixHexTowardBlack(hex, t) {
-    const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || "").trim());
-    if (!m) return "#0a0c12";
-    const n = parseInt(m[1], 16);
-    const amt = Math.max(0, Math.min(1, t));
-    const shade = (c) => Math.round(c * (1 - amt));
-    const r = shade(n >> 16 & 255);
-    const g = shade(n >> 8 & 255);
-    const b = shade(n & 255);
-    const h = (r << 16 | g << 8 | b).toString(16).padStart(6, "0");
-    return "#" + h;
-  }
-  var NAMEPLATE_GHOST_ALPHA_BASE = 0.34;
-  var NAMEPLATE_PHONE_GHOST_ALPHA = 0;
-  function luminanceToNameplateBand(L) {
-    if (!(typeof L === "number") || !Number.isFinite(L)) return "mid";
-    if (L >= 0.42) return "bright";
-    if (L <= 0.2) return "dark";
-    return "mid";
-  }
-  function ghostAlphaForLuminanceBand(band, base = NAMEPLATE_GHOST_ALPHA_BASE) {
-    const b = typeof base === "number" && Number.isFinite(base) ? Math.max(0, Math.min(0.75, base)) : NAMEPLATE_GHOST_ALPHA_BASE;
-    if (band === "bright") return Math.min(0.78, b + 0.2);
-    if (band === "dark") return Math.max(0.22, b - 0.1);
-    return b;
-  }
-  function srgbLuminance(r, g, b) {
-    const toLin = (c) => {
-      const s = Math.max(0, Math.min(255, c)) / 255;
-      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-    };
-    return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
-  }
-  function ghostPlateForClassColor(classHex) {
-    const raw = String(classHex || "").trim() || "#ffffff";
-    const key = raw.charAt(0) === "#" ? raw : "#" + raw;
-    const phone = typeof window !== "undefined" && detectViewportProfile() === "phone";
-    const alpha = phone ? NAMEPLATE_PHONE_GHOST_ALPHA : NAMEPLATE_GHOST_ALPHA_BASE;
-    if (key.toLowerCase() === "#ffffff" || hexLuminance(key) > 0.85) {
-      return { color: 526864, alpha };
-    }
-    const L = hexLuminance(key);
-    const darken = L > 0.4 ? 0.58 : L > 0.3 ? 0.4 : L > 0.2 ? 0.28 : 0.18;
-    const mixed = mixHexTowardBlack(key, darken);
-    const n = parseInt(mixed.slice(1), 16);
-    return { color: n >>> 0, alpha };
-  }
-  function ghostPlateRimForClassColor(classHex) {
-    const raw = String(classHex || "").trim() || "#ffffff";
-    const key = raw.charAt(0) === "#" ? raw : "#" + raw;
-    if (key.toLowerCase() === "#ffffff" || hexLuminance(key) > 0.85) {
-      return { color: 131844, alpha: 0.42 };
-    }
-    const mixed = mixHexTowardBlack(key, 0.72);
-    const n = parseInt(mixed.slice(1), 16);
-    return { color: n >>> 0, alpha: 0.44 };
-  }
-  function softPlateFill(stockColor, classHex) {
-    const c = stockColor >>> 0;
-    if (c === STOCK_NAME_BORDER) {
-      if (detectViewportProfile() === "phone") {
-        return { color: 0, alpha: 0 };
-      }
-      return ghostPlateRimForClassColor(classHex);
-    }
-    if (c === STOCK_NAME_FILL) return ghostPlateForClassColor(classHex);
-    return null;
-  }
-  function isNameBandShape(y, height) {
-    if (!(height > 0) || !(height <= 10)) return false;
-    return y >= 0 && y < 8;
-  }
-  function nameplateFillForClass(_ctype) {
-    return "#ffffff";
-  }
-  function nameplatePlateClassColor(ctype) {
-    return resolveClassColor(ctype, "#ffffff");
-  }
-  function softTextStylePatch(fillColor, profile, dense) {
-    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
-    const phone = p === "phone";
-    const d = typeof dense === "number" && dense > 0 && Number.isFinite(dense) ? Math.max(1, Math.min(6, Math.round(dense))) : 1;
-    if (phone) {
-      return {
-        fontFamily: resolveNameplateFontFamily("phone"),
-        fill: fillColor || "#ffffff",
-        stroke: "#000000",
-        // Stroke-first + shadow for pale sand (no ghost plate).
-        strokeThickness: 5,
-        dropShadow: true,
-        dropShadowColor: "#000000",
-        dropShadowDistance: 1,
-        dropShadowBlur: 0,
-        dropShadowAlpha: 0.9,
-        dropShadowAngle: Math.PI / 4
-      };
-    }
-    return {
-      fontFamily: resolveNameplateFontFamily(p),
-      fill: fillColor || "#ffffff",
-      stroke: "#000000",
-      strokeThickness: 7 * d,
-      dropShadow: true,
-      dropShadowColor: "#000000",
-      dropShadowDistance: 1 * d,
-      dropShadowBlur: 0,
-      dropShadowAlpha: 0.55,
-      dropShadowAngle: Math.PI / 4
-    };
-  }
-  function getGraphicsData(gfx) {
-    if (!gfx) return null;
-    if (gfx.graphicsData && gfx.graphicsData.length) return gfx.graphicsData;
-    const geo = gfx.geometry;
-    if (geo && geo.graphicsData && geo.graphicsData.length) {
-      return geo.graphicsData;
-    }
-    return null;
-  }
-  function readFillColor(d) {
-    if (typeof d.fillColor === "number") return d.fillColor >>> 0;
-    const f = d.fill;
-    if (f && typeof f === "object" && typeof f.color === "number") {
-      return f.color >>> 0;
-    }
-    return null;
-  }
-  function writeFill(d, soft) {
-    if (typeof d.fillColor === "number") {
-      d.fillColor = soft.color;
-      d.fillAlpha = soft.alpha;
-    }
-    const f = d.fill;
-    if (f && typeof f === "object") {
-      f.color = soft.color;
-      f.alpha = soft.alpha;
-    }
-    if (typeof d.lineAlpha === "number") d.lineAlpha = 0;
-  }
-  function bumpGraphicsDirty(gfx) {
-    if (typeof gfx.dirty === "number") gfx.dirty++;
-    if (typeof gfx.clearDirty === "number") gfx.clearDirty++;
-    if (typeof gfx._invalidate === "function") {
-      try {
-        gfx._invalidate();
-      } catch (e2) {
-      }
-    }
-  }
-  function readFillAlpha(d) {
-    if (typeof d.fillAlpha === "number") return d.fillAlpha;
-    if (d.fill && typeof d.fill === "object" && typeof d.fill.alpha === "number") {
-      return d.fill.alpha;
-    }
-    return null;
-  }
-  function setNameBandFillAlpha(gfx, alpha) {
-    const data = getGraphicsData(gfx);
-    if (!data) return 0;
-    const a = Math.max(0, Math.min(0.82, alpha));
-    let changed = 0;
-    for (let i = 0; i < data.length; i++) {
-      const d = data[i];
-      const shape = d.shape;
-      if (!shape) continue;
-      const y = typeof shape.y === "number" ? shape.y : 0;
-      const h = typeof shape.height === "number" ? shape.height : 0;
-      if (!isNameBandShape(y, h)) continue;
-      if (readFillColor(d) == null) continue;
-      const prev = readFillAlpha(d);
-      if (prev != null && Math.abs(prev - a) < 0.01) continue;
-      if (typeof d.fillAlpha === "number") d.fillAlpha = a;
-      const f = d.fill;
-      if (f && typeof f === "object") f.alpha = a;
-      changed++;
-    }
-    if (changed) bumpGraphicsDirty(gfx);
-    return changed;
-  }
-  function ensureNameBandAlphaFloor(gfx, floor = NAMEPLATE_GHOST_ALPHA_BASE) {
-    const data = getGraphicsData(gfx);
-    if (!data) return 0;
-    const a = Math.max(0, Math.min(0.82, floor));
-    let changed = 0;
-    for (let i = 0; i < data.length; i++) {
-      const d = data[i];
-      const shape = d.shape;
-      if (!shape) continue;
-      const y = typeof shape.y === "number" ? shape.y : 0;
-      const h = typeof shape.height === "number" ? shape.height : 0;
-      if (!isNameBandShape(y, h)) continue;
-      if (readFillColor(d) == null) continue;
-      const prev = readFillAlpha(d);
-      if (prev != null && prev >= a - 0.01) continue;
-      if (typeof d.fillAlpha === "number") d.fillAlpha = a;
-      const f = d.fill;
-      if (f && typeof f === "object") f.alpha = a;
-      changed++;
-    }
-    if (changed) bumpGraphicsDirty(gfx);
-    return changed;
-  }
-  function hidePhoneNameplateMeterBars(gfx) {
-    if (detectViewportProfile() !== "phone") return 0;
-    const data = getGraphicsData(gfx);
-    if (!data) return 0;
-    let changed = 0;
-    for (let i = 0; i < data.length; i++) {
-      const d = data[i];
-      if (!d.shape) continue;
-      if (typeof d.lineAlpha === "number" && d.lineAlpha > 0) {
-        d.lineAlpha = 0;
-        changed++;
-      }
-      if (readFillColor(d) == null) continue;
-      const prev = readFillAlpha(d);
-      if (prev != null && prev <= 0.01) continue;
-      writeFill(d, { color: 0, alpha: 0 });
-      changed++;
-    }
-    if (changed) bumpGraphicsDirty(gfx);
-    return changed;
-  }
-  function softenNameBandGraphics(gfx, classHex) {
-    const data = getGraphicsData(gfx);
-    if (!data) return 0;
-    let changed = hidePhoneNameplateMeterBars(gfx);
-    for (let i = 0; i < data.length; i++) {
-      const d = data[i];
-      const shape = d.shape;
-      if (!shape) continue;
-      const y = typeof shape.y === "number" ? shape.y : 0;
-      const h = typeof shape.height === "number" ? shape.height : 0;
-      if (!isNameBandShape(y, h)) continue;
-      const fill = readFillColor(d);
-      if (fill == null) continue;
-      const soft = softPlateFill(fill, classHex);
-      if (!soft) continue;
-      writeFill(d, soft);
-      changed++;
-    }
-    if (changed) bumpGraphicsDirty(gfx);
-    return changed;
-  }
-  function applySoftTextStyle(node, fillColor) {
-    const style = node.style;
-    if (!style || typeof style !== "object") return false;
-    const denseFromStyle = typeof style.__ecuDense === "number" ? style.__ecuDense : 0;
-    const dense = denseFromStyle > 0 ? denseFromStyle : nameplateTextResolution();
-    const patch = softTextStylePatch(fillColor, void 0, dense);
-    const wantFont = String(patch.fontFamily || "Consolas");
-    const curFont = style.fontFamily;
-    const fontOk = curFont === wantFont || Array.isArray(curFont) && curFont[0] === wantFont;
-    const already = !!style.__ecuSoft;
-    const strokeOk = style.strokeThickness === patch.strokeThickness;
-    const shadowOk = style.dropShadow === !!patch.dropShadow;
-    if (already && fontOk && strokeOk && shadowOk) return false;
-    style.fontFamily = wantFont;
-    style.fill = patch.fill;
-    style.stroke = patch.stroke;
-    style.strokeThickness = patch.strokeThickness;
-    style.dropShadow = patch.dropShadow;
-    style.dropShadowColor = patch.dropShadowColor;
-    style.dropShadowDistance = patch.dropShadowDistance;
-    style.dropShadowBlur = patch.dropShadowBlur;
-    style.dropShadowAlpha = patch.dropShadowAlpha;
-    style.dropShadowAngle = patch.dropShadowAngle;
-    style.__ecuSoft = true;
-    if (typeof node.updateText === "function") {
-      try {
-        node.updateText();
-      } catch (e2) {
-        node.dirty = true;
-      }
-    } else {
-      node.dirty = true;
-    }
-    return true;
-  }
-  function looksLikeText(node) {
-    return typeof node.text === "string" && node.style != null || typeof node.updateText === "function" || typeof node.resolution === "number";
-  }
-  function looksLikeGraphics(node) {
-    if (!node || typeof node !== "object") return false;
-    const n = node;
-    return !!(n.graphicsData && n.graphicsData.length || n.geometry && n.geometry.graphicsData && n.geometry.graphicsData.length);
-  }
-  var NAMEPLATE_BAND_PAD = 1;
-  var NAMEPLATE_BAND_GROW_MAX = 4;
-  function nameBandGrowUp(fillH, textH, pad3 = NAMEPLATE_BAND_PAD) {
-    const need = textH + 2 * pad3;
-    if (!(fillH > 0) || !(textH > 0)) return 0;
-    if (textH > fillH + NAMEPLATE_BAND_GROW_MAX + 2) return 0;
-    return Math.min(
-      NAMEPLATE_BAND_GROW_MAX,
-      Math.max(0, Math.ceil(need - fillH))
-    );
-  }
-  function nameBandTextY(fillY, fillH, textH) {
-    return fillY + (fillH - textH) / 2;
-  }
-  function textVisualHeight(node) {
-    const scaleY = Math.abs(
-      node.scale && typeof node.scale.y === "number" ? node.scale.y : 0
-    );
-    if (typeof node.height === "number" && node.height > 0 && node.height <= 20) {
-      return node.height;
-    }
-    if (typeof node.getLocalBounds === "function") {
-      try {
-        const b = node.getLocalBounds();
-        if (b && typeof b.height === "number" && b.height > 0) {
-          const local = b.height;
-          const sy = scaleY > 0 ? scaleY : 0.125;
-          return local > 20 ? local * sy : local;
-        }
-      } catch (e2) {
-      }
-    }
-    if (typeof node.height === "number" && node.height > 0) {
-      const sy = scaleY > 0 ? scaleY : 0.125;
-      return node.height > 20 ? node.height * sy : node.height;
-    }
-    return 0;
-  }
-  function isNameBandGeom(y, height) {
-    if (!(height > 0) || height > 14) return false;
-    const bottom = y + height;
-    return bottom > 0 && bottom <= 12 && y < 8;
-  }
-  function fitNameTextInGhostBand(plate) {
-    if (!plate || plate.__ecuNamepad) return false;
-    const data = getGraphicsData(plate);
-    if (!data) return false;
-    let tallestH = 0;
-    for (let i = 0; i < data.length; i++) {
-      const shape = data[i].shape;
-      if (!shape) continue;
-      const y = typeof shape.y === "number" ? shape.y : 0;
-      const h = typeof shape.height === "number" ? shape.height : 0;
-      if (!isNameBandGeom(y, h)) continue;
-      if (h > tallestH) tallestH = h;
-    }
-    let fill = null;
-    for (let i = 0; i < data.length; i++) {
-      const d = data[i];
-      const shape = d.shape;
-      if (!shape) continue;
-      const y = typeof shape.y === "number" ? shape.y : 0;
-      const h = typeof shape.height === "number" ? shape.height : 0;
-      if (!isNameBandGeom(y, h)) continue;
-      if (tallestH > 0 && h >= tallestH) continue;
-      if (h < 5) continue;
-      fill = d;
-      break;
-    }
-    if (!fill || !fill.shape) return false;
-    const kids = plate.children || [];
-    let maxTextH = 0;
-    const texts = [];
-    for (let i = 0; i < kids.length; i++) {
-      const kid = kids[i];
-      if (!looksLikeText(kid)) continue;
-      const ky = typeof kid.y === "number" ? kid.y : 0;
-      if (ky < -2 || ky > 6) continue;
-      const th2 = textVisualHeight(kid);
-      if (th2 > maxTextH) maxTextH = th2;
-      texts.push(kid);
-    }
-    if (!texts.length || !(maxTextH > 0)) return false;
-    const fillY0 = typeof fill.shape.y === "number" ? fill.shape.y : 1;
-    const fillH0 = typeof fill.shape.height === "number" ? fill.shape.height : 7;
-    const grow = nameBandGrowUp(fillH0, maxTextH);
-    if (grow > 0) {
-      for (let i = 0; i < data.length; i++) {
-        const shape = data[i].shape;
-        if (!shape) continue;
-        const y = typeof shape.y === "number" ? shape.y : 0;
-        const h = typeof shape.height === "number" ? shape.height : 0;
-        if (!isNameBandGeom(y, h)) continue;
-        shape.y = y - grow;
-        shape.height = h + grow;
-      }
-      if (typeof plate.dirty === "number") plate.dirty++;
-      if (typeof plate.clearDirty === "number") plate.clearDirty++;
-      if (typeof plate._invalidate === "function") {
-        try {
-          plate._invalidate();
-        } catch (e2) {
-        }
-      }
-    }
-    const fillY = typeof fill.shape.y === "number" ? fill.shape.y : fillY0 - grow;
-    const fillH = typeof fill.shape.height === "number" ? fill.shape.height : fillH0 + grow;
-    for (let i = 0; i < texts.length; i++) {
-      const th2 = textVisualHeight(texts[i]);
-      if (!(th2 > 0)) continue;
-      texts[i].y = nameBandTextY(fillY, fillH, th2);
-    }
-    plate.__ecuNamepad = true;
-    return true;
-  }
-  function beautifyNameTag(root, options) {
-    if (!root) return;
-    const plateClass = nameplatePlateClassColor(options && options.ctype);
-    const textFill = nameplateFillForClass(options && options.ctype);
-    const plateDone = !!root.__ecuNameplateStyled;
-    root.__ecuNameplateStyled = true;
-    const visit = (node) => {
-      if (!node) return;
-      if (looksLikeGraphics(node)) {
-        if (!plateDone) softenNameBandGraphics(node, plateClass);
-        else {
-          const phoneFloor = detectViewportProfile() === "phone" ? NAMEPLATE_PHONE_GHOST_ALPHA : NAMEPLATE_GHOST_ALPHA_BASE;
-          ensureNameBandAlphaFloor(node, phoneFloor);
-        }
-      }
-      if (looksLikeText(node)) applySoftTextStyle(node, textFill);
-      if (looksLikeGraphics(node) && detectViewportProfile() !== "phone") {
-        fitNameTextInGhostBand(node);
-      }
-      const kids = node.children;
-      if (!kids || !kids.length) return;
-      for (let i = 0; i < kids.length; i++) visit(kids[i]);
-    };
-    visit(root);
-  }
-
-  // src/host/nameplateContrast.ts
-  var SAMPLE_MS = 300;
-  var TINY_W = 64;
-  var TINY_H = 36;
-  var BLACK_FAILS_BEFORE_DISABLE = 4;
-  var MAX_PLATES_PER_TICK = 12;
-  var installed11 = false;
-  var timerId = null;
-  var tiny = null;
-  var tinyCtx = null;
-  var sampleDisabled = false;
-  var blackFails = 0;
-  var cursor = 0;
-  function rendererView2() {
-    const renderer = window.renderer;
-    const view = renderer && renderer.view;
-    if (!view) return null;
-    if (typeof view.getContext === "function") {
-      return view;
-    }
-    return null;
-  }
-  function ensureTiny() {
-    if (tinyCtx) return tinyCtx;
-    if (typeof document === "undefined") return null;
-    tiny = document.createElement("canvas");
-    tiny.width = TINY_W;
-    tiny.height = TINY_H;
-    tinyCtx = tiny.getContext("2d", { willReadFrequently: true });
-    return tinyCtx;
-  }
-  function looksLikeGraphics2(node) {
-    if (!node) return false;
-    const g = node;
-    return !!(g.graphicsData || g.geometry && g.geometry.graphicsData);
-  }
-  function applyBandToPlate(root, band) {
-    if (root.__ecuNameplateLumBand === band) return;
-    const base = detectViewportProfile() === "phone" ? NAMEPLATE_PHONE_GHOST_ALPHA : NAMEPLATE_GHOST_ALPHA_BASE;
-    const alpha = ghostAlphaForLuminanceBand(band, base);
-    let touched = 0;
-    const visit = (node) => {
-      if (!node) return;
-      if (looksLikeGraphics2(node)) {
-        touched += setNameBandFillAlpha(
-          node,
-          alpha
-        );
-      }
-      const kids = node.children;
-      if (!kids || !kids.length) return;
-      for (let i = 0; i < kids.length; i++) visit(kids[i]);
-    };
-    visit(root);
-    if (touched > 0) root.__ecuNameplateLumBand = band;
-  }
-  function plateWorldSamplePoint(root) {
-    if (typeof root.getBounds !== "function") return null;
-    try {
-      const b = root.getBounds();
-      if (!b) return null;
-      const w = Number(b.width);
-      const h = Number(b.height);
-      const x = Number(b.x);
-      const y = Number(b.y);
-      if (![w, h, x, y].every((n) => Number.isFinite(n))) return null;
-      if (!(w > 0) || !(h > 0)) return null;
-      return { x: x + w * 0.5, y: y + h + 3 };
-    } catch (e2) {
-      return null;
-    }
-  }
-  function sampleBandAtCanvasPx(ctx, canvasX, canvasY, viewW, viewH, tinyW = TINY_W, tinyH = TINY_H) {
-    if (!(viewW > 0) || !(viewH > 0)) return null;
-    const tw = Math.max(1, tinyW | 0);
-    const th2 = Math.max(1, tinyH | 0);
-    const tx = Math.max(
-      0,
-      Math.min(tw - 1, Math.floor(canvasX / viewW * tw))
-    );
-    const ty = Math.max(
-      0,
-      Math.min(th2 - 1, Math.floor(canvasY / viewH * th2))
-    );
-    let data;
-    try {
-      data = ctx.getImageData(tx, ty, 1, 1);
-    } catch (e2) {
-      return null;
-    }
-    const r = data.data[0];
-    const g = data.data[1];
-    const b = data.data[2];
-    if (r === 0 && g === 0 && b === 0) {
-      blackFails++;
-      if (blackFails >= BLACK_FAILS_BEFORE_DISABLE) sampleDisabled = true;
-      return null;
-    }
-    blackFails = 0;
-    return luminanceToNameplateBand(srgbLuminance(r, g, b));
-  }
-  function collectPlates() {
-    const out = [];
-    const push = (ent) => {
-      if (!ent || !ent.name_tag) return;
-      if (ent.visible === false) return;
-      const tag = ent.name_tag;
-      if (tag.visible === false || tag.worldVisible === false) return;
-      if (!tag.__ecuNameplateStyled) return;
-      out.push(tag);
-    };
-    const w = window;
-    push(w.character);
-    push(w.observing);
-    const ents = w.entities;
-    if (ents) {
-      for (const id in ents) {
-        if (!Object.prototype.hasOwnProperty.call(ents, id)) continue;
-        push(ents[id]);
-      }
-    }
-    return out;
-  }
-  function tickNameplateContrast(opts) {
-    if (sampleDisabled) return;
-    if (detectViewportProfile() === "phone") return;
-    const view = opts && opts.view !== void 0 ? opts.view : rendererView2();
-    if (!view) return;
-    const ctx = opts && opts.ctx ? opts.ctx : ensureTiny();
-    if (!ctx) return;
-    const viewW = typeof view.width === "number" && view.width > 0 ? view.width : view.clientWidth || 0;
-    const viewH = typeof view.height === "number" && view.height > 0 ? view.height : view.clientHeight || 0;
-    if (!(viewW > 0) || !(viewH > 0)) return;
-    const dest = ctx.canvas;
-    const dw = dest && typeof dest.width === "number" && dest.width > 0 ? dest.width : TINY_W;
-    const dh = dest && typeof dest.height === "number" && dest.height > 0 ? dest.height : TINY_H;
-    try {
-      ctx.clearRect(0, 0, dw, dh);
-      ctx.drawImage(view, 0, 0, dw, dh);
-    } catch (e2) {
-      blackFails++;
-      if (blackFails >= BLACK_FAILS_BEFORE_DISABLE) sampleDisabled = true;
-      return;
-    }
-    const plates = collectPlates();
-    if (!plates.length) return;
-    if (cursor >= plates.length) cursor = 0;
-    const n = Math.min(MAX_PLATES_PER_TICK, plates.length);
-    for (let i = 0; i < n; i++) {
-      const plate = plates[(cursor + i) % plates.length];
-      const mid = plateWorldSamplePoint(plate);
-      if (!mid) continue;
-      const cssW = view.clientWidth || viewW;
-      const cssH = view.clientHeight || viewH;
-      const sx = cssW > 0 ? mid.x / cssW * viewW : mid.x;
-      const sy = cssH > 0 ? mid.y / cssH * viewH : mid.y;
-      const band = sampleBandAtCanvasPx(ctx, sx, sy, viewW, viewH, dw, dh);
-      if (!band) continue;
-      applyBandToPlate(plate, band);
-    }
-    cursor = (cursor + n) % Math.max(1, plates.length);
-  }
-  function installNameplateContrast() {
-    if (installed11) return;
-    installed11 = true;
-    if (typeof window === "undefined") return;
-    timerId = window.setInterval(() => {
-      try {
-        tickNameplateContrast();
-      } catch (err) {
-        console.error("[ecu] nameplateContrast", err);
-      }
-    }, SAMPLE_MS);
-  }
-
-  // src/host/nameplateSharpness.ts
-  function nameplatePhoneBoost(profile) {
-    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
-    if (p === "phone") return 1;
-    if (p === "tablet") return 1.1;
-    return 0.95;
-  }
-  function resolveNameplateCtype(ent) {
-    if (!ent) return void 0;
-    const kind = ent.type != null ? String(ent.type).toLowerCase() : "";
-    if (kind === "monster" || kind === "npc") return void 0;
-    if (ent.mtype != null && String(ent.mtype) && kind !== "character") {
-      if (!isPlayerClass(ent.ctype)) return void 0;
-    }
-    const id = ent.id != null && String(ent.id) ? String(ent.id) : ent.name != null && String(ent.name) ? String(ent.name) : void 0;
-    if (id) {
-      const probe = { id, ctype: ent.ctype };
-      const resolved = resolvePlayerCtype(id, probe);
-      if (resolved) return resolved;
-    }
-    return isPlayerClass(ent.ctype) ? String(ent.ctype).trim().toLowerCase() : void 0;
-  }
-  function scaleModes() {
-    const PIXI = window.PIXI;
-    if (!PIXI || !PIXI.SCALE_MODES) return { nearest: null, linear: null };
-    const nearest = PIXI.SCALE_MODES.NEAREST;
-    const linear = PIXI.SCALE_MODES.LINEAR;
-    return {
-      nearest: typeof nearest === "number" ? nearest : null,
-      linear: typeof linear === "number" ? linear : null
-    };
-  }
-  function looksLikePixiText(node) {
-    return typeof node.resolution === "number" || typeof node.text === "string" && node.style != null || typeof node.updateText === "function";
-  }
-  function setNodeScale(node, sx, sy) {
-    const sc = node.scale;
-    if (!sc) {
-      const PIXI = window.PIXI;
-      if (PIXI && typeof PIXI.Point === "function") {
-        node.scale = new PIXI.Point(sx, sy);
-      } else {
-        node.scale = { x: sx, y: sy };
-      }
-      return;
-    }
-    if (typeof sc.set === "function") {
-      sc.set(sx, sy);
-      return;
-    }
-    sc.x = sx;
-    sc.y = sy;
-  }
-  function setNodePivot(node, px, py) {
-    const pv = node.pivot;
-    if (!pv) {
-      const PIXI = window.PIXI;
-      if (PIXI && typeof PIXI.Point === "function") {
-        node.pivot = new PIXI.Point(px, py);
-      } else {
-        node.pivot = { x: px, y: py };
-      }
-      return;
-    }
-    if (typeof pv.set === "function") {
-      pv.set(px, py);
-      return;
-    }
-    pv.x = px;
-    pv.y = py;
-  }
-  var NAMEPLATE_PHONE_MIN_SCALE = 2;
-  var NAMEPLATE_PHONE_MAX_SCALE = 5;
-  var NAMEPLATE_DESKTOP_MIN_ZOOM_OUT_SCALE = 1;
-  var NAMEPLATE_DESKTOP_MAX_SCALE = 4;
-  function desktopNameplateZoomOutRaw(fov, boost) {
-    const f = fov > 0 && Number.isFinite(fov) ? fov : 1;
-    const b = boost > 0 && Number.isFinite(boost) ? boost : 1;
-    if (f <= 2) return Math.max(1 / 3, f * 0.75 * b);
-    if (f <= 3) return Math.max(1 / 3, (1.5 + (f - 2) * 1.05) * b);
-    return Math.max(1 / 3, (2.55 + (f - 3) * 0.2) * b);
-  }
-  var NAMEPLATE_STOCK_FONT_SIZE = 64;
-  var NAMEPLATE_STOCK_TEXT_SCALE = 0.125;
-  function snapNameplateScreenScale(raw, profile) {
-    if (!(typeof raw === "number") || !Number.isFinite(raw)) return 1;
-    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
-    if (p === "phone") {
-      return Math.max(1, Math.min(8, Math.round(raw)));
-    }
-    return Math.max(1, Math.min(8, Math.round(raw * 2) / 2));
-  }
-  function nameplateScreenScale(fov, profile) {
-    const f = typeof fov === "number" && fov > 0 ? fov : readAppliedWorldFov() || 1;
-    const p = profile || (typeof window !== "undefined" ? detectViewportProfile() : "desktop");
-    const boost = nameplatePhoneBoost(p);
-    if (f < 1) {
-      const grow = snapNameplateScreenScale(1 / f, p);
-      if (p === "phone") {
-        return 1;
-      }
-      return Math.min(3, Math.max(1, grow));
-    }
-    if (p === "phone") {
-      const eased = f <= 2 ? f : 2 + (f - 2) * 0.55;
-      let s2 = snapNameplateScreenScale(
-        Math.max(1 / 3, Math.min(8, eased * boost)),
-        p
-      );
-      s2 = Math.max(NAMEPLATE_PHONE_MIN_SCALE, s2);
-      if (f <= 2) s2 = Math.min(NAMEPLATE_PHONE_MIN_SCALE, s2);
-      return Math.min(NAMEPLATE_PHONE_MAX_SCALE, s2);
-    }
-    if (p === "tablet") {
-      const eased = f <= 2 ? f : 2 + (f - 2) * 0.55;
-      let s2 = snapNameplateScreenScale(
-        Math.max(1 / 3, Math.min(8, eased * boost)),
-        p
-      );
-      if (f >= 1.25) s2 = Math.max(2, s2);
-      return Math.min(4, s2);
-    }
-    let s = snapNameplateScreenScale(desktopNameplateZoomOutRaw(f, boost), p);
-    if (f >= 1.5) s = Math.max(NAMEPLATE_DESKTOP_MIN_ZOOM_OUT_SCALE, s);
-    return Math.min(NAMEPLATE_DESKTOP_MAX_SCALE, s);
-  }
-  function applyNameplateGlyphDenseness(node, dense) {
-    const d = Math.max(1, Math.min(6, Math.round(dense)));
-    const style = node.style;
-    if (!style || typeof style !== "object") return false;
-    const wantFont = NAMEPLATE_STOCK_FONT_SIZE * d;
-    const wantScale = NAMEPLATE_STOCK_TEXT_SCALE / d;
-    if (style.__ecuDense === d && style.fontSize === wantFont) {
-      return false;
-    }
-    style.fontSize = wantFont;
-    style.__ecuDense = d;
-    if (style.__ecuSoft) style.__ecuSoft = false;
-    setNodeScale(node, wantScale, wantScale);
-    if (typeof node.updateText === "function") {
-      try {
-        node.updateText();
-      } catch (e2) {
-        node.dirty = true;
-      }
-    } else {
-      node.dirty = true;
-    }
-    return true;
-  }
-  function nameplateAttachPoint(bounds) {
-    return {
-      x: bounds.x + bounds.width / 2,
-      y: bounds.y + bounds.height
-    };
-  }
-  var PHONE_PLATE_ORDER = ["Preview", "Brick", "Ember"];
-  function phonePlateIndex(ownerId) {
-    if (!ownerId) return 0;
-    const i = PHONE_PLATE_ORDER.indexOf(ownerId);
-    if (i >= 0) return i;
-    let h = 0;
-    for (let n = 0; n < ownerId.length; n++) {
-      h = (h + ownerId.charCodeAt(n) * (n + 1)) % 3;
-    }
-    return h;
-  }
-  function nameplatePhoneStaggerY(ownerId) {
-    const i = phonePlateIndex(ownerId);
-    if (i === 0) return -18;
-    if (i === 1) return 0;
-    return 6;
-  }
-  function nameplatePhoneStaggerX(_ownerId) {
-    return 0;
-  }
-  function nameplatePivotPosition(stockX, stockY, attachX, attachY) {
-    return { x: stockX + attachX, y: stockY + attachY };
-  }
-  function readLocalBounds(root) {
-    if (typeof root.updateTransform === "function") {
-      try {
-        root.updateTransform();
-      } catch (e2) {
-      }
-    }
-    const kids = root.children;
-    if (kids && kids.length) {
-      const c = kids[0];
-      const cx = typeof c.x === "number" ? c.x : 0;
-      const cy = typeof c.y === "number" ? c.y : 0;
-      let bx = 0;
-      let by = 0;
-      let bw = 32;
-      let bh = 9;
-      if (typeof c.getLocalBounds === "function") {
-        try {
-          if (typeof c.updateTransform === "function") c.updateTransform();
-          const b = c.getLocalBounds();
-          if (b && Number.isFinite(b.height) && b.height > 0) {
-            bx = b.x;
-            by = b.y;
-            bw = b.width;
-            bh = b.height;
-            return { x: cx + bx, y: cy + by, width: bw, height: bh };
-          }
-        } catch (e2) {
-        }
-      }
-      if (typeof c.height === "number" && c.height > 0) {
-        bw = typeof c.width === "number" && c.width > 0 ? c.width : bw;
-        bh = c.height;
-      }
-      return { x: cx + bx, y: cy + by, width: bw, height: bh };
-    }
-    if (typeof root.getLocalBounds === "function") {
-      try {
-        const b = root.getLocalBounds();
-        if (b && Number.isFinite(b.y) && Number.isFinite(b.height) && b.height > 0) {
-          return b;
-        }
-      } catch (e2) {
-      }
-    }
-    return null;
-  }
-  function applyNameplateScreenScale(root, screen) {
-    const stockX = typeof root.__ecuNameplateStockX === "number" ? root.__ecuNameplateStockX : typeof root.x === "number" ? root.x : 0;
-    const stockY = typeof root.__ecuNameplateStockY === "number" ? root.__ecuNameplateStockY : typeof root.y === "number" ? root.y : 0;
-    root.__ecuNameplateStockX = stockX;
-    root.__ecuNameplateStockY = stockY;
-    setNodeScale(root, 1, 1);
-    setNodePivot(root, 0, 0);
-    root.x = stockX;
-    root.y = stockY;
-    const phone = typeof window !== "undefined" && detectViewportProfile() === "phone";
-    const staggerY = phone ? nameplatePhoneStaggerY(root.__ecuNameplateOwnerId) : 0;
-    const staggerX = phone ? nameplatePhoneStaggerX(root.__ecuNameplateOwnerId) : 0;
-    if (screen === 1) {
-      root.x = stockX + staggerX;
-      root.y = stockY + staggerY;
-      return true;
-    }
-    const bounds = readLocalBounds(root);
-    if (!bounds) {
-      return false;
-    }
-    const attach = nameplateAttachPoint(bounds);
-    const pos = nameplatePivotPosition(stockX, stockY, attach.x, attach.y);
-    setNodePivot(root, attach.x, attach.y);
-    root.x = pos.x + staggerX;
-    root.y = pos.y + staggerY;
-    setNodeScale(root, screen, screen);
-    return true;
-  }
-  function sharpenNameTagTextures(root, fov, ctype) {
-    if (!root) return;
-    const appliedFov2 = typeof fov === "number" && fov > 0 ? fov : readAppliedWorldFov();
-    const screen = nameplateScreenScale(appliedFov2);
-    const modes = scaleModes();
-    const res = nameplateTextResolution(appliedFov2);
-    if (ctype != null && String(ctype).trim()) {
-      root.__ecuNameplateCtype = String(ctype);
-    }
-    const profile = detectViewportProfile();
-    const phonePixel = profile === "phone";
-    const curSx = root.scale && typeof root.scale.x === "number" ? root.scale.x : NaN;
-    if (phonePixel || root.__ecuNameplateFov !== appliedFov2 || !(curSx === screen)) {
-      const ok = applyNameplateScreenScale(root, screen);
-      if (ok) root.__ecuNameplateFov = appliedFov2;
-    }
-    const visit = (node) => {
-      if (!node) return;
-      const isText = looksLikePixiText(node);
-      if (typeof node.roundPixels !== "undefined") {
-        node.roundPixels = phonePixel ? true : !isText;
-      }
-      const bt = node.texture && node.texture.baseTexture;
-      if (bt) {
-        if (isText) {
-          const mode = phonePixel ? modes.nearest : modes.linear;
-          if (mode != null) bt.scaleMode = mode;
-        } else if (modes.nearest != null) {
-          bt.scaleMode = modes.nearest;
-        }
-      }
-      if (isText) {
-        if (typeof node.resolution === "number" && node.resolution !== res) {
-          node.resolution = res;
-        } else if (typeof node.resolution !== "number") {
-          try {
-            node.resolution = res;
-          } catch (e2) {
-          }
-        }
-        if (!phonePixel) applyNameplateGlyphDenseness(node, res);
-        const bt2 = node.texture && node.texture.baseTexture;
-        if (bt2) {
-          const mode = phonePixel ? modes.nearest : modes.linear;
-          if (mode != null) bt2.scaleMode = mode;
-        }
-      }
-      const kids = node.children;
-      if (!kids || !kids.length) return;
-      for (let i = 0; i < kids.length; i++) visit(kids[i]);
-    };
-    visit(root);
-    beautifyNameTag(root, { ctype: root.__ecuNameplateCtype || ctype });
-    if (phonePixel && modes.nearest != null) {
-      const forceNearest = (node) => {
-        if (!node) return;
-        if (looksLikePixiText(node)) {
-          const bt = node.texture && node.texture.baseTexture;
-          if (bt) bt.scaleMode = modes.nearest;
-          if (typeof node.roundPixels !== "undefined") node.roundPixels = true;
-        }
-        const kids = node.children;
-        if (!kids) return;
-        for (let i = 0; i < kids.length; i++) forceNearest(kids[i]);
-      };
-      forceNearest(root);
-    }
-  }
-  function bustNameTagCaches() {
-    const bump = (ent) => {
-      if (!ent) return;
-      ent.ntag_cache = null;
-      if (ent.name_tag) {
-        if (typeof ent.name_tag.__ecuNameplateStockY === "number") {
-          setNodeScale(ent.name_tag, 1, 1);
-          setNodePivot(ent.name_tag, 0, 0);
-          ent.name_tag.x = typeof ent.name_tag.__ecuNameplateStockX === "number" ? ent.name_tag.__ecuNameplateStockX : 0;
-          ent.name_tag.y = ent.name_tag.__ecuNameplateStockY;
-        }
-        ent.name_tag.__ecuNameplateFov = void 0;
-        ent.name_tag.__ecuNameplateStockX = void 0;
-        ent.name_tag.__ecuNameplateStockY = void 0;
-        ent.name_tag.__ecuNameplateStyled = void 0;
-        ent.name_tag.__ecuNameplateCtype = void 0;
-        const kids = ent.name_tag.children;
-        if (kids) {
-          for (let i = 0; i < kids.length; i++) {
-            const k = kids[i];
-            if (k) k.__ecuNamepad = void 0;
-          }
-        }
-      }
-    };
-    const w = window;
-    bump(w.character);
-    bump(w.observing);
-    const ents = w.entities;
-    if (!ents) return;
-    for (const id in ents) {
-      if (!Object.prototype.hasOwnProperty.call(ents, id)) continue;
-      bump(ents[id]);
-    }
-  }
-  function resyncNameplateScales(fov) {
-    const f = typeof fov === "number" && fov > 0 ? fov : readAppliedWorldFov();
-    const touch = (ent) => {
-      if (!ent || !ent.name_tag) return;
-      const oid = ent.id != null && String(ent.id) ? String(ent.id) : ent.name != null && String(ent.name) ? String(ent.name) : void 0;
-      if (oid) ent.name_tag.__ecuNameplateOwnerId = oid;
-      sharpenNameTagTextures(ent.name_tag, f, resolveNameplateCtype(ent));
-    };
-    const w = window;
-    touch(w.character);
-    touch(w.observing);
-    const ents = w.entities;
-    if (!ents) return;
-    for (const id in ents) {
-      if (!Object.prototype.hasOwnProperty.call(ents, id)) continue;
-      touch(ents[id]);
-    }
-  }
-  function wrapAddNameTag() {
-    const w = window;
-    if (typeof w.__ecuAddNameTag === "function") return true;
-    if (typeof w.add_name_tag !== "function") return false;
-    const orig = w.add_name_tag;
-    const wrapped = function(element) {
-      const sz = w.SZ;
-      const prevFont = sz && sz.font;
-      if (sz) sz.font = resolveNameplateFontFamily();
-      try {
-        orig.call(this, element);
-      } finally {
-        if (sz) sz.font = prevFont;
-      }
-      if (element && element.name_tag) {
-        const oid = element.id != null && String(element.id) ? String(element.id) : element.name != null && String(element.name) ? String(element.name) : void 0;
-        if (oid) element.name_tag.__ecuNameplateOwnerId = oid;
-        sharpenNameTagTextures(
-          element.name_tag,
-          void 0,
-          resolveNameplateCtype(element)
-        );
-      }
-    };
-    w.__ecuAddNameTag = wrapped;
-    w.add_name_tag = wrapped;
-    return true;
-  }
-  var installed12 = false;
-  function installNameplateSharpness() {
-    if (installed12) return;
-    installed12 = true;
-    window.__ecuBustNameTags = bustNameTagCaches;
-    let fovResyncRaf = null;
-    let pendingFov;
-    onWorldFovApplied((fov) => {
-      pendingFov = fov;
-      if (fovResyncRaf != null) return;
-      fovResyncRaf = window.requestAnimationFrame(() => {
-        fovResyncRaf = null;
-        const f = pendingFov;
-        pendingFov = void 0;
-        bustNameTagCaches();
-        resyncNameplateScales(f);
-      });
-    });
-    installNameplateContrast();
-    const kick = () => {
-      if (!wrapAddNameTag()) return false;
-      bustNameTagCaches();
-      resyncNameplateScales();
-      return true;
-    };
-    if (kick()) return;
-    const started2 = Date.now();
-    const id = window.setInterval(() => {
-      if (kick() || Date.now() - started2 > 3e4) {
-        window.clearInterval(id);
-      }
-    }, 250);
-  }
-
   // src/host/gameFpsCap.ts
   var WRAP_MARK = "__ecuGameFpsCapWrap";
   var FPS_WINDOW_MS = 1e3;
@@ -110479,6 +115183,8 @@ ${ESTIMATE_HINT}`,
   };
   var nextDueMs = 0;
   var skipScheduled = false;
+  var drawFramePending = false;
+  var pendingDrawId = 0;
   var pollId2 = null;
   var reassertId2 = null;
   var statsRuns = 0;
@@ -110606,11 +115312,15 @@ ${ESTIMATE_HINT}`,
     nativeRaf = nativeRafRaw.bind(window);
     rafPatched = true;
     window.requestAnimationFrame = function ecuFpsCapRaf(cb) {
-      if (stockDraw && typeof cb === "function" && cb === stockDraw) {
-        return nativeRaf(function ecuFpsCapTick(time) {
+      if (stockDraw && typeof cb === "function" && (cb === stockDraw || cb === wrappedDraw)) {
+        if (drawFramePending) return pendingDrawId;
+        drawFramePending = true;
+        pendingDrawId = nativeRaf(function ecuFpsCapTick(time) {
           void time;
+          drawFramePending = false;
           runStockDraw(host3(), []);
         });
+        return pendingDrawId;
       }
       return nativeRaf(cb);
     };
@@ -110624,6 +115334,7 @@ ${ESTIMATE_HINT}`,
     nativeRafRaw = null;
     nativeCancelRaw = null;
     skipScheduled = false;
+    drawFramePending = false;
   }
   function captureStockIfNeeded(w) {
     if (typeof w.draw !== "function") return false;
@@ -110650,7 +115361,7 @@ ${ESTIMATE_HINT}`,
     nextDueMs = 0;
     applyCap(host3());
     if (needsCap()) ensureCoverObserver();
-    if (needsCap() && nativeRaf && !skipScheduled) {
+    if (needsCap() && nativeRaf && !skipScheduled && !drawFramePending) {
       scheduleSkipRetry(0);
     }
   }
@@ -110936,6 +115647,17 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/lib/combatTextSynth.ts
+  function aoePackKey(data, opts = { cleave: true, splash: true }) {
+    var _a;
+    if (!data || data.hid == null || data.hid === "") return null;
+    const cleave = !!data.aoe || String((_a = data.source) != null ? _a : "") === "cleave";
+    if (cleave && !opts.cleave) return null;
+    if (data.splash && !opts.splash) return null;
+    const hid = String(data.hid);
+    if (cleave) return hid;
+    if (opts.volley && !data.splash) return hid + ":" + String(data.source);
+    return data.pid != null && data.pid !== "" ? hid + ":" + String(data.pid) : null;
+  }
   function positiveInt(raw) {
     const n = Math.abs(Number(raw));
     if (!Number.isFinite(n) || n <= 0) return 0;
@@ -110985,8 +115707,8 @@ ${ESTIMATE_HINT}`,
       out.push({
         targetId: actorId,
         text: "+" + life,
-        color: "heal",
-        kind: "heal"
+        color: "lifesteal",
+        kind: "lifesteal"
       });
     }
     const mana = positiveInt(data.manasteal);
@@ -111002,27 +115724,38 @@ ${ESTIMATE_HINT}`,
   }
 
   // src/lib/floatTextMotion.ts
-  var FLOAT_STACK_GAP_WORLD = 14;
-  var FLOAT_STACK_RADIUS_WORLD = 22;
   var FLOAT_JITTER_RANGE = 28;
   var FLOAT_POP_MS = 140;
   var FLOAT_POP_PEAK = 1.28;
   var FLOAT_FADE_START = 0.72;
+  function floatEaseOutCubic(t) {
+    const u = Math.min(1, Math.max(0, t));
+    return 1 - (1 - u) ** 3;
+  }
   function floatEaseOutQuad(t) {
     const u = Math.min(1, Math.max(0, t));
     return 1 - (1 - u) * (1 - u);
   }
-  function floatAlpha(t) {
+  function floatAlpha(t, fadeStart = FLOAT_FADE_START) {
     const u = Math.min(1, Math.max(0, t));
-    if (u < FLOAT_FADE_START) return 1;
-    return Math.max(0, 1 - (u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
+    if (u < fadeStart || fadeStart >= 1) return 1;
+    return Math.max(0, 1 - (u - fadeStart) / (1 - fadeStart));
   }
-  function floatPopScale(ageMs) {
-    if (ageMs <= 0) return 1;
-    if (ageMs >= FLOAT_POP_MS) return 1;
-    const p = ageMs / FLOAT_POP_MS;
-    if (p < 0.35) return 1 + (FLOAT_POP_PEAK - 1) * (p / 0.35);
-    return FLOAT_POP_PEAK - (FLOAT_POP_PEAK - 1) * ((p - 0.35) / 0.65);
+  var FLOAT_CRIT_POP_MS = 200;
+  var FLOAT_CRIT_POP_PEAK = 1.5;
+  function floatPopScale(ageMs, crit = false) {
+    const dur = crit ? FLOAT_CRIT_POP_MS : FLOAT_POP_MS;
+    const peak = crit ? FLOAT_CRIT_POP_PEAK : FLOAT_POP_PEAK;
+    if (ageMs <= 0 || ageMs >= dur) return 1;
+    const p = ageMs / dur;
+    if (p < 0.3) return 1 + (peak - 1) * floatEaseOutQuad(p / 0.3);
+    const v = (p - 0.3) / 0.7;
+    return 1 + (peak - 1) * (1 - v) ** 3 - 0.06 * Math.sin(Math.PI * v);
+  }
+  function floatExitScale(t) {
+    const u = Math.min(1, Math.max(0, t));
+    if (u <= FLOAT_FADE_START) return 1;
+    return 1 - 0.25 * ((u - FLOAT_FADE_START) / (1 - FLOAT_FADE_START));
   }
   function floatJitterX(id, range = FLOAT_JITTER_RANGE) {
     let h = 2166136261;
@@ -111091,9 +115824,13 @@ ${ESTIMATE_HINT}`,
   }
   function nextFloatArcXDist(opts) {
     const lane = (opts == null ? void 0 : opts.lane) || ((opts == null ? void 0 : opts.vertical) ? "vertical" : (opts == null ? void 0 : opts.crit) ? "critFan" : "fountain");
-    if (lane === "vertical" || lane === "heal") return 0;
+    if (lane === "vertical") return 0;
     const side = arcDirection;
     arcDirection = arcDirection === 1 ? -1 : 1;
+    if (lane === "diagonal") return Math.round(side * (28 + Math.random() * 12));
+    if (lane === "heal") {
+      return Math.round(side * (10 + Math.random() * 8));
+    }
     if (lane === "critFan") {
       const dist2 = FLOAT_CRIT_ARC_X_MIN + Math.random() * (FLOAT_CRIT_ARC_X_MAX - FLOAT_CRIT_ARC_X_MIN);
       return Math.round(side * dist2);
@@ -111112,6 +115849,9 @@ ${ESTIMATE_HINT}`,
         arcTop: Math.round(42 + Math.random() * 14),
         arcBottom: 0
       };
+    }
+    if (lane === "diagonal") {
+      return { arcTop: Math.round(38 + Math.random() * 10), arcBottom: 0, diagonal: true };
     }
     if (lane === "heal") {
       return {
@@ -111139,23 +115879,25 @@ ${ESTIMATE_HINT}`,
     const mid = (packSize - 1) / 2;
     return Math.round((index - mid) * gap);
   }
+  var FLOAT_APEX_T = 0.22;
   function floatFountainOffset(t, arcXDist, shape) {
     var _a, _b;
     const progress = Math.min(1, Math.max(0, t));
     const yTop = (_a = shape == null ? void 0 : shape.arcTop) != null ? _a : FLOAT_ARC_TOP_MIN + 8;
+    if (shape == null ? void 0 : shape.diagonal) {
+      const e2 = floatEaseOutCubic(progress);
+      return { x: e2 * arcXDist, rise: e2 * yTop };
+    }
     if (!arcXDist) {
       return {
         x: 0,
-        rise: floatEaseOutQuad(progress) * yTop
+        rise: floatEaseOutCubic(progress) * yTop
       };
     }
-    const yStart = 0;
     const yBottom = (_b = shape == null ? void 0 : shape.arcBottom) != null ? _b : -FLOAT_ARC_BOTTOM_MIN;
-    const a = -2 * yStart + 4 * yTop - 2 * yBottom;
-    const b = -3 * yStart + 4 * yTop - yBottom;
-    const rise = -a * progress * progress + b * progress + yStart;
+    const rise = progress < FLOAT_APEX_T ? yTop * floatEaseOutQuad(progress / FLOAT_APEX_T) : yTop + (yBottom - yTop) * ((progress - FLOAT_APEX_T) / (1 - FLOAT_APEX_T)) ** 2;
     return {
-      x: progress * arcXDist,
+      x: floatEaseOutQuad(progress) * arcXDist,
       rise
     };
   }
@@ -111168,14 +115910,6 @@ ${ESTIMATE_HINT}`,
     const softAge = lifeMs * fadeStart;
     if (age <= softAge) return bornAt;
     return nowMs4 - softAge;
-  }
-  function applyFloatStackLift(entries, newX, newY, gap = FLOAT_STACK_GAP_WORLD, radius = FLOAT_STACK_RADIUS_WORLD) {
-    const r2 = radius * radius;
-    for (const live2 of entries) {
-      const dx = live2.followX - newX;
-      const dy = live2.followY - live2.stackLift - newY;
-      if (dx * dx + dy * dy <= r2) live2.stackLift += gap;
-    }
   }
 
   // src/lib/floaterMerge.ts
@@ -111198,7 +115932,7 @@ ${ESTIMATE_HINT}`,
   }
   function isShoutCombatLabel(text) {
     if (!text) return false;
-    return /^(OMG!+|BE GONE!|LEVEL UP!|REFLECT!)$/i.test(text.trim());
+    return /^(OMG!+|BE GONE!|LEVEL UP!|REFLECT!|MAGIPORT!)$/i.test(text.trim());
   }
   function isStatusCombatColor(color) {
     if (!color) return false;
@@ -111208,13 +115942,16 @@ ${ESTIMATE_HINT}`,
     const text = input.text;
     const color = input.color;
     const kind = input.kind;
-    if (isAggroCombatLabel(text) || isMissCombatLabel(text) || isShoutCombatLabel(text)) {
+    if (isAggroCombatLabel(text) || isMissCombatLabel(text) || isShoutCombatLabel(text) || isCritMultiplierLabel(text)) {
       return "vertical";
     }
+    if (kind === "blast") return "diagonal";
+    if (kind === "burn" || color === "burn") return "vertical";
     if (isStatusCombatColor(color)) return "vertical";
-    if (kind === "heal" || color === "heal" || color === "hp" || color === "green" || color === "mp") {
-      return "heal";
+    if (kind === "heal" || kind === "lifesteal" || color === "heal" || color === "hp" || color === "green") {
+      return "fountain";
     }
+    if (color === "mp") return "heal";
     if (kind === "crit" || color === "crit" || text != null && / \d+(\.\d+)?X$/i.test(text)) {
       return "critFan";
     }
@@ -111262,107 +115999,247 @@ ${ESTIMATE_HINT}`,
     if (absLast === absTotal) return `${sign}${absTotal}`;
     return `${sign}${absTotal} (+${absLast})`;
   }
-  function formatCritFloater(damage, critLabel) {
-    return `-${Math.round(Math.abs(damage))} ${critLabel}`;
+  function formatBurnFloater(tick3, intensity) {
+    const n = (v) => Math.round(Math.abs(v)).toLocaleString("en-US");
+    return `${n(tick3)} / ${n(intensity)}`;
+  }
+  function formatBlastFloater(total, targets) {
+    const sign = total < 0 ? "-" : "";
+    const count = targets > 1 ? `${targets}\u{1F47E} ` : "";
+    return `${count}${sign}${Math.abs(Math.round(total)).toLocaleString("en-US")}`;
   }
   var CRIT_PAIR_WINDOW_MS = 120;
 
-  // src/lib/floatTextStyle.ts
-  var FLOAT_TEXT_LIFE_MS = 2e3;
-  function floatTextTint(color) {
-    const named = {
-      damage: 13107200,
-      /** Stock hit path passes `color: "red"` for damage. */
-      red: 13107200,
-      hp: 43520,
-      green: 43520,
-      mp: 3240328,
-      heal: 43520,
-      "+gold": 16766720,
-      gold: 16766720,
-      stun: 16750081,
-      crit: 13839697,
-      evade: 8424340,
-      freeze: 5489151,
-      burn: 16619076,
-      poison: 1348628,
-      burst: 2787994,
-      reflect: 7168674,
-      sugar: 14042992,
-      sneak: 2988865,
-      elixir: 14707299,
-      supershot: 10164014,
-      quickpunch: 4273035,
-      mentalburst: 5020384,
-      white: 16777215
-    };
-    if (!color) return 5000268;
-    if (named[color] !== void 0) return named[color];
-    if (color.startsWith("#") && (color.length === 7 || color.length === 4)) {
-      if (color.length === 4) {
-        const r = color[1];
-        const g = color[2];
-        const b = color[3];
-        const n2 = Number.parseInt(r + r + g + g + b + b, 16);
-        return Number.isFinite(n2) ? n2 : 5000268;
-      }
-      const n = Number.parseInt(color.slice(1), 16);
-      return Number.isFinite(n) ? n : 5000268;
+  // src/host/combatText/dressFloater.ts
+  var dresses = /* @__PURE__ */ new WeakMap();
+  var dressOf = (text) => dresses.get(text);
+  var addFace = (text, { style }) => {
+    var _a, _b, _c, _d;
+    const Text = (_a = window.PIXI) == null ? void 0 : _a.Text;
+    if (!style || !Text) return void 0;
+    const face = new Text("", style);
+    (_c = (_b = face.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 0.5);
+    face.roundPixels = false;
+    (_d = text.addChild) == null ? void 0 : _d.call(text, face);
+    return face;
+  };
+  var applyStyle = (text, dress, style) => {
+    var _a;
+    dress.style = style;
+    if (dress.face) {
+      const { fillGradientStops: _gradientStops, ...rimStyle } = style;
+      dress.face.style = style;
+      text.style = {
+        ...rimStyle,
+        fill: "#ffffff",
+        stroke: "#ffffff",
+        strokeThickness: style.strokeThickness * 2
+      };
+    } else {
+      text.style = style;
     }
-    return 5000268;
-  }
-  function tintToCssHex(tint) {
-    const n = tint >>> 0;
-    const hex = n.toString(16).padStart(6, "0");
-    return "#" + hex;
-  }
-  function resolveCombatTextFontFamily() {
-    const faces = [
-      "IBM Plex Mono",
-      "Consolas",
-      "Menlo",
-      "Monaco",
-      "Courier New",
-      "monospace"
-    ];
-    const fonts = typeof document !== "undefined" ? document.fonts : void 0;
-    if (fonts && typeof fonts.check === "function") {
-      for (let i = 0; i < faces.length; i++) {
-        const face = faces[i];
-        try {
-          if (fonts.check('14px "' + face + '"') || fonts.check("14px " + face)) {
-            return face;
-          }
-        } catch (e2) {
+    (_a = text.updateText) == null ? void 0 : _a.call(text);
+  };
+  var dressFloater = (text, meta2) => {
+    var _a, _b, _c, _d, _e;
+    let dress = dresses.get(text);
+    if (!dress) {
+      dress = { width: 0, height: 0, shift: 0, skins: "", icons: [] };
+      if (meta2.mine) dress.face = addFace(text, meta2);
+      else dress.style = meta2.style;
+      dresses.set(text, dress);
+    }
+    if (meta2.style && meta2.style !== dress.style) applyStyle(text, dress, meta2.style);
+    const { texture, anchor, style } = text;
+    const glyphs = (texture == null ? void 0 : texture.width) ? texture : (_a = text.getLocalBounds) == null ? void 0 : _a.call(text);
+    const { width = 0, height = 0 } = glyphs != null ? glyphs : {};
+    const isFootLabel = (anchor == null ? void 0 : anchor.y) === 0;
+    const middle = isFootLabel ? height / 2 : -height / 2;
+    if (dress.face) {
+      dress.face.text = text.text;
+      (_c = (_b = dress.face).updateText) == null ? void 0 : _c.call(_b);
+      dress.face.y = middle;
+    }
+    const fontSize = Number(style == null ? void 0 : style.fontSize) || 14;
+    const iconSize = fontSize * (dress.face ? RIMMED_ICON_SIZE : ICON_SIZE);
+    const skins = skinsOf(meta2);
+    const iconSpace = skins.length * iconSize;
+    dress.width = width + iconSpace;
+    dress.height = Math.max(height, skins.length && iconSize);
+    dress.shift = iconSpace / 2;
+    const seatIcon = (icon2, index) => {
+      var _a2;
+      const right = fontSize * ICON_TUCK - width / 2 - (skins.length - 1 - index) * iconSize;
+      icon2.x = right - ((_a2 = icon2.width) != null ? _a2 : iconSize) / 2;
+      icon2.y = middle;
+    };
+    dress.seatIcon = seatIcon;
+    if (skins.join() !== dress.skins) {
+      const wanted = skins.join();
+      dress.icons.forEach((icon2) => {
+        var _a2, _b2;
+        (_a2 = text.removeChild) == null ? void 0 : _a2.call(text, icon2);
+        (_b2 = icon2.destroy) == null ? void 0 : _b2.call(icon2);
+      });
+      Object.assign(dress, { skins: wanted, icons: [] });
+      skins.forEach(
+        (skin, index) => withSkinIcon(skin, iconSize, !!dress.face, (icon2) => {
+          var _a2, _b2;
+          if (!text.parent || dress.skins !== wanted) return (_a2 = icon2.destroy) == null ? void 0 : _a2.call(icon2);
+          dress.icons[index] = icon2;
+          (_b2 = text.addChild) == null ? void 0 : _b2.call(text, icon2);
+          dress.seatIcon(icon2, index);
+        })
+      );
+    }
+    dress.icons.forEach(seatIcon);
+    if (isFootLabel) text.x = dress.shift * ((_e = (_d = text.scale) == null ? void 0 : _d.x) != null ? _e : 1);
+  };
+
+  // src/lib/floatTextLayout.ts
+  var RISE_SPEED = 0.012;
+  var MAX_WAIT_MS = 400;
+  var EASE = 0.25;
+  var COLUMN = 18;
+  var ROW = 7;
+  var overlaps2 = (a, b) => Math.abs(a.x - b.x) * 2 < a.w + b.w && a.y > b.y - b.h && b.y > a.y - a.h;
+  var spots = (columns, rows, sideCost = 1) => {
+    const list = [];
+    for (let row3 = -2; row3 <= rows; row3++)
+      for (let column = -columns; column <= columns; column++)
+        list.push([column * COLUMN, -row3 * ROW]);
+    const cost = ([x, y]) => Math.hypot(x * sideCost, y > 0 ? y * 2 : y);
+    return list.sort((a, b) => cost(a) - cost(b));
+  };
+  var NEAR = spots(2, 5);
+  var FAR = spots(5, 12);
+  var ABOVE = spots(5, 12, 4);
+  var createTextLayout = () => {
+    const slots = /* @__PURE__ */ new Map();
+    const firstSeen = /* @__PURE__ */ new Map();
+    return (labels, obstacles, now) => {
+      const live2 = new Map(labels.map((label) => [label.key, label]));
+      for (const key of [...firstSeen.keys()]) {
+        if (live2.has(key)) continue;
+        firstSeen.delete(key);
+        slots.delete(key);
+      }
+      const taken = [];
+      const seat = (label, from, blocked) => {
+        for (const [dx, dy] of label.column ? ABOVE : label.important ? FAR : NEAR) {
+          const box = { x: from.x + dx, y: from.y + dy, w: label.w, h: label.h };
+          if (!blocked.some((other) => overlaps2(box, other))) return box;
         }
+        return void 0;
+      };
+      for (const [key, slot] of [...slots]) {
+        const y = slot.y - (now - slot.at) * RISE_SPEED;
+        const box = seat(live2.get(key), { x: slot.x, y }, taken);
+        if (!box) {
+          slots.delete(key);
+          continue;
+        }
+        slot.x = box.x;
+        slot.y += box.y - y;
+        taken.push(box);
       }
-    }
-    const profile = typeof window !== "undefined" ? detectViewportProfile() : "desktop";
-    if (profile === "phone") {
-      if (typeof window !== "undefined") {
-        const sz = window.SZ;
-        if (sz && typeof sz.font === "string" && sz.font.trim()) return sz.font;
+      const waiting = labels.filter(({ key }) => !slots.has(key)).sort((a, b) => Number(b.important) - Number(a.important));
+      for (const label of waiting) {
+        if (!firstSeen.has(label.key)) firstSeen.set(label.key, now);
+        if (now - firstSeen.get(label.key) > MAX_WAIT_MS) continue;
+        const box = seat(label, label, [...taken, ...obstacles]);
+        if (!box) continue;
+        taken.push(box);
+        slots.set(label.key, { x: box.x, y: box.y, at: now, shownX: box.x, shownY: box.y });
       }
-      return "pixel";
-    }
-    return faces[1] || "Consolas";
-  }
-  function combatTextStylePatch(tint, fontSize = 14) {
-    return {
-      fontFamily: resolveCombatTextFontFamily(),
-      fontSize,
-      fontWeight: "bold",
-      fill: tintToCssHex(tint),
-      align: "center",
-      stroke: "#0a0f18",
-      strokeThickness: 3,
-      dropShadow: true,
-      dropShadowColor: "#0a0f18",
-      dropShadowDistance: 1,
-      dropShadowBlur: 0,
-      dropShadowAlpha: 0.9,
-      dropShadowAngle: Math.PI / 2
+      const placed = /* @__PURE__ */ new Map();
+      for (const [key, slot] of slots) {
+        slot.shownX += (slot.x - slot.shownX) * EASE;
+        slot.shownY += (slot.y - slot.shownY) * EASE;
+        placed.set(key, { x: slot.shownX, y: slot.shownY - (now - slot.at) * RISE_SPEED });
+      }
+      return placed;
     };
+  };
+  var keepClear = (boxes) => {
+    const kept = [];
+    for (const box of boxes) if (!kept.some((other) => overlaps2(box, other))) kept.push(box);
+    return kept;
+  };
+
+  // src/host/floaterSeats.ts
+  var layout = createTextLayout();
+  function clearFootLabels(labels) {
+    const boxes = labels.map(({ text, x, y, burn }) => {
+      var _a, _b, _c, _d;
+      const scale = (_b = (_a = text.scale) == null ? void 0 : _a.x) != null ? _b : 1;
+      const { width = 0, height = 0 } = (_d = (_c = text.getLocalBounds) == null ? void 0 : _c.call(text)) != null ? _d : {};
+      return { text, burn, x, y: y + text.y + height * scale, w: width * scale, h: height * scale };
+    });
+    const kept = keepClear(boxes.sort((a, b) => b.burn - a.burn));
+    boxes.forEach((box) => box.text.visible = kept.includes(box));
+    return kept;
+  }
+  function seatFloaters(floaters, obstacles, now, sizeOf) {
+    var _a, _b, _c;
+    const labels = [];
+    const shifts = /* @__PURE__ */ new Map();
+    for (const text of floaters) {
+      const meta2 = text.__ecuCombat;
+      if (!meta2 || text.alpha <= 0) continue;
+      const { width, height, shift } = sizeOf(text);
+      const scale = meta2.baseScale * meta2.qualityScale;
+      shifts.set(text, shift);
+      const column = !/\d/.test((_a = meta2.raw) != null ? _a : "");
+      labels.push({
+        key: text,
+        x: meta2.followX,
+        y: meta2.followY,
+        w: width * scale,
+        h: height * scale,
+        column,
+        important: column || !!meta2.mine || meta2.blastCount != null || meta2.color === "heal"
+      });
+    }
+    const placed = layout(labels, obstacles, now);
+    for (const text of floaters) {
+      const at = placed.get(text);
+      text.visible = !!at;
+      if (!at) continue;
+      text.x = at.x + shifts.get(text) * ((_c = (_b = text.scale) == null ? void 0 : _b.x) != null ? _c : 1);
+      text.y = at.y;
+    }
+  }
+
+  // src/host/hitWords.ts
+  var known;
+  function readWords(projectiles) {
+    const { phrase } = window;
+    return Object.entries(projectiles).flatMap(([id, projectile]) => {
+      var _a, _b;
+      const word = (_a = projectile == null ? void 0 : projectile.hit_text) == null ? void 0 : _a[0];
+      if (!word) return [];
+      const local = (_b = phrase == null ? void 0 : phrase.definition) == null ? void 0 : _b.call(phrase, "projectile", id, "hit_text.0", word);
+      return [word, String(local != null ? local : word)];
+    });
+  }
+  function isHitWord(message) {
+    var _a;
+    const projectiles = (_a = getG()) == null ? void 0 : _a.projectiles;
+    if (!projectiles) return false;
+    if ((known == null ? void 0 : known.projectiles) !== projectiles) {
+      known = { projectiles, words: new Set(readWords(projectiles)) };
+    }
+    return known.words.has(message);
+  }
+  function isVolleySkill(skill) {
+    var _a, _b, _c;
+    return skill === "cburst" || !!((_c = (_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[skill]) == null ? void 0 : _c.multi);
+  }
+  function skillWord(skill) {
+    var _a, _b;
+    if (!skill || skill === "attack" || !((_b = (_a = getG()) == null ? void 0 : _a.skills) == null ? void 0 : _b[skill])) return void 0;
+    return skillDisplayName(skill).toUpperCase() + "!";
   }
 
   // src/host/combatText.ts
@@ -111377,11 +116254,10 @@ ${ESTIMATE_HINT}`,
   var orphanRaf = 0;
   var pendingCritByEntity = /* @__PURE__ */ new WeakMap();
   var pendingCritFlushSeq = 0;
-  var hitSynthBound = false;
+  var hitSynthSocket = null;
   var socketPollId = null;
   var globalHitAvg = { avg: 0, n: 0, atMs: 0 };
   var hitAvgByEntity = /* @__PURE__ */ new WeakMap();
-  var burnIntensityAvgByEntity = /* @__PURE__ */ new WeakMap();
   function pushEntityHitAvg(entity, amount, nowMs4) {
     if (!entity) {
       globalHitAvg = pushCombatTextAvg(globalHitAvg, amount, nowMs4);
@@ -111392,24 +116268,32 @@ ${ESTIMATE_HINT}`,
     hitAvgByEntity.set(entity, next);
     return next;
   }
-  function pushBurnIntensityAvg(entity, intensity, nowMs4) {
-    const prev = burnIntensityAvgByEntity.get(entity) || {
-      avg: 0,
-      n: 0,
-      atMs: 0
-    };
-    const next = pushCombatTextAvg(prev, intensity, nowMs4);
-    burnIntensityAvgByEntity.set(entity, next);
-    return next;
-  }
   function host5() {
     return window;
   }
   function isCombatTextEnabled() {
     return getSettings().combatTextEnabled !== false;
   }
+  function combatTheme() {
+    return activeTheme().combatText;
+  }
+  var prefsCache = null;
   function combatTextPrefs2() {
-    return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
+    const prefs = getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
+    const theme = combatTheme();
+    if (!theme) return prefs;
+    if ((prefsCache == null ? void 0 : prefsCache.of) !== prefs || prefsCache.theme !== theme) {
+      prefsCache = { of: prefs, theme, prefs: theme.themePrefs(prefs) };
+    }
+    return prefsCache.prefs;
+  }
+  function combatTextStylePatch2(tint, size, crit = false) {
+    var _a, _b;
+    const patch = combatTextStylePatch(tint, size, textQuality(), crit);
+    return { ...patch, fontFamily: (_b = (_a = combatTheme()) == null ? void 0 : _a.fontFamily()) != null ? _b : patch.fontFamily };
+  }
+  function isSeated() {
+    return combatTextPrefs2().motion === "seated";
   }
   function mergeWindowMs() {
     const ms = combatTextPrefs2().mergeWindowMs;
@@ -111432,7 +116316,7 @@ ${ESTIMATE_HINT}`,
   }
   function floaterChannel(colorName, kind) {
     if (colorName === "mp") return "mp";
-    if (colorName === "heal" || colorName === "hp" || colorName === "green" || kind === "heal") {
+    if (colorName === "heal" || colorName === "hp" || colorName === "green" || kind === "heal" || kind === "lifesteal") {
       return "heal";
     }
     return "damage";
@@ -111454,21 +116338,39 @@ ${ESTIMATE_HINT}`,
     floaterSeq += 1;
     return "ecu-ft-" + floaterSeq;
   }
+  var MAX_TEXT_QUALITY = 5;
+  var LARGEST_LABEL_SCALE = 1.5;
   function textQuality() {
-    const q = host5().text_quality;
-    return typeof q === "number" && q > 0 ? q : 1;
+    var _a;
+    const w = host5();
+    const stock = typeof w.text_quality === "number" && w.text_quality > 0 ? w.text_quality : 1;
+    const { map, renderer } = window;
+    const zoom = (Number((_a = map == null ? void 0 : map.scale) == null ? void 0 : _a.x) || 1) * (Number(renderer == null ? void 0 : renderer.resolution) || 1);
+    return Math.max(
+      stock,
+      Math.min(MAX_TEXT_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE))
+    );
   }
   function destroyFloater(text) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e, _f, _g, _h;
     const w = host5();
     orphanFloaters.delete(text);
+    const bg = (_b = (_a = text.__ecuCombat) == null ? void 0 : _a.critBg) == null ? void 0 : _b.text;
+    if (bg) {
+      try {
+        (_d = (_c = bg.parent) == null ? void 0 : _c.removeChild) == null ? void 0 : _d.call(_c, bg);
+        (_e = bg.destroy) == null ? void 0 : _e.call(bg, { texture: true, baseTexture: true });
+      } catch (e2) {
+      }
+    }
     try {
-      if (typeof w.remove_sprite === "function") w.remove_sprite(text);
-      else (_b = (_a = text.parent) == null ? void 0 : _a.removeChild) == null ? void 0 : _b.call(_a, text);
+      if (!text.parent) {
+      } else if (typeof w.remove_sprite === "function") w.remove_sprite(text);
+      else (_g = (_f = text.parent).removeChild) == null ? void 0 : _g.call(_f, text);
     } catch (e2) {
     }
     try {
-      (_c = text.destroy) == null ? void 0 : _c.call(text, { texture: true, baseTexture: true });
+      (_h = text.destroy) == null ? void 0 : _h.call(text, { children: true, texture: true, baseTexture: true });
     } catch (e2) {
     }
   }
@@ -111482,37 +116384,91 @@ ${ESTIMATE_HINT}`,
     scale.x = s;
     scale.y = s;
   }
+  function bringToFront(text, boost = 0) {
+    floaterSeq += 1;
+    text.zIndex = floaterSeq + boost;
+    text.zOrder = -(floaterSeq + boost);
+  }
+  var BLAST_Z_BOOST = 1e6;
+  var MERGE_GROW = 1.5;
+  var MERGE_GROW_MS = 160;
+  var MERGE_COUNT_MS = 220;
+  var MERGE_COUNT_STEP_MS = 33;
+  function easeOut(p) {
+    return 1 - (1 - p) ** 3;
+  }
+  function shownMergeTotal(meta2, nowMs4) {
+    var _a;
+    const c = meta2.count;
+    if (!c) return (_a = meta2.mergeAmount) != null ? _a : 0;
+    const p = Math.min(1, (nowMs4 - c.startMs) / MERGE_COUNT_MS);
+    return c.from + (c.to - c.from) * easeOut(p);
+  }
+  function startMergeTransition(meta2, prevShown, last, nowMs4) {
+    var _a;
+    if (meta2.mergedAt == null && meta2.blastCount == null) meta2.mergedAt = nowMs4;
+    meta2.count = { from: prevShown, to: (_a = meta2.mergeAmount) != null ? _a : 0, last, startMs: nowMs4 };
+  }
+  function applyMergeCount(text, meta2, nowMs4) {
+    var _a;
+    const c = meta2.count;
+    if (!c) return;
+    const p = Math.min(1, (nowMs4 - c.startMs) / MERGE_COUNT_MS);
+    if (p < 1 && c.drawnMs != null && nowMs4 - c.drawnMs < MERGE_COUNT_STEP_MS) return;
+    c.drawnMs = nowMs4;
+    const e2 = easeOut(p);
+    const total = Math.round(c.from + (c.to - c.from) * e2);
+    const label = ((_a = meta2.icon) != null ? _a : "") + (meta2.blastCount != null ? formatBlastFloater(total, meta2.blastCount) : formatMergedFloater(total, Math.round(c.last * e2) || Math.sign(c.last)));
+    if (label !== meta2.raw) refreshFloaterText(text, label);
+    if (p >= 1) meta2.count = void 0;
+  }
+  var MISS_POP_LIFE_MS = 800;
+  function missShake(age) {
+    return age < 300 ? Math.sin(age / 22) * 3 * (1 - age / 300) : 0;
+  }
   function applyMotion(text, nowMs4) {
     var _a;
     const meta2 = text.__ecuCombat;
     if (!meta2) return false;
     const age = nowMs4 - meta2.bornAt;
-    if (age >= FLOAT_TEXT_LIFE_MS) {
+    if (age >= meta2.lifeMs) {
       destroyFloater(text);
       return true;
     }
-    const t = Math.min(1, Math.max(0, age / FLOAT_TEXT_LIFE_MS));
+    if (age < 0) {
+      text.alpha = 0;
+      return false;
+    }
+    const t = Math.min(1, Math.max(0, age / meta2.lifeMs));
+    if (meta2.anchor && !meta2.anchor.entity._destroyed) {
+      const at = entityLocalToMap(meta2.anchor.entity, meta2.anchor.localY);
+      meta2.followX = at.x;
+      meta2.followY = at.y;
+    }
     const path = floatFountainOffset(
       floatMotionProgress(t),
       meta2.arcXDist,
       meta2.arcShape
     );
-    text.x = Math.round(meta2.followX + meta2.jitterX + path.x);
-    text.y = Math.round(meta2.followY - path.rise - meta2.stackLift);
-    const s = meta2.baseScale * meta2.qualityScale * floatPopScale(age);
+    text.x = meta2.followX + meta2.jitterX + path.x + (meta2.shake ? missShake(age) : 0);
+    text.y = meta2.followY - path.rise;
+    applyMergeCount(text, meta2, nowMs4);
+    if (meta2.sparkles) twinkleSparkles(meta2.sparkles, age);
+    const grow = meta2.mergedAt != null && !isSeated() ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs4 - meta2.mergedAt) / MERGE_GROW_MS)) : 1;
+    const s = meta2.baseScale * meta2.qualityScale * grow * floatPopScale(age, meta2.crit) * (meta2.thrown ? floatExitScale(t) : 1);
     setScale(text, s);
-    text.alpha = floatAlpha(t) * ((_a = meta2.alphaMul) != null ? _a : 1);
+    text.alpha = floatAlpha(t, 1 - combatTextPrefs2().fadeShare) * ((_a = meta2.alphaMul) != null ? _a : 1);
+    placeCritBg(text, meta2, s);
     return false;
   }
-  function stackEntriesFrom(texts) {
-    var _a;
-    const out = [];
-    if (!texts) return out;
-    for (let i = 0; i < texts.length; i++) {
-      const meta2 = (_a = texts[i]) == null ? void 0 : _a.__ecuCombat;
-      if (meta2) out.push(meta2);
-    }
-    return out;
+  function placeCritBg(text, meta2, s) {
+    if (!meta2.critBg) return;
+    const bg = meta2.critBg.text;
+    bg.x = text.x;
+    bg.y = text.y - meta2.critBg.lift * s;
+    bg.visible = text.visible;
+    setScale(bg, s);
+    bg.alpha = text.alpha * combatTextPrefs2().critBackdropAlpha;
   }
   function ensureEntityTexts(entity) {
     if (!entity.texts) entity.texts = [];
@@ -111520,15 +116476,22 @@ ${ESTIMATE_HINT}`,
   }
   function entityHeadLocalY(entity) {
     const w = host5();
-    let y = typeof w.get_height === "function" ? -w.get_height(entity) : -(entity.aheight || entity.height || 0);
-    if (entity.name_tag || entity.hp_bar) y -= 12;
-    return y;
+    const h = typeof w.get_height === "function" ? w.get_height(entity) : entity.aheight || entity.height || 0;
+    return -h * 0.8;
   }
   function resolveColorName(args) {
     if (!args || args.color == null) return void 0;
     const c = String(args.color);
     if (c === "red") return "damage";
     if (c === "green") return "heal";
+    const palette = host5().colors;
+    if (palette) {
+      const lc = c.toLowerCase();
+      for (const key of ["heal", "hp", "mp"]) {
+        const v = palette[key];
+        if (typeof v === "string" && v.toLowerCase() === lc) return key === "hp" ? "heal" : key;
+      }
+    }
     return c;
   }
   function sizeBoostFromArgs(args) {
@@ -111553,12 +116516,173 @@ ${ESTIMATE_HINT}`,
     if (!(damage > 0)) return;
     const ent = findEntityById(targetId);
     const intensity = readBurnIntensity(ent);
-    if (!(intensity > 0)) return;
     pendingBurnByTarget.set(targetId, {
       damage,
       intensity,
       atMs: performance.now()
     });
+  }
+  var blastByAttacker = /* @__PURE__ */ new Map();
+  var BLAST_GAP_MS = 150;
+  var BLAST_MAX_MS = 400;
+  var BLAST_HEADLINE_SCALE = 2.3;
+  var blastGapMs = (g) => g.volley ? BLAST_MAX_MS : BLAST_GAP_MS;
+  var MINE_SCALE = 1.15;
+  var REGULAR_SIZE_BOOST = 1.15;
+  var CRIT_SIZE_TRIM = 0.88;
+  var HEAL_SIZE_BOOST = 1.3;
+  var HEAL_Z_BOOST = 5e5;
+  var HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
+  function packBlast(g) {
+    const prefs = combatTextPrefs2();
+    if (!g || !g.volley && g.targets.size < prefs.packMinTargets) return void 0;
+    return prefs.blastMode === "explicit" ? void 0 : g;
+  }
+  function joinBlast(key, targetId, amount, now, splash, source, volley) {
+    let g = blastByAttacker.get(key);
+    if (!g || now - g.lastMs > blastGapMs(g) || now - g.firstMs > BLAST_MAX_MS) {
+      g = { hid: key.split(":")[0], targets: /* @__PURE__ */ new Map(), total: 0, firstMs: now, lastMs: now, volley };
+      blastByAttacker.set(key, g);
+    }
+    g.targets.set(targetId, (g.targets.get(targetId) || 0) + amount);
+    g.total += amount;
+    g.lastMs = now;
+    if (splash) g.splash = true;
+    if (!g.icon || splash) g.icon = packIcon(source, splash);
+    g.skill = splash ? void 0 : source;
+    return g;
+  }
+  function packIcon(source, splash) {
+    if (splash) return "\u{1F4A5}";
+    if (source === "cleave") return "\u{1FA93}";
+    if (source === "shadowstrike" || source === "fanofknives") return "\u{1F5E1}\uFE0F";
+    if (source === "3shot" || source === "5shot") return "\u{1F3F9}";
+    return void 0;
+  }
+  var pendingHitsByTarget = /* @__PURE__ */ new Map();
+  var PENDING_HIT_MS = 250;
+  function stashPendingHit(data) {
+    var _a, _b, _c;
+    if (String((_a = data.source) != null ? _a : "") === "burn") return;
+    if (data.evade || data.miss || data.avoid) return;
+    const targetId = data.id != null && data.id !== "" ? String(data.id) : "";
+    const hid = data.hid != null && data.hid !== "" ? String(data.hid) : "";
+    const heal = data.heal != null;
+    const amount = Math.round(Math.abs(Number(heal ? data.heal : data.damage)));
+    if (!targetId || !hid || !(amount > 0)) return;
+    const prefs = combatTextPrefs2();
+    const source = String((_b = data.source) != null ? _b : "");
+    const splash = !!data.splash;
+    const cleave = !!data.aoe || source === "cleave";
+    const volley = prefs.packVolley && !heal && !splash && isVolleySkill(source);
+    let packKey = aoePackKey(data, {
+      cleave: prefs.packCleave,
+      splash: prefs.packSplash,
+      volley
+    });
+    const critPack = !!prefs.splitCritPacks && !!data.crit && !splash && (cleave || volley);
+    if (packKey && critPack) packKey += ":crit";
+    const now = performance.now();
+    const queue = (pendingHitsByTarget.get(targetId) || []).filter(
+      (p) => now - p.atMs <= PENDING_HIT_MS
+    );
+    const blast = !heal && packKey ? joinBlast(packKey, targetId, amount, now, splash, source, volley) : void 0;
+    if (blast && critPack) blast.critPack = true;
+    const label = heal ? void 0 : splash ? "EXPLOSION!" : skillWord(source);
+    const aoe = cleave || splash || volley;
+    const tag = label && (!aoe || blast && !blast.tag) ? { label, aoe } : void 0;
+    if (blast && aoe) (_c = blast.tag) != null ? _c : blast.tag = tag;
+    queue.push({
+      hid,
+      amount,
+      heal,
+      atMs: now,
+      blast,
+      skill: data.source && !splash ? source : void 0,
+      tag
+    });
+    pendingHitsByTarget.set(targetId, queue);
+  }
+  function pruneStaleHitState(now) {
+    pendingHitsByTarget.forEach((q, k) => {
+      if (!q.some((p) => now - p.atMs <= PENDING_HIT_MS)) pendingHitsByTarget.delete(k);
+    });
+    pendingBurnByTarget.forEach((p, k) => {
+      if (now - p.atMs > PENDING_BURN_MS) pendingBurnByTarget.delete(k);
+    });
+    blastByAttacker.forEach((g, k) => {
+      if (now - g.lastMs > blastGapMs(g)) blastByAttacker.delete(k);
+    });
+  }
+  function takePendingHit(entity, amount, heal, nowMs4) {
+    const amt = Math.round(Math.abs(amount));
+    const key = entity ? entityKey(entity) : "";
+    const keys = key ? [key] : Array.from(pendingHitsByTarget.keys());
+    for (const k of keys) {
+      const queue = pendingHitsByTarget.get(k);
+      if (!queue) continue;
+      const i = queue.findIndex(
+        (p) => p.heal === heal && p.amount === amt && nowMs4 - p.atMs <= PENDING_HIT_MS
+      );
+      if (i < 0) continue;
+      const hit = queue[i];
+      queue.splice(i, 1);
+      if (!queue.length) pendingHitsByTarget.delete(k);
+      return {
+        found: true,
+        source: findEntityById(hit.hid),
+        blast: hit.blast,
+        skill: hit.skill,
+        tag: hit.tag
+      };
+    }
+    return { found: false };
+  }
+  function resolveHitSource(entity, msg, colorName, args, nowMs4) {
+    var _a;
+    const amt = parseAmountFromMessage(msg);
+    if (!(amt > 0)) return { colorName, args };
+    if (colorName === "damage") {
+      const hit = takePendingHit(entity, amt, false, nowMs4);
+      const tint = classDamageColor(hit.source);
+      const blast = ((_a = hit.source) == null ? void 0 : _a.type) === "character" ? packBlast(hit.blast) : void 0;
+      const { skill, tag } = hit;
+      const mine = isMe(hit.source);
+      if (!tint) return { colorName, args, blast, mine, skill, tag };
+      return { colorName: tint, args: { ...args, color: tint }, blast, mine, skill, tag };
+    }
+    if (floaterChannel(colorName, args == null ? void 0 : args.kind) !== "damage" && !msg.trim().startsWith("-")) {
+      const hit = takePendingHit(entity, amt, true, nowMs4);
+      return {
+        colorName,
+        args,
+        icon: healIcon(hit, args),
+        glitter: hit.found,
+        mine: isMe(hit.source),
+        skill: hit.skill
+      };
+    }
+    return { colorName, args };
+  }
+  function isMe(src) {
+    var _a, _b, _c;
+    const me = (_c = (_a = host5().character) == null ? void 0 : _a.id) != null ? _c : (_b = window.observing) == null ? void 0 : _b.id;
+    return !!src && me != null && String(src.id) === String(me);
+  }
+  function classDamageColor(src) {
+    if (!src || src.type !== "character" || !combatTextPrefs2().classColors) return void 0;
+    const ctype = String(src.ctype || "").toLowerCase();
+    return isPlayerClass(ctype) ? resolveClassColor(ctype) : void 0;
+  }
+  function healIcon(hit, args) {
+    var _a;
+    if (!combatTextPrefs2().healIcons) return void 0;
+    if ((args == null ? void 0 : args.kind) === "lifesteal") return "\u{1F9DB}";
+    if (hit.found) {
+      return String(((_a = hit.source) == null ? void 0 : _a.ctype) || "").toLowerCase() === "ranger" ? "\u{1F3F9}" : "\u{1F489}";
+    }
+    if ((args == null ? void 0 : args.kind) === "heal" || (args == null ? void 0 : args.kind) === "hp") return "\u{1F489}";
+    return (args == null ? void 0 : args.kind) ? void 0 : "\u{1F9EA}";
   }
   function takePendingBurnTick(entity, damage, nowMs4) {
     const key = entityKey(entity);
@@ -111571,6 +116695,7 @@ ${ESTIMATE_HINT}`,
     return pending2;
   }
   function computeBaseScale(message, colorName, args, opts) {
+    var _a, _b;
     const prefs = combatTextPrefs2();
     const critish = isCritish(colorName, args, message);
     let scaleArgs = args;
@@ -111579,11 +116704,7 @@ ${ESTIMATE_HINT}`,
     } else if (critish && prefs.embiggenCrits && ((args == null ? void 0 : args.scale) == null || args.scale === 1.65)) {
       scaleArgs = { ...args, scale: prefs.critsScale };
     }
-    const lane = resolveFloaterMotionLane({
-      color: colorName,
-      kind: args == null ? void 0 : args.kind,
-      text: message
-    });
+    const lane = motionLaneFor(colorName, args, message);
     const status = lane === "vertical" || isEmphaticCombatLabel(message) || isStatusCombatColor(colorName);
     const burnIntensity = typeof (opts == null ? void 0 : opts.burnIntensity) === "number" && opts.burnIntensity > 0 ? opts.burnIntensity : 0;
     const importance = resolveFloatScale({
@@ -111591,7 +116712,7 @@ ${ESTIMATE_HINT}`,
       kind: (scaleArgs == null ? void 0 : scaleArgs.kind) || (burnIntensity ? "burn" : status ? "status" : colorName === "crit" ? "crit" : void 0),
       color: burnIntensity ? "burn" : colorName,
       text: message,
-      status: status && !burnIntensity,
+      status: status && !burnIntensity && colorName !== "burn",
       avg: burnIntensity ? opts == null ? void 0 : opts.burnIntensityAvg : opts == null ? void 0 : opts.hitAvg,
       magnitudeAmount: burnIntensity || void 0
     });
@@ -111599,7 +116720,11 @@ ${ESTIMATE_HINT}`,
     scale *= prefs.baseSize / COMBAT_TEXT_BASE_SIZE_REF;
     if (opts == null ? void 0 : opts.offTarget) scale *= prefs.offTargetSize;
     if (opts == null ? void 0 : opts.smallHit) scale *= prefs.smallHitsScale;
-    return scale;
+    if (critish) scale *= CRIT_SIZE_TRIM;
+    else if (lane === "fountain" || lane === "diagonal") scale *= REGULAR_SIZE_BOOST;
+    if (colorName === "heal") scale *= HEAL_SIZE_BOOST;
+    if (opts == null ? void 0 : opts.mine) scale *= MINE_SCALE;
+    return (_b = (_a = combatTheme()) == null ? void 0 : _a.clampScale(scale, message)) != null ? _b : scale;
   }
   function isCritish(colorName, args, message) {
     if ((args == null ? void 0 : args.kind) === "crit" || colorName === "crit") return true;
@@ -111652,11 +116777,12 @@ ${ESTIMATE_HINT}`,
     };
   }
   function motionLaneFor(colorName, args, message) {
-    return resolveFloaterMotionLane({
+    const lane = resolveFloaterMotionLane({
       color: colorName,
       kind: args == null ? void 0 : args.kind,
       text: message
     });
+    return lane === "diagonal" && combatTextPrefs2().blastMotion === "arc" ? "fountain" : lane;
   }
   function makeArcXDist(crowd = 0, colorName, args, message) {
     return nextFloatArcXDist({
@@ -111669,29 +116795,73 @@ ${ESTIMATE_HINT}`,
       lane: motionLaneFor(colorName, args, message)
     });
   }
-  function stackGapForScale(baseScale) {
-    return Math.round(FLOAT_STACK_GAP_WORLD * Math.max(1, Math.min(2.2, baseScale)));
-  }
   function headLocalY(entity, colorName, args, message) {
     let y = entityHeadLocalY(entity);
     if (isEmphaticCombatLabel(message) || isStatusCombatColor(colorName) || colorName === "crit") {
       y -= 6;
     }
     if (typeof (args == null ? void 0 : args.y) === "number") y -= args.y;
-    if (typeof (args == null ? void 0 : args.offset) === "number") y += args.offset;
     return y;
   }
   function refreshFloaterText(text, next) {
-    text.text = next;
+    var _a;
+    const meta2 = text.__ecuCombat;
+    if (meta2) meta2.raw = next;
+    text.text = meta2 ? formatLabel(meta2, skinsOf(meta2).length > 0) : next;
     if (typeof text.updateText === "function") {
       try {
         text.updateText();
       } catch (e2) {
       }
     }
+    if (meta2) dressFloater(text, meta2);
+    const tag = (_a = meta2 == null ? void 0 : meta2.tag) == null ? void 0 : _a.text;
+    if (!tag) return;
+    const own = ownSize(text);
+    tag.x = -own.shift;
+    tag.y = -own.height + glyphSize(tag).height * TAG_TUCK;
+  }
+  var AOE_TAG_TINT = 16765514;
+  var SKILL_TAG_TINT = 16777215;
+  var AOE_TAG_SIZE = 0.75;
+  var SKILL_TAG_SIZE = 0.62;
+  var TAG_TUCK = 0.25;
+  function addTag(number, tag, fontSize) {
+    var _a, _b, _c, _d;
+    const size = fontSize * (tag.aoe ? AOE_TAG_SIZE : SKILL_TAG_SIZE);
+    const tint = tag.aoe ? AOE_TAG_TINT : SKILL_TAG_TINT;
+    const Text = host5().PIXI.Text;
+    const text = new Text(tag.label, combatTextStylePatch2(tint, size));
+    text.roundPixels = false;
+    (_b = (_a = text.anchor) == null ? void 0 : _a.set) == null ? void 0 : _b.call(_a, 0.5, 1);
+    (_c = text.updateText) == null ? void 0 : _c.call(text);
+    (_d = number.addChild) == null ? void 0 : _d.call(number, text);
+    return text;
+  }
+  function glyphSize(text) {
+    var _a, _b;
+    const { texture } = text;
+    const { width = 0, height = 0 } = (texture == null ? void 0 : texture.width) ? texture : (_b = (_a = text.getLocalBounds) == null ? void 0 : _a.call(text)) != null ? _b : {};
+    return { width, height };
+  }
+  function ownSize(text) {
+    var _a;
+    return (_a = dressOf(text)) != null ? _a : { ...glyphSize(text), shift: 0 };
+  }
+  function floaterSize(text) {
+    var _a, _b;
+    const own = ownSize(text);
+    const tag = (_b = (_a = text.__ecuCombat) == null ? void 0 : _a.tag) == null ? void 0 : _b.text;
+    if (!tag) return own;
+    const { width, height } = glyphSize(tag);
+    return {
+      width: Math.max(own.width, width),
+      height: own.height + height * (1 - TAG_TUCK),
+      shift: own.shift
+    };
   }
   function createFloaterText(message, colorName, args, opts) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e, _f;
     const w = host5();
     const Text = w.PIXI && w.PIXI.Text;
     if (typeof Text !== "function") return null;
@@ -111700,11 +116870,22 @@ ${ESTIMATE_HINT}`,
     const tint = floatTextTint(colorName);
     const q = textQuality();
     const fontSize = prefs.baseSize * q;
-    const style = combatTextStylePatch(tint, fontSize);
-    const text = new Text(msg, style);
+    const lane = motionLaneFor(colorName, args, msg);
+    const crit = lane === "critFan";
+    const thrown = crit || lane === "fountain" || lane === "diagonal";
+    const style = combatTextStylePatch2(tint, fontSize, crit || !!(opts == null ? void 0 : opts.critStyle));
+    if (colorName === "heal") {
+      style.fill = HEAL_GRADIENT;
+      style.fillGradientStops = [0.2, 0.85];
+    }
+    const text = new Text(((_a = opts == null ? void 0 : opts.icon) != null ? _a : "") + msg, style);
     text.type = "text";
-    text.roundPixels = true;
-    (_b = (_a = text.anchor) == null ? void 0 : _a.set) == null ? void 0 : _b.call(_a, 0.5, 1);
+    bringToFront(
+      text,
+      floaterChannel(colorName, args == null ? void 0 : args.kind) === "heal" ? HEAL_Z_BOOST : 0
+    );
+    text.roundPixels = false;
+    (_c = (_b = text.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 1);
     if (w.use_layers && w.text_layer) {
       text.parentGroup = text.displayGroup = w.text_layer;
     } else if (w.text_layer) {
@@ -111715,33 +116896,47 @@ ${ESTIMATE_HINT}`,
     alphaMul = Math.max(0.05, Math.min(1, alphaMul));
     const id = nextFloaterId();
     const baseScale = computeBaseScale(msg, colorName, args, opts);
+    const missPop = isMissCombatLabel(msg);
     const mergeAmount = opts == null ? void 0 : opts.mergeAmount;
     const parsed = typeof mergeAmount === "number" ? null : parseMergeableFloater(msg);
     text.__ecuCombat = {
       id,
       bornAt: performance.now(),
+      lifeMs: missPop ? MISS_POP_LIFE_MS : lane === "vertical" ? FLOAT_STATUS_LIFE_MS : FLOAT_TEXT_LIFE_MS,
       followX: 0,
       followY: 0,
-      jitterX: floatJitterX(id),
-      arcXDist: makeArcXDist((_c = opts == null ? void 0 : opts.crowd) != null ? _c : 0, colorName, args, msg),
-      arcShape: makeArcShape(colorName, args, msg),
-      stackLift: 0,
+      // Status / foot labels stay in a straight column on the target.
+      jitterX: thrown ? floatJitterX(id) : 0,
+      arcXDist: missPop ? 0 : makeArcXDist((_d = opts == null ? void 0 : opts.crowd) != null ? _d : 0, colorName, args, msg),
+      arcShape: missPop ? { arcTop: 6, arcBottom: 0, diagonal: true } : makeArcShape(colorName, args, msg),
+      shake: missPop,
       baseScale,
       qualityScale: q > 1 ? 1 / q : 1,
       color: colorName,
       alphaMul,
-      ...typeof mergeAmount === "number" ? { mergeAmount } : parsed ? { mergeAmount: parsed.amount } : {}
+      crit,
+      thrown,
+      icon: opts == null ? void 0 : opts.icon,
+      mine: opts == null ? void 0 : opts.mine,
+      ...typeof mergeAmount === "number" ? { mergeAmount } : parsed ? { mergeAmount: parsed.amount } : {},
+      raw: ((_e = opts == null ? void 0 : opts.icon) != null ? _e : "") + msg,
+      style,
+      startedAt: performance.now(),
+      // Only there to pick the icon.
+      skill: prefs.healIcons ? opts == null ? void 0 : opts.skill : void 0,
+      potion: prefs.healIcons ? opts == null ? void 0 : opts.potion : void 0,
+      status: opts == null ? void 0 : opts.status,
+      // Kept without its text too: it still picks the icon, and what the number merges with.
+      tag: (opts == null ? void 0 : opts.tag) && {
+        ...opts.tag,
+        text: prefs.skillNames ? addTag(text, opts.tag, fontSize) : void 0
+      }
     };
     text.alpha = alphaMul;
     text.last_fade = /* @__PURE__ */ new Date();
     text.anim_time = 1e3;
     text.disp_m = 0;
-    if (typeof text.updateText === "function") {
-      try {
-        text.updateText();
-      } catch (e2) {
-      }
-    }
+    refreshFloaterText(text, ((_f = opts == null ? void 0 : opts.icon) != null ? _f : "") + msg);
     return text;
   }
   function entityWorldXY(entity) {
@@ -111750,26 +116945,33 @@ ${ESTIMATE_HINT}`,
     const y = typeof w.get_y === "function" ? w.get_y(entity) : typeof entity.real_y === "number" ? entity.real_y : typeof entity.y === "number" ? entity.y : 0;
     return { x, y };
   }
-  function listNearbyEntities(entity) {
+  function listNearbyCrowdMonsters(entity, mode, radius) {
+    if (entity.type !== "monster") return [];
     const bag = host5().entities;
     if (!bag) return [];
     const all = Array.isArray(bag) ? bag : Object.values(bag);
     const origin = entityWorldXY(entity);
-    const r2 = COMBAT_TEXT_CLUMP_MERGE_RADIUS * COMBAT_TEXT_CLUMP_MERGE_RADIUS;
+    const useRadius = radius > 0;
+    const r2 = radius * radius;
     const out = [];
     for (let i = 0; i < all.length; i++) {
       const other = all[i];
       if (!other || other === entity || other._destroyed) continue;
+      if (other.type !== "monster") continue;
       if (typeof other.addChild !== "function") continue;
-      const p = entityWorldXY(other);
-      const dx = p.x - origin.x;
-      const dy = p.y - origin.y;
-      if (dx * dx + dy * dy <= r2) out.push(other);
+      if (mode === "mtype" && entity.mtype && other.mtype !== entity.mtype) continue;
+      if (useRadius) {
+        const p = entityWorldXY(other);
+        const dx = p.x - origin.x;
+        const dy = p.y - origin.y;
+        if (dx * dx + dy * dy > r2) continue;
+      }
+      out.push(other);
     }
     return out;
   }
-  function tryMergeIntoExisting(list, message, colorName, args, nowMs4, hitAvg = 0) {
-    var _a;
+  function tryMergeIntoExisting(list, message, colorName, args, nowMs4, hitAvg = 0, icon2, mine, tag) {
+    var _a, _b;
     const parsed = parseMergeableFloater(message);
     if (!parsed) return false;
     for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -111777,40 +116979,50 @@ ${ESTIMATE_HINT}`,
       const meta2 = live2 == null ? void 0 : live2.__ecuCombat;
       if (!live2 || !meta2) continue;
       if (!sameFloaterMergeLane(meta2.color, colorName)) continue;
+      if (meta2.icon !== icon2) continue;
+      if (!!meta2.mine !== !!mine) continue;
+      if (((_a = meta2.tag) == null ? void 0 : _a.label) !== (tag == null ? void 0 : tag.label)) continue;
+      if (meta2.critBg) continue;
       if (typeof meta2.mergeAmount !== "number") continue;
       const age = nowMs4 - meta2.bornAt;
       if (age < 0 || age > mergeWindowMs()) continue;
+      const prevShown = shownMergeTotal(meta2, nowMs4);
       meta2.mergeAmount += parsed.amount;
-      const next = formatMergedFloater(meta2.mergeAmount, parsed.amount);
       meta2.bornAt = bumpFloaterBornAtOnMerge(
         meta2.bornAt,
         nowMs4,
-        FLOAT_TEXT_LIFE_MS
+        meta2.lifeMs
       );
-      meta2.baseScale = Math.max(
-        meta2.baseScale,
-        computeBaseScale(next, colorName, args, { hitAvg })
+      bringToFront(
+        live2,
+        floaterChannel(colorName, args == null ? void 0 : args.kind) === "heal" ? HEAL_Z_BOOST : 0
       );
-      refreshFloaterText(live2, next);
-      live2.alpha = (_a = meta2.alphaMul) != null ? _a : 1;
-      setScale(live2, meta2.baseScale * meta2.qualityScale * floatPopScale(0));
+      startMergeTransition(meta2, prevShown, parsed.amount, nowMs4);
+      live2.alpha = (_b = meta2.alphaMul) != null ? _b : 1;
       return true;
     }
     return false;
   }
-  function tryMergeClump(entity, message, colorName, args, nowMs4, hitAvg = 0) {
+  function tryMergeClump(entity, message, colorName, args, nowMs4, hitAvg = 0, icon2, mine, tag) {
     if (tryMergeIntoExisting(
       ensureEntityTexts(entity),
       message,
       colorName,
       args,
       nowMs4,
-      hitAvg
+      hitAvg,
+      icon2,
+      mine,
+      tag
     )) {
       return true;
     }
-    if (!combatTextPrefs2().clumpMerge) return false;
-    const nearby = listNearbyEntities(entity);
+    const prefs = combatTextPrefs2();
+    const mode = prefs.crowdMode;
+    if (mode === "off" || tag) return false;
+    const radius = mode === "mtype" ? prefs.crowdRadius : Math.max(COMBAT_TEXT_CLUMP_MERGE_RADIUS, prefs.crowdRadius);
+    const nearby = listNearbyCrowdMonsters(entity, mode, radius);
+    if (nearby.length + 1 < prefs.crowdMinMobs) return false;
     for (let i = 0; i < nearby.length; i++) {
       const other = nearby[i];
       if (tryMergeIntoExisting(
@@ -111819,7 +117031,10 @@ ${ESTIMATE_HINT}`,
         colorName,
         args,
         nowMs4,
-        hitAvg
+        hitAvg,
+        icon2,
+        mine,
+        tag
       )) {
         return true;
       }
@@ -111850,8 +117065,50 @@ ${ESTIMATE_HINT}`,
       });
     }, CRIT_PAIR_WINDOW_MS);
   }
+  var pendingWordByEntity = /* @__PURE__ */ new WeakMap();
+  function stashHitWord(entity, word, args) {
+    const pending2 = { word, atMs: performance.now() };
+    pendingWordByEntity.set(entity, pending2);
+    window.setTimeout(() => {
+      if (pendingWordByEntity.get(entity) !== pending2) return;
+      pendingWordByEntity.delete(entity);
+      spawnOnEntityFresh(word, entity, args);
+    }, CRIT_PAIR_WINDOW_MS);
+  }
+  function takeHitWord(entity) {
+    const pending2 = pendingWordByEntity.get(entity);
+    pendingWordByEntity.delete(entity);
+    return pending2 == null ? void 0 : pending2.word;
+  }
+  var CALLOUT_REPEAT_MS = 1500;
+  function calloutsNearby(entity) {
+    if (isMe(entity)) return [];
+    const { x, y } = entityWorldXY(entity);
+    return [...orphanFloaters].filter(({ __ecuCombat: meta2 }) => {
+      var _a;
+      if (!meta2 || isMe((_a = meta2.anchor) == null ? void 0 : _a.entity)) return false;
+      return Math.hypot(meta2.followX - x, meta2.followY - y) <= COMBAT_TEXT_CALLOUT_MERGE_RADIUS;
+    });
+  }
+  function countRepeat(entity, message) {
+    var _a, _b;
+    if (!isCallout(message)) return false;
+    const { mergeCallouts } = combatTextPrefs2();
+    const now = performance.now();
+    const callouts = [...ensureEntityTexts(entity), ...mergeCallouts ? calloutsNearby(entity) : []];
+    for (const text of callouts) {
+      const meta2 = text.__ecuCombat;
+      if (!meta2 || meta2.raw !== message || !orphanFloaters.has(text)) continue;
+      if (now - ((_a = meta2.startedAt) != null ? _a : 0) >= CALLOUT_REPEAT_MS) continue;
+      meta2.repeats = ((_b = meta2.repeats) != null ? _b : 0) + 1;
+      meta2.bornAt = now;
+      refreshFloaterText(text, message);
+      return true;
+    }
+    return false;
+  }
   function spawnOnEntityFresh(message, entity, args, opts) {
-    var _a;
+    if (countRepeat(entity, message)) return null;
     const w = host5();
     const burn = typeof (opts == null ? void 0 : opts.burnIntensity) === "number" && opts.burnIntensity > 0;
     const colorName = burn ? "burn" : resolveColorName(args);
@@ -111861,34 +117118,348 @@ ${ESTIMATE_HINT}`,
       ...opts,
       crowd: crowd.crowd
     });
-    if (!text || !text.__ecuCombat) return;
+    if (!text || !text.__ecuCombat) return null;
     const meta2 = text.__ecuCombat;
-    meta2.followX = 0;
-    meta2.followY = headLocalY(entity, colorName, args, message) + crowd.packY;
-    applyFloatStackLift(
-      stackEntriesFrom(list),
-      meta2.followX,
-      meta2.followY,
-      stackGapForScale(meta2.baseScale)
-    );
-    text.x = Math.round(meta2.followX + meta2.jitterX);
-    text.y = Math.round(meta2.followY);
-    setScale(text, meta2.baseScale * meta2.qualityScale);
-    (_a = entity.addChild) == null ? void 0 : _a.call(entity, text);
+    const localY = headLocalY(entity, colorName, args, message) + crowd.packY;
+    const at = entityLocalToMap(entity, localY);
+    meta2.followX = at.x;
+    meta2.followY = at.y;
+    meta2.pinned = true;
+    if (motionLaneFor(colorName, args, message) === "vertical") meta2.anchor = { entity, localY };
+    addOrphanFloater(text, w.map);
     list.splice(0, 0, text);
     if ((args == null ? void 0 : args.s) && typeof w.sfx === "function") {
       w.sfx(args.s, text.x, text.y);
     }
+    return text;
   }
-  function spawnOnEntity(message, entity, args) {
+  function entityLocalToMap(entity, localY) {
+    const map = host5().map;
+    if (map && typeof map.toLocal === "function") {
+      try {
+        const p = map.toLocal({ x: 0, y: localY }, entity);
+        if (Number.isFinite(p.x) && Number.isFinite(p.y)) return { x: p.x, y: p.y };
+      } catch (e2) {
+      }
+    }
+    const o = entityWorldXY(entity);
+    return { x: o.x, y: o.y + localY };
+  }
+  var CRIT_BG_SIZE = 1.7;
+  function attachCritLabel(number, label) {
+    var _a, _b, _c, _d, _e, _f, _g;
+    if (!(combatTextPrefs2().critBackdropAlpha > 0)) return;
+    const meta2 = number.__ecuCombat;
+    const parent = number.parent;
+    const Text = (_a = host5().PIXI) == null ? void 0 : _a.Text;
+    if (!meta2 || !parent || typeof Text !== "function") return;
+    const q = textQuality();
+    const bg = new Text(
+      label,
+      combatTextStylePatch2(
+        floatTextTint(meta2.color),
+        combatTextPrefs2().baseSize * q * CRIT_BG_SIZE,
+        false
+      )
+    );
+    bg.roundPixels = false;
+    (_c = (_b = bg.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 0.5);
+    bg.parentGroup = number.parentGroup;
+    bg.displayGroup = number.displayGroup;
+    bg.zIndex = ((_d = number.zIndex) != null ? _d : 0) - 0.5;
+    bg.zOrder = ((_e = number.zOrder) != null ? _e : 0) + 0.5;
+    bg.alpha = 0;
+    const idx = (_f = parent.getChildIndex) == null ? void 0 : _f.call(parent, number);
+    if (typeof idx === "number" && idx >= 0 && parent.addChildAt) parent.addChildAt(bg, idx);
+    else (_g = parent.addChild) == null ? void 0 : _g.call(parent, bg);
+    const h = glyphSize(number).height || combatTextPrefs2().baseSize * q;
+    meta2.critBg = { text: bg, lift: h / 2 };
+  }
+  function isBurnProcLabel(msg) {
+    return /burn/i.test(msg) && !/\d/.test(msg);
+  }
+  var FOOT_BURN_END_GRACE_MS = 250;
+  var FOOT_FLAMES = 1;
+  var footBurns = /* @__PURE__ */ new Map();
+  var footBurnRaf = 0;
+  function removeFootBurn(entity, fb) {
+    var _a, _b, _c, _d;
+    footBurns.delete(entity);
+    try {
+      (_b = (_a = fb.text.parent) == null ? void 0 : _a.removeChild) == null ? void 0 : _b.call(_a, fb.text);
+      (_d = (_c = fb.text).destroy) == null ? void 0 : _d.call(_c, { children: true, texture: true, baseTexture: true });
+    } catch (e2) {
+    }
+  }
+  function showBurnFinale(entity, total) {
+    if (!(total > 0) || !shouldShowChannel("damage")) return;
+    spawnOnEntityFresh(
+      "-" + Math.round(total).toLocaleString("en-US"),
+      entity,
+      { color: "burn", kind: "burn", scale: 2 },
+      { icon: "\u{1F525} " }
+    );
+  }
+  function animateFootBurn(fb, now) {
     var _a;
+    const age = now - fb.bornAt;
+    const tex = fb.text.texture;
+    const half = ((_a = tex == null ? void 0 : tex.width) != null ? _a : 40) / 2;
+    const q = textQuality();
+    for (let i = 0; i < fb.flames.length; i++) {
+      const f = fb.flames[i];
+      const beat = Math.sin(age / 140 + i * 2.1);
+      f.x = -half - q - i * 5 * q;
+      f.y = 2 - 2 * Math.max(0, beat);
+      f.alpha = 0.55 + 0.45 * Math.max(0, beat);
+      setScale(f, 0.85 + 0.25 * Math.max(0, beat));
+    }
+  }
+  function tickFootBurns() {
+    var _a;
+    footBurnRaf = 0;
+    const now = performance.now();
+    for (const [entity, fb] of [...footBurns]) {
+      if (entity._destroyed) {
+        if (fb.endedAt == null && fb.total > 0 && shouldShowChannel("damage")) {
+          const p = entityWorldXY(entity);
+          const h = typeof entity.aheight === "number" ? entity.aheight : 24;
+          spawnOnMap("\u{1F525} -" + Math.round(fb.total).toLocaleString("en-US"), p.x, p.y - h, {
+            color: "burn",
+            kind: "burn",
+            scale: 2
+          });
+        }
+        removeFootBurn(entity, fb);
+        continue;
+      }
+      animateFootBurn(fb, now);
+      if ((_a = entity.s) == null ? void 0 : _a.burned) {
+        fb.endedAt = void 0;
+        fb.text.alpha = 1;
+        continue;
+      }
+      if (fb.endedAt == null) fb.endedAt = now;
+      if (now - fb.endedAt < FOOT_BURN_END_GRACE_MS) continue;
+      showBurnFinale(entity, fb.total);
+      removeFootBurn(entity, fb);
+    }
+    clearFeet();
+    if (footBurns.size) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
+  }
+  var feetBoxes = [];
+  function clearFeet() {
+    const labels = [];
+    footBurns.forEach((fb, entity) => {
+      if (!fb.text._destroyed) {
+        labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total });
+      }
+    });
+    effectRows.forEach((row3, entity) => {
+      if (row3.text && !row3.text._destroyed && row3.shown) {
+        labels.push({ text: row3.text, ...entityWorldXY(entity), burn: 0 });
+      }
+    });
+    if (isSeated()) {
+      feetBoxes = clearFootLabels(labels);
+      return;
+    }
+    labels.forEach(({ text }) => text.visible = true);
+    feetBoxes = [];
+  }
+  function nameplateBoxes() {
+    var _a;
+    const bag = host5().entities;
+    if (!bag) return [];
+    const all = Array.isArray(bag) ? bag : Object.values(bag);
+    const out = [];
+    for (const entity of all) {
+      if (!entity || entity._destroyed) continue;
+      const { x, y } = entityWorldXY(entity);
+      const top = y - (entity.aheight || entity.height || 20);
+      const name = entity.type === "character" ? String((_a = entity.name) != null ? _a : "") : "";
+      out.push({ x, y: top, w: Math.max(28, name.length * 6 + 10), h: 10 });
+    }
+    return out;
+  }
+  function addFootBurn(entity, damage, intensity) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
+    let fb = footBurns.get(entity);
+    if (fb && fb.endedAt != null) {
+      removeFootBurn(entity, fb);
+      fb = void 0;
+    }
+    const detail = formatBurnFloater(damage, intensity);
+    const fmt = (v) => Math.round(Math.abs(v)).toLocaleString("en-US");
+    if (fb) {
+      fb.total += Math.abs(damage);
+      refreshFloaterText(fb.text, fmt(fb.total));
+      refreshFloaterText(fb.detail, detail);
+      return;
+    }
+    const w = host5();
+    const Text = (_a = w.PIXI) == null ? void 0 : _a.Text;
+    if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
+    const q = textQuality();
+    const size = combatTextPrefs2().baseSize * q;
+    const tint = floatTextTint("burn");
+    const total = Math.abs(damage);
+    const text = new Text(fmt(total), combatTextStylePatch2(tint, size));
+    text.roundPixels = false;
+    (_c = (_b = text.anchor) == null ? void 0 : _b.set) == null ? void 0 : _c.call(_b, 0.5, 0);
+    if (w.use_layers && w.text_layer) text.parentGroup = text.displayGroup = w.text_layer;
+    else if (w.text_layer) text.displayGroup = w.text_layer;
+    text.x = 0;
+    text.y = 4;
+    setScale(text, q > 1 ? 1 / q : 1);
+    const sub = new Text(detail, combatTextStylePatch2(tint, size * 0.62));
+    sub.roundPixels = false;
+    (_e = (_d = sub.anchor) == null ? void 0 : _d.set) == null ? void 0 : _e.call(_d, 0.5, 0);
+    sub.y = ((_g = (_f = text.getLocalBounds) == null ? void 0 : _f.call(text).height) != null ? _g : size) - 2 * q;
+    (_h = text.addChild) == null ? void 0 : _h.call(text, sub);
+    const flames = [];
+    for (let i = 0; i < FOOT_FLAMES; i++) {
+      const f = new Text("\u{1F525}", combatTextStylePatch2(tint, size * 0.8));
+      f.roundPixels = false;
+      (_j = (_i = f.anchor) == null ? void 0 : _i.set) == null ? void 0 : _j.call(_i, 1, 0);
+      (_k = text.addChild) == null ? void 0 : _k.call(text, f);
+      flames.push(f);
+    }
+    entity.addChild(text);
+    const created = { text, detail: sub, flames, total, bornAt: performance.now() };
+    footBurns.set(entity, created);
+    animateFootBurn(created, created.bornAt);
+    if (!footBurnRaf) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
+  }
+  var EFFECT_EMOJI = {
+    stunned: "\u{1F4AB}",
+    frozen: "\u2744\uFE0F",
+    deepfreezed: "\u{1F9CA}",
+    poisoned: "\u2620\uFE0F",
+    cursed: "\u{1F441}\uFE0F",
+    sleeping: "\u{1F4A4}",
+    marked: "\u{1F3AF}",
+    fingered: "\u{1F449}",
+    tangled: "\u{1F578}\uFE0F",
+    shocked: "\u26A1",
+    sick: "\u{1F922}",
+    weakness: "\u{1F940}"
+  };
+  var EFFECT_FALLBACK = "\u{1F53B}";
+  var EFFECT_IDLE_MS = 5e3;
+  var effectRows = /* @__PURE__ */ new Map();
+  var effectRaf = 0;
+  function activeDebuffs(entity) {
+    const s = entity.s || {};
+    const { debuffs } = combatTextPrefs2();
+    return Object.keys(s).filter(
+      (k) => {
+        var _a;
+        return k !== "burned" && s[k] && isConditionDebuff(k) && ((_a = debuffs[k]) != null ? _a : isConditionShownByClient(k));
+      }
+    );
+  }
+  function watchEffects(entity) {
+    if (!combatTextPrefs2().effectIcons) return;
+    const row3 = effectRows.get(entity);
+    if (row3) row3.lastHitMs = performance.now();
+    else effectRows.set(entity, { shown: "", known: /* @__PURE__ */ new Set(), lastHitMs: performance.now() });
+    if (!effectRaf) effectRaf = window.requestAnimationFrame(tickEffects);
+  }
+  function dropEffectRow(entity, row3) {
+    var _a, _b, _c, _d;
+    if (row3.text && !row3.text._destroyed) {
+      (_b = (_a = row3.text.parent) == null ? void 0 : _a.removeChild) == null ? void 0 : _b.call(_a, row3.text);
+      (_d = (_c = row3.text).destroy) == null ? void 0 : _d.call(_c);
+    }
+    effectRows.delete(entity);
+  }
+  function tickEffects() {
+    var _a;
+    effectRaf = 0;
+    const now = performance.now();
+    const on = combatTextPrefs2().effectIcons;
+    for (const [entity, row3] of [...effectRows]) {
+      const keys = on && !entity._destroyed ? activeDebuffs(entity) : [];
+      if (!keys.length && (!on || entity._destroyed || now - row3.lastHitMs > EFFECT_IDLE_MS)) {
+        dropEffectRow(entity, row3);
+        continue;
+      }
+      for (const k of keys) {
+        if (row3.known.has(k)) continue;
+        spawnOnEntityFresh(
+          ((_a = EFFECT_EMOJI[k]) != null ? _a : EFFECT_FALLBACK) + " " + conditionDisplayName(k).toUpperCase(),
+          entity,
+          { color: "stun" },
+          { status: k }
+        );
+      }
+      row3.known = new Set(keys);
+      const label = keys.map((k) => {
+        var _a2;
+        return (_a2 = EFFECT_EMOJI[k]) != null ? _a2 : EFFECT_FALLBACK;
+      }).join("");
+      if (label !== row3.shown) {
+        row3.shown = label;
+        drawEffectRow(entity, row3, keys);
+      }
+      if (row3.text) {
+        row3.text.y = footBurns.has(entity) ? 4 + combatTextPrefs2().baseSize * 2.2 : 4;
+      }
+    }
+    clearFeet();
+    if (effectRows.size) effectRaf = window.requestAnimationFrame(tickEffects);
+  }
+  function drawEffectRow(entity, row3, keys) {
+    var _a, _b, _c, _d, _e;
+    if (!row3.shown) {
+      if (row3.text) row3.text.visible = false;
+      return;
+    }
+    const dressed2 = debuffRowOf(
+      keys,
+      keys.map((k) => {
+        var _a2;
+        return (_a2 = EFFECT_EMOJI[k]) != null ? _a2 : EFFECT_FALLBACK;
+      })
+    );
+    const shown = (_a = dressed2.raw) != null ? _a : "";
+    if (row3.text) {
+      refreshFloaterText(row3.text, shown);
+      dressFloater(row3.text, dressed2);
+      row3.text.visible = true;
+      return;
+    }
+    const w = host5();
+    const Text = (_b = w.PIXI) == null ? void 0 : _b.Text;
+    if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
+    const q = textQuality();
+    const text = new Text(
+      shown,
+      combatTextStylePatch2(floatTextTint("stun"), combatTextPrefs2().baseSize * q * 0.9)
+    );
+    text.roundPixels = false;
+    (_d = (_c = text.anchor) == null ? void 0 : _c.set) == null ? void 0 : _d.call(_c, 0.5, 0);
+    if (w.use_layers && w.text_layer) text.parentGroup = text.displayGroup = w.text_layer;
+    else if (w.text_layer) text.displayGroup = w.text_layer;
+    setScale(text, q > 1 ? 1 / q : 1);
+    entity.addChild(text);
+    row3.text = text;
+    (_e = text.updateText) == null ? void 0 : _e.call(text);
+    dressFloater(text, dressed2);
+  }
+  var MAGIPORT_COLOR = "#3E97AA";
+  function spawnOnEntity(message, entity, args) {
+    var _a, _b, _c;
     const w = host5();
     if (w.no_graphics || w.paused || entity._destroyed) return;
+    watchEffects(entity);
     if (w.pixel_fonts && typeof w.pixel_fonts.defer === "function" && w.pixel_fonts.defer(message, () => spawnOnEntity(message, entity, args))) {
       return;
     }
     if (w.mode && w.mode.dom_tests_pixi) return;
-    const msg = String(message != null ? message : "");
+    const msg = (args == null ? void 0 : args.color) === MAGIPORT_COLOR ? "MAGIPORT!" : String(message != null ? message : "");
+    if (isBurnProcLabel(msg)) return;
     let colorName = resolveColorName(args);
     const channel = floaterChannel(colorName, args == null ? void 0 : args.kind);
     if (!shouldShowChannel(channel)) return;
@@ -111899,13 +117470,16 @@ ${ESTIMATE_HINT}`,
     const critish = isCritish(colorName, args, msg);
     let smallHit = false;
     let hitAvg = 0;
-    let burnIntensity = 0;
-    let burnIntensityAvg = 0;
     const burnTick = channel === "damage" && parsedAmt > 0 ? takePendingBurnTick(entity, parsedAmt, now) : null;
     if (burnTick) {
-      colorName = "burn";
-      burnIntensity = burnTick.intensity;
-      burnIntensityAvg = pushBurnIntensityAvg(entity, burnIntensity, now).avg;
+      if (prefs.burnFootLabel) addFootBurn(entity, burnTick.damage, burnTick.intensity);
+      else {
+        spawnOnEntityFresh(msg, entity, { ...args, color: "burn", kind: "burn" }, {
+          offTarget,
+          burnIntensity: burnTick.intensity
+        });
+      }
+      return;
     }
     if (channel === "damage" && parsedAmt > 0) {
       if (prefs.hideHitsThreshold > 0 && parsedAmt < prefs.hideHitsThreshold) {
@@ -111919,37 +117493,131 @@ ${ESTIMATE_HINT}`,
       stashPendingCrit(entity, msg.trim(), args);
       return;
     }
+    if (isHitWord(msg)) {
+      stashHitWord(entity, msg, args);
+      return;
+    }
+    const word = parsedAmt > 0 ? takeHitWord(entity) : void 0;
+    const wordTag = word ? { label: word, aoe: false } : void 0;
     const parsed = parseMergeableFloater(msg);
     const pending2 = pendingCritByEntity.get(entity);
     if (parsed && parsed.amount < 0 && pending2 && now - pending2.atMs <= CRIT_PAIR_WINDOW_MS) {
       clearPendingCrit(entity);
-      const combined = formatCritFloater(parsed.amount, pending2.label);
-      spawnOnEntityFresh(
-        combined,
+      const critHit = takePendingHit(entity, parsed.amount, false, now);
+      const critColor = classDamageColor(critHit.source);
+      const critBlast = ((_a = critHit.source) == null ? void 0 : _a.type) === "character" ? packBlast(critHit.blast) : void 0;
+      if (critBlast && !critBlast.splash && !critBlast.critPack) {
+        const k = entityKey(entity);
+        const amt = critBlast.targets.get(k);
+        if (amt != null) {
+          critBlast.targets.delete(k);
+          critBlast.total -= amt;
+          if (critBlast.text) showBlastHeadline(critBlast, critColor, now, isMe(critHit.source));
+        }
+      } else if (critBlast) {
+        showBlastHeadline(
+          critBlast,
+          critColor || "crit",
+          now,
+          isMe(critHit.source),
+          critBlast.splash || critBlast.critPack
+        );
+        if (critBlast.text && !((_b = critBlast.text.__ecuCombat) == null ? void 0 : _b.critBg)) {
+          attachCritLabel(critBlast.text, pending2.label);
+        }
+        return;
+      }
+      const critText = spawnOnEntityFresh(
+        msg,
         entity,
         {
           ...args,
-          color: "crit",
+          color: critColor || "crit",
           scale: 1.65,
-          size: (args == null ? void 0 : args.size) || ((_a = pending2.args) == null ? void 0 : _a.size) || "huge",
+          size: (args == null ? void 0 : args.size) || ((_c = pending2.args) == null ? void 0 : _c.size) || "huge",
           kind: "crit"
         },
-        { offTarget, smallHit, hitAvg }
+        {
+          offTarget,
+          smallHit,
+          hitAvg,
+          mine: isMe(critHit.source),
+          skill: critHit.skill,
+          tag: wordTag != null ? wordTag : critHit.tag
+        }
       );
+      if (critText) attachCritLabel(critText, pending2.label);
       return;
     }
-    const spawnArgs = burnTick ? { ...args, color: "burn", kind: "burn" } : args;
-    if (tryMergeClump(entity, msg, colorName, spawnArgs, now, hitAvg)) return;
-    spawnOnEntityFresh(msg, entity, spawnArgs, {
+    const src = resolveHitSource(entity, msg, colorName, args, now);
+    colorName = src.colorName;
+    args = src.args;
+    const icon2 = src.icon;
+    if (src.blast) {
+      showBlastHeadline(src.blast, colorName, now, src.mine);
+      return;
+    }
+    const mine = src.mine;
+    const tag = wordTag != null ? wordTag : src.tag;
+    if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon2, mine, tag)) return;
+    const fresh = spawnOnEntityFresh(msg, entity, args, {
+      icon: icon2,
+      mine,
       offTarget,
       smallHit,
       hitAvg,
-      burnIntensity,
-      burnIntensityAvg
+      skill: src.skill,
+      // The server names its potion and regen texts by their sound.
+      potion: (args == null ? void 0 : args.s) === "hp" || (args == null ? void 0 : args.s) === "mp" ? { kind: args.s, amount: parsedAmt } : void 0,
+      tag
     });
+    if (fresh && src.glitter) attachSparkles(fresh);
+  }
+  var SPARKLE_SPOTS = [
+    [-0.55, -0.9],
+    [0.55, -0.75],
+    [-0.35, -0.1],
+    [0.6, -0.05]
+  ];
+  function attachSparkles(number) {
+    var _a, _b, _c, _d, _e, _f, _g;
+    const meta2 = number.__ecuCombat;
+    const Text = (_a = host5().PIXI) == null ? void 0 : _a.Text;
+    if (!meta2 || typeof Text !== "function" || typeof number.addChild !== "function") return;
+    if (!combatTextPrefs2().healIcons) return;
+    const q = textQuality();
+    const bounds = (_b = number.getLocalBounds) == null ? void 0 : _b.call(number);
+    const w = (_c = bounds == null ? void 0 : bounds.width) != null ? _c : combatTextPrefs2().baseSize * q * 2;
+    const h = (_d = bounds == null ? void 0 : bounds.height) != null ? _d : combatTextPrefs2().baseSize * q;
+    const style = combatTextStylePatch2(16775112, combatTextPrefs2().baseSize * q * 0.7);
+    style.dropShadow = true;
+    style.dropShadowColor = "#fff3b0";
+    style.dropShadowBlur = 6;
+    style.dropShadowDistance = 0;
+    style.dropShadowAlpha = 1;
+    const sparkles = [];
+    for (let i = 0; i < SPARKLE_SPOTS.length; i++) {
+      const [fx2, fy] = SPARKLE_SPOTS[i];
+      const s = new Text(i % 2 ? "\u2727" : "\u2726", style);
+      s.roundPixels = false;
+      (_f = (_e = s.anchor) == null ? void 0 : _e.set) == null ? void 0 : _f.call(_e, 0.5, 0.5);
+      s.x = fx2 * w;
+      s.y = fy * h;
+      s.alpha = 0;
+      (_g = number.addChild) == null ? void 0 : _g.call(number, s);
+      sparkles.push({ text: s, phase: i * 1.7 });
+    }
+    meta2.sparkles = sparkles;
+  }
+  function twinkleSparkles(sparkles, ageMs) {
+    for (const sp of sparkles) {
+      const v = Math.max(0, Math.sin(ageMs / 70 + sp.phase)) ** 2;
+      sp.text.alpha = v;
+      setScale(sp.text, 0.4 + 0.9 * v);
+      sp.text.rotation = v * 0.6;
+    }
   }
   function spawnOnMap(message, x, y, args) {
-    var _a;
     const w = host5();
     if (w.no_graphics || w.paused) return;
     if (w.pixel_fonts && typeof w.pixel_fonts.defer === "function" && w.pixel_fonts.defer(message, () => spawnOnMap(message, x, y, args))) {
@@ -111957,37 +117625,42 @@ ${ESTIMATE_HINT}`,
     }
     if (w.mode && w.mode.dom_tests_pixi) return;
     const msg = String(message != null ? message : "");
-    const colorName = resolveColorName(args);
-    const channel = floaterChannel(colorName, args == null ? void 0 : args.kind);
+    if (isBurnProcLabel(msg)) return;
+    const channel = floaterChannel(resolveColorName(args), args == null ? void 0 : args.kind);
     if (!shouldShowChannel(channel)) return;
     const now = performance.now();
+    const src = resolveHitSource(null, msg, resolveColorName(args), args, now);
+    const colorName = src.colorName;
+    args = src.args;
+    const icon2 = src.icon;
     const parsed = parseMergeableFloater(msg);
     if (parsed) {
       for (const live2 of orphanFloaters) {
         const meta3 = live2.__ecuCombat;
         if (!meta3) continue;
         if (!sameFloaterMergeLane(meta3.color, colorName)) continue;
+        if (meta3.icon !== icon2) continue;
+        if (meta3.blastCount != null || meta3.tag) continue;
         if (typeof meta3.mergeAmount !== "number") continue;
         const age = now - meta3.bornAt;
         if (age < 0 || age > mergeWindowMs()) continue;
         const dx = meta3.followX - x;
         const dy = meta3.followY - y;
         if (dx * dx + dy * dy > 18 * 18) continue;
+        const prevShown = shownMergeTotal(meta3, now);
         meta3.mergeAmount += parsed.amount;
-        const next = formatMergedFloater(meta3.mergeAmount, parsed.amount);
         meta3.bornAt = bumpFloaterBornAtOnMerge(
           meta3.bornAt,
           now,
-          FLOAT_TEXT_LIFE_MS
+          meta3.lifeMs
         );
-        const mapAvg = pushEntityHitAvg(null, Math.abs(parsed.amount), now);
-        meta3.baseScale = Math.max(
-          meta3.baseScale,
-          computeBaseScale(next, colorName, args, { hitAvg: mapAvg.avg })
+        bringToFront(
+          live2,
+          floaterChannel(colorName, args == null ? void 0 : args.kind) === "heal" ? HEAL_Z_BOOST : 0
         );
-        refreshFloaterText(live2, next);
+        pushEntityHitAvg(null, Math.abs(parsed.amount), now);
+        startMergeTransition(meta3, prevShown, parsed.amount, now);
         live2.alpha = meta3.alphaMul;
-        setScale(live2, meta3.baseScale * meta3.qualityScale * floatPopScale(0));
         return;
       }
     }
@@ -111998,7 +117671,8 @@ ${ESTIMATE_HINT}`,
     }
     const text = createFloaterText(msg, colorName, args, {
       crowd: orphanFloaters.size,
-      hitAvg: mapHitAvg
+      hitAvg: mapHitAvg,
+      icon: icon2
     });
     if (!text || !text.__ecuCombat) return;
     let yy = y;
@@ -112007,26 +117681,103 @@ ${ESTIMATE_HINT}`,
     const meta2 = text.__ecuCombat;
     meta2.followX = x;
     meta2.followY = yy;
-    const orphans = [];
-    for (const live2 of orphanFloaters) {
-      if (live2.__ecuCombat) orphans.push(live2.__ecuCombat);
-    }
-    applyFloatStackLift(
-      orphans,
-      meta2.followX,
-      meta2.followY,
-      stackGapForScale(meta2.baseScale)
-    );
-    text.x = Math.round(meta2.followX + meta2.jitterX);
-    text.y = Math.round(meta2.followY);
-    setScale(text, meta2.baseScale * meta2.qualityScale);
-    const parent = (args == null ? void 0 : args.parent) || w.map;
-    (_a = parent == null ? void 0 : parent.addChild) == null ? void 0 : _a.call(parent, text);
-    orphanFloaters.add(text);
-    ensureOrphanTicker();
+    addOrphanFloater(text, (args == null ? void 0 : args.parent) || w.map);
     if ((args == null ? void 0 : args.s) && typeof w.sfx === "function") {
       w.sfx(args.s, text.x, text.y);
     }
+  }
+  function addOrphanFloater(text, parent) {
+    var _a;
+    const meta2 = text.__ecuCombat;
+    if (!meta2) return;
+    text.x = meta2.followX + meta2.jitterX;
+    text.y = meta2.followY;
+    setScale(text, meta2.baseScale * meta2.qualityScale);
+    if (isSeated()) text.visible = false;
+    (_a = parent == null ? void 0 : parent.addChild) == null ? void 0 : _a.call(parent, text);
+    orphanFloaters.add(text);
+    ensureOrphanTicker();
+  }
+  function blastCentroid(g) {
+    let sx = 0;
+    let sy = 0;
+    let top = Infinity;
+    let n = 0;
+    g.targets.forEach((_amt, id) => {
+      const ent = findEntityById(id);
+      if (!ent) return;
+      const p = entityWorldXY(ent);
+      sx += p.x;
+      sy += p.y;
+      top = Math.min(top, p.y - (ent.aheight || ent.height || 20));
+      n += 1;
+    });
+    if (!n) return null;
+    return { x: sx / n, y: sy / n, top };
+  }
+  function awayFromAttacker(hid, packX) {
+    const attacker = findEntityById(hid);
+    if (!attacker) return 0;
+    const dx = packX - entityWorldXY(attacker).x;
+    if (Math.abs(dx) < 8) return 0;
+    return dx > 0 ? 1 : -1;
+  }
+  function blastArgs(color, count) {
+    return { color, kind: "blast", scale: count > 1 ? BLAST_HEADLINE_SCALE : void 0 };
+  }
+  function showBlastHeadline(g, color, nowMs4, mine, critStyle) {
+    var _a, _b, _c, _d, _e;
+    const count = g.targets.size;
+    const liveMeta = (_a = g.text) == null ? void 0 : _a.__ecuCombat;
+    if (critStyle && g.text && liveMeta && !liveMeta.critStyled) {
+      liveMeta.style = combatTextStylePatch2(floatTextTint(color), combatTextPrefs2().baseSize * textQuality(), true);
+      liveMeta.critStyled = true;
+      refreshFloaterText(g.text, (_b = liveMeta.raw) != null ? _b : "");
+    }
+    const total = -g.total;
+    const live2 = (_c = g.text) == null ? void 0 : _c.__ecuCombat;
+    if (g.text && live2 && orphanFloaters.has(g.text)) {
+      if (live2.blastCount === count && live2.mergeAmount === total) return;
+      const prev = shownMergeTotal(live2, nowMs4);
+      live2.mergeAmount = total;
+      live2.blastCount = count;
+      live2.baseScale = computeBaseScale((_d = live2.raw) != null ? _d : "", color, blastArgs(color, count), { mine });
+      startMergeTransition(live2, prev, 0, nowMs4);
+      bringToFront(g.text, BLAST_Z_BOOST);
+      return;
+    }
+    const c = blastCentroid(g);
+    if (!c) return;
+    const args = blastArgs(color, count);
+    const icon2 = combatTextPrefs2().healIcons ? g.icon : void 0;
+    const text = createFloaterText(formatBlastFloater(total, count), color, args, {
+      mine,
+      critStyle,
+      icon: icon2,
+      skill: g.skill,
+      tag: g.tag
+    });
+    const meta2 = text == null ? void 0 : text.__ecuCombat;
+    if (!text || !meta2) return;
+    meta2.followX = c.x;
+    meta2.followY = c.top - 10;
+    const motion = combatTextPrefs2().blastMotion;
+    if (motion === "pinned") {
+      meta2.arcXDist = 0;
+      meta2.arcShape = { arcTop: 8, arcBottom: 0, diagonal: true };
+    } else if (motion === "away") {
+      const away = awayFromAttacker(g.hid, c.x);
+      if (away) meta2.arcXDist = away * Math.abs(meta2.arcXDist);
+    }
+    meta2.mergeAmount = total;
+    meta2.blastCount = count;
+    meta2.critStyled = !!critStyle;
+    meta2.critPack = g.critPack;
+    refreshFloaterText(text, (_e = meta2.raw) != null ? _e : "");
+    startMergeTransition(meta2, 0, 0, nowMs4);
+    bringToFront(text, BLAST_Z_BOOST);
+    addOrphanFloater(text, host5().map);
+    g.text = text;
   }
   function tickOrphans(nowMs4) {
     if (orphanFloaters.size === 0) return;
@@ -112035,6 +117786,14 @@ ${ESTIMATE_HINT}`,
       if (applyMotion(text, nowMs4)) dead.push(text);
     }
     for (let i = 0; i < dead.length; i++) orphanFloaters.delete(dead[i]);
+    if (!isSeated() || !orphanFloaters.size) return;
+    const obstacles = nameplateBoxes().concat(feetBoxes);
+    seatFloaters(Array.from(orphanFloaters), obstacles, nowMs4, floaterSize);
+    orphanFloaters.forEach((text) => {
+      var _a, _b;
+      const meta2 = text.__ecuCombat;
+      if (meta2) placeCritBg(text, meta2, (_b = (_a = text.scale) == null ? void 0 : _a.x) != null ? _b : 1);
+    });
   }
   function ensureOrphanTicker() {
     if (orphanRaf) return;
@@ -112063,6 +117822,7 @@ ${ESTIMATE_HINT}`,
     if (w.mode && w.mode.dom_tests_pixi) return;
     if (w.no_graphics || w.paused) return;
     if (isObject(x) && x._destroyed) return;
+    if (w.socket !== hitSynthSocket) tryBindHitSynth();
     if (isObject(x)) {
       const entity = x;
       if (entity.type && w.mode && w.mode.use_new_d_texts) {
@@ -112097,7 +117857,11 @@ ${ESTIMATE_HINT}`,
       const text = entity.texts[i];
       if (!text) continue;
       if (text.__ecuCombat) {
-        if (applyMotion(text, now)) toRemove.push(i);
+        if (text.__ecuCombat.pinned) {
+          if (!orphanFloaters.has(text)) toRemove.push(i);
+        } else if (applyMotion(text, now)) {
+          toRemove.push(i);
+        }
         continue;
       }
       hasStock = true;
@@ -112163,6 +117927,7 @@ ${ESTIMATE_HINT}`,
     if (typeof w.step_d_texts === "function" && !isOurStep(w.step_d_texts)) {
       tryBind2();
     }
+    tryBindHitSynth();
   }
   function fullyBound() {
     const w = host5();
@@ -112180,26 +117945,42 @@ ${ESTIMATE_HINT}`,
       const crumb = crumbs[i];
       const ent = findEntityById(crumb.targetId);
       if (!ent || typeof ent.addChild !== "function" || ent._destroyed) continue;
-      dText(crumb.text, ent, {
+      let text = crumb.text;
+      if (crumb.kind === "lifesteal") {
+        const me = ent;
+        const missing = typeof me.hp === "number" && typeof me.max_hp === "number" ? me.max_hp - me.hp : 0;
+        if (!(missing > 0)) continue;
+        text = "+" + Math.min(parseAmountFromMessage(text), Math.round(missing));
+      }
+      dText(text, ent, {
         color: crumb.color,
         kind: crumb.kind
       });
     }
   }
   function onHitSynthetic(data) {
+    pruneStaleHitState(performance.now());
+    if (!isCombatTextEnabled()) return;
     stashPendingBurnTick(data);
+    stashPendingHit(data);
     const w = host5();
     const run = () => emitSyntheticFloaters(data);
     if (typeof w.draw_trigger === "function") w.draw_trigger(run);
     else run();
   }
   function tryBindHitSynth() {
+    var _a;
     const w = host5();
-    if (hitSynthBound) return true;
     const socket = w.socket;
     if (!socket || typeof socket.on !== "function") return false;
+    if (socket === hitSynthSocket) return true;
     socket.on("hit", onHitSynthetic);
-    hitSynthBound = true;
+    const cbs = (_a = socket._callbacks) == null ? void 0 : _a["$hit"];
+    if (Array.isArray(cbs) && cbs[cbs.length - 1] === onHitSynthetic) {
+      cbs.pop();
+      cbs.unshift(onHitSynthetic);
+    }
+    hitSynthSocket = socket;
     return true;
   }
   function ensureHarnessEntity(id, x = 0, y = 0) {
@@ -112237,10 +118018,7 @@ ${ESTIMATE_HINT}`,
       installed: true,
       getPrefs: () => combatTextPrefs2(),
       patchPrefs: (partial) => {
-        const next = normalizeCombatTextPrefs({
-          ...combatTextPrefs2(),
-          ...partial
-        });
+        const next = normalizeCombatTextPrefs({ ...getSettings().combatText, ...partial });
         patchSettings({ combatText: next });
         return next;
       },
@@ -112287,7 +118065,7 @@ ${ESTIMATE_HINT}`,
         }
       }, 250);
     }
-    if (!hitSynthBound) {
+    if (!hitSynthSocket) {
       const started2 = Date.now();
       socketPollId = window.setInterval(() => {
         if (tryBindHitSynth() || Date.now() - started2 > 6e4) {
@@ -112834,6 +118612,7 @@ progress.comm-ui-mp-bar::-webkit-progress-value {
     injectCss("comm-copy-popup-css", POPUP_CSS);
     injectCss("comm-ui-css", PROGRESS_CSS);
     ensureDialogHost();
+    installTheme();
     installCommChrome();
     installInventoryFix();
     installDisconnectOverlay();

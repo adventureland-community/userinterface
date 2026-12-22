@@ -1,3 +1,5 @@
+import { serverNow } from "./serverClock";
+
 export function formatTime(timeSeconds: number | null | undefined): string {
   if (!timeSeconds) {
     return "?";
@@ -129,7 +131,7 @@ export function formatCompactRatePerSec(n: number): string {
 /** AL servers use UTC-5/+1/+7 without DST. */
 export function getALServerTime(timeOffset: number | string | undefined): string {
   const offset = parseInt(String(timeOffset ?? 0), 10) || 0;
-  const dt = new Date(Date.now() + offset * 3600 * 1000);
+  const dt = new Date(serverNow() + offset * 3600 * 1000);
   return (
     dt.getUTCHours().toString().padStart(2, "0") +
     ":" +

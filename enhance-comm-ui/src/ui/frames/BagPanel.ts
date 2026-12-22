@@ -437,6 +437,9 @@ function BagSyncChrome(props: {
             {
               type: "button",
               disabled: busy || inBank,
+              // a theme may draw these four as icons: what each is, and the count for a badge
+              "data-ecu-bag-action": "upgrade",
+              "data-count": inBank ? undefined : String(shrineCandidates.total),
               title: inBank
                 ? "Cannot upgrade or compound inside the bank — leave the bank first."
                 : "Available upgrades and compounds in your bag — click an item to open the shrine dialog.",
@@ -566,6 +569,7 @@ function BagSyncChrome(props: {
             "button",
             {
               type: "button",
+              "data-ecu-bag-action": "craft",
               title: "Open Crafting Workbench (filter by Bag / Bank mats + Queue)",
               onClick: (ev: any) => {
                 ev.preventDefault();
@@ -597,6 +601,7 @@ function BagSyncChrome(props: {
             {
               type: "button",
               disabled: busy,
+              "data-ecu-bag-action": "sort",
               title:
                 "Sort inventory on the watched character (configure rules in Settings → Bag). Uses swap()/imove — may take several moves.",
               onClick: (ev: any) => {
@@ -628,6 +633,7 @@ function BagSyncChrome(props: {
           {
             type: "button",
             disabled: refreshing,
+            "data-ecu-bag-action": "refresh",
             title:
               "Reconnect observer for a fresh inventory snapshot. Stock /comm has no lighter inventory refresh — falls back to re-drawing the local snapshot if reconnect is unavailable.",
             onClick: (ev: any) => {

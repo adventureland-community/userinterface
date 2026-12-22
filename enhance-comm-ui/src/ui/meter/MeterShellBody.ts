@@ -1,4 +1,5 @@
 import { e } from "../../host/react";
+import { classColors } from "../../lib/colors";
 import type { EntityLike } from "../../host/globals";
 import type { PartyFocus } from "../../lib/settingsFocus";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
@@ -199,7 +200,7 @@ export function renderMeterShellBody(props: MeterShellBodyProps): any {
       onPatch: onPatchInstance,
     });
   }
-  if (pres === "line" || result.kind === "history") {
+  if ((pres === "line" && activeQuery.kind !== "snapshot") || result.kind === "history") {
     const hist =
       result.kind === "history"
         ? result
@@ -220,10 +221,24 @@ export function renderMeterShellBody(props: MeterShellBodyProps): any {
         : metric === "taken"
           ? "taken"
           : "damage";
+    // a ranked meter (coop, PDPS, DPS…) is cut from its own rows, not from damage done
     const pie =
       result.kind === "pie"
         ? result
-        : runMeterQuery(
+        : result.kind === "ranked"
+          ? {
+              kind: "pie" as const,
+              slices: result.rows
+                .filter((r) => !r.id.startsWith("__") && r.value > 0)
+                .map((r) => ({
+                  id: r.id,
+                  name: r.name,
+                  value: r.value,
+                  color: classColors[r.ctype || ""] || "#666",
+                  ctype: r.ctype,
+                })),
+            }
+          : runMeterQuery(
             { kind: "pie", metric: pieMetric },
             {
               segmentRef: selectedset,

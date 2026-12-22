@@ -4,6 +4,8 @@ import { classColors } from "../../lib/colors";
 import { ObservedUnit } from "../chrome/ObservedUnit";
 import { FrameDummy } from "../chrome/FrameDummy";
 import type { EntityLike } from "../../host/globals";
+import { getSettings } from "../../lib/settings";
+import { activeTheme } from "../../themes";
 
 /** Shared chrome size for playerFrame + targetFrame PositionedPanels. */
 export const UNIT_FRAME_STYLE: Record<string, any> = {
@@ -40,12 +42,26 @@ export function PlayerFrame(props: PlayerFrameProps): any {
   const { observing, aggroMobs = [], layoutEdit } = props;
   const phone = props.compact === true;
 
+  const ThemedFrame = activeTheme().PlayerFrame;
+  if (observing && ThemedFrame && !phone) {
+    return e(ThemedFrame, {
+      key: `obs-${String(observing.id)}`,
+      entity: observing,
+      aggroCount: aggroMobs.length,
+      onOpen: () => {
+        setXTarget(observing);
+        props.setSelectedEntity(String(observing.id));
+      },
+    });
+  }
+
   if (observing) {
     return e(ObservedUnit, {
       key: `obs-${String(observing.id)}`,
       entity: observing,
       hpColor: classColors[observing.ctype || ""] || "#666",
       fontSize: phone ? "16px" : "21px",
+      showPortrait: getSettings().unitFramePortraits.player,
       // Match party/boss density — default EffectsRow 36px dominates the frame.
       effectsIconSize: phone ? 18 : 22,
       effectsOverlay: true,

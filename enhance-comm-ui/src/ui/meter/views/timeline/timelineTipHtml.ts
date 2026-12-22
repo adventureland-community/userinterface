@@ -237,10 +237,12 @@ export function eventPillHtml(b: TimelineBlock): string {
   let letter: string;
   switch (cat) {
     case "cast":
+    case "skill":
       cls = "is-cd";
       letter = "CD";
       break;
     case "buff":
+    case "aura":
       cls = "is-buff";
       letter = "Bf";
       break;
@@ -277,10 +279,16 @@ export function tipEventRowHtml(
   const tone = muted ? " is-muted" : " is-primary";
   const icon = blockIconHtml(b, METER_TT_ICON);
   const elapsedSec = conditionElapsedSec(b);
-  const elapsed =
+  // A cast's capsule is its cooldown, not its effect (energize: 4s cooldown, 0.8s buff) — say so.
+  const span =
     b.kind === "condition" && elapsedSec > 0
-      ? `<span class="ecu-meter-tt-ev-elapsed">${elapsedSec.toFixed(1)}s</span>`
-      : "";
+      ? `${elapsedSec.toFixed(1)}s`
+      : b.kind === "cast" && b.durationSec > 0
+        ? `${b.durationSec.toFixed(1)}s cooldown`
+        : "";
+  const elapsed = span
+    ? `<span class="ecu-meter-tt-ev-elapsed">${span}</span>`
+    : "";
   const at = showAt
     ? `<span class="ecu-meter-tt-ev-at">${escapeHtml(tipAtLabel(originMs, b.atSec))}</span>`
     : "";

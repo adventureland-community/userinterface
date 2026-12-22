@@ -287,6 +287,11 @@ export type RankedRow = {
   splashDamage?: number;
   /** Inspector spell list — currently selected ability. */
   selected?: boolean;
+  /**
+   * Party the row is counted in. Rows that have one come grouped, each party under a
+   * `__party__` header row; share and bar width are then within the party.
+   */
+  party?: string;
 };
 
 export type UptimeRow = {
@@ -384,6 +389,8 @@ export type MeterResult =
         name: string;
         value: number;
         color?: string;
+        /** A character's class: the pie shows its face */
+        ctype?: string;
       }>;
     }
   | { kind: "empty"; reason?: string };

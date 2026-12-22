@@ -29,18 +29,20 @@ export function effectCooltipKey(entityId: string, effectId: string): string {
   return `fx:${entityId}::${effectId}`;
 }
 
+function effectIconHtml(effect: BuiltEffect, id: string, name: string): string {
+  if (effect.type === "skill") return skillIconHtml(id, COOLTIP_ICON);
+  // Citizen auras have no G.conditions entry — use live/BuiltEffect skin.
+  return gameIconHtml(id, {
+    kind: "condition",
+    size: COOLTIP_ICON,
+    skin: effect.skin,
+    title: name,
+  });
+}
+
 export function effectCooltipHtml(args: EffectCooltipArgs): string {
   const m = buildEffectTipModel(args.effect, args.entity, args.remainingMs);
-  const icon =
-    args.effect.type === "skill"
-      ? skillIconHtml(m.id, COOLTIP_ICON)
-      : // Citizen auras have no G.conditions entry — use live/BuiltEffect skin.
-        gameIconHtml(m.id, {
-          kind: "condition",
-          size: COOLTIP_ICON,
-          skin: args.effect.skin,
-          title: m.name,
-        });
+  const icon = effectIconHtml(args.effect, m.id, m.name);
   const huntIcon = m.target
     ? monsterIconHtml(m.target.mtype, COOLTIP_MONSTER_ICON, m.target.name)
     : "";

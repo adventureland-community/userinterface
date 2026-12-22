@@ -1,8 +1,11 @@
 import { e } from "../../host/react";
 import { getPercent } from "../../lib/format";
+import type { EntityLike } from "../../host/globals";
 import type { HpThresholdMark } from "../../instance/monsterSpawns";
 import { getHpBarGhosts } from "../../meters/pendingProjectiles";
+import { activeTheme } from "../../themes";
 import { HpThresholdMarkChip } from "./HpThresholdMarkChip";
+import { UnitPortrait } from "./UnitPortrait";
 
 export type VitalsColumnProps = {
   hp: number;
@@ -18,7 +21,51 @@ export type VitalsColumnProps = {
   entityId?: string | number | null;
   /** G.monsters hp-threshold spawn marks (boss bars). */
   hpThresholdMarks?: HpThresholdMark[];
+  /** Below: only themes with their own `UnitVitals` draw these. */
+  entity?: EntityLike;
+  isCompact?: boolean;
+  isBoss?: boolean;
+  /** Whom a boss is after. */
+  target?: { name: string; ctype?: string };
+  /** A boss's row of effects, to share a line with its target. */
+  effects?: any;
+  /** The watched character. */
+  isFocused?: boolean;
+  /** Aggro / fear / selected tint. */
+  frameColor?: string;
+  /** Whether to show a portrait beside the bars (from base unitFramePortraits setting). */
+  showPortrait?: boolean;
+  portraitSize?: number;
 };
+
+/**
+ * In-flight damage on remaining HP and heal into missing HP, as 0-1 spans of the bar.
+ * No recent hits — landed ones already shortened the fill.
+ */
+export function hpGhostSpans(
+  props: Pick<VitalsColumnProps, "hp" | "maxHp" | "entityId">,
+) {
+  const MIN_GHOST_PCT = 0.02;
+  const max = props.maxHp > 0 ? props.maxHp : 1;
+  const cur = Math.max(0, props.hp || 0);
+  const hpPct = cur / max;
+  const ghosts = getHpBarGhosts(props.entityId);
+  const damage = Math.min(cur, Math.max(0, ghosts.pendingDamage));
+  const damageWidth =
+    damage > 0 ? Math.max(damage / max, Math.min(MIN_GHOST_PCT, hpPct)) : 0;
+  const heal = Math.min(
+    Math.max(0, max - cur),
+    Math.max(0, ghosts.pendingHeal),
+  );
+  const healWidth =
+    heal > 0 ? Math.max(heal / max, Math.min(MIN_GHOST_PCT, 1 - hpPct)) : 0;
+  return {
+    damageStart: hpPct - damageWidth,
+    damageWidth,
+    healStart: hpPct,
+    healWidth,
+  };
+}
 
 /** Stable HP track height from name font — fear/CC badges must not grow it. */
 function hpBarHeightPx(nameStyle?: Record<string, any>): number {
@@ -35,6 +82,9 @@ function hpBarHeightPx(nameStyle?: Record<string, any>): number {
 }
 
 export function VitalsColumn(props: VitalsColumnProps): any {
+  const themed = activeTheme().UnitVitals;
+  // Keyed, or another target's HP would slide in as damage.
+  if (themed) return e(themed, { ...props, key: props.entityId });
   const {
     hp,
     maxHp,
@@ -45,7 +95,6 @@ export function VitalsColumn(props: VitalsColumnProps): any {
     children,
     onClick,
     nameStyle,
-    entityId,
     hpThresholdMarks,
   } = props;
 
@@ -56,30 +105,19 @@ export function VitalsColumn(props: VitalsColumnProps): any {
   const barH = hpBarHeightPx(nameStyle);
   const marks = hpThresholdMarks || [];
 
-  const ghosts = getHpBarGhosts(entityId);
   // Bar model: red = HP left, black = already lost.
-  // In-flight damage on remaining HP; in-flight heal into missing. No recent —
-  // landed hits already shortened the red fill.
-  const MIN_GHOST_PCT = 0.02;
-  const pendingOnFill = Math.min(cur, Math.max(0, ghosts.pendingDamage));
-  let pendingDmgW = pendingOnFill > 0 ? pendingOnFill / max : 0;
-  if (pendingOnFill > 0) {
-    pendingDmgW = Math.max(pendingDmgW, Math.min(MIN_GHOST_PCT, hpPct));
-  }
-  const pendingStartPct = hpPct - pendingDmgW;
+  const {
+    damageStart: pendingStartPct,
+    damageWidth: pendingDmgW,
+    healWidth: healGhostW,
+  } = hpGhostSpans(props);
 
-  const missing = Math.max(0, max - cur);
-  const healAmt = Math.min(missing, Math.max(0, ghosts.pendingHeal));
-  let healGhostW = healAmt > 0 ? healAmt / max : 0;
-  if (healAmt > 0) {
-    healGhostW = Math.max(healGhostW, Math.min(MIN_GHOST_PCT, 1 - hpPct));
-  }
-
-  return e(
+  const barsCol = e(
     "div",
     {
       style: {
         display: "flex",
+        flex: "1 1 auto",
         width: "100%",
         flexDirection: "column",
         minWidth: 0,
@@ -173,9 +211,7 @@ export function VitalsColumn(props: VitalsColumnProps): any {
         children,
       ),
       // After the name row so phase cooltips sit above the click/label layer.
-      ...marks.map((m) =>
-        e(HpThresholdMarkChip, { key: m.key, mark: m }),
-      ),
+      ...marks.map((m) => e(HpThresholdMarkChip, { key: m.key, mark: m })),
     ),
     showMp
       ? e(
@@ -197,5 +233,25 @@ export function VitalsColumn(props: VitalsColumnProps): any {
           }),
         )
       : null,
+  );
+
+  if (!props.showPortrait || !props.entity) return barsCol;
+
+  const portraitPx = props.portraitSize ?? barH + (showMp ? 5 : 0);
+  return e(
+    "div",
+    {
+      className: "ecu-vitals-with-portrait",
+      style: {
+        display: "flex",
+        alignItems: "stretch",
+        gap: "4px",
+        width: "100%",
+        minWidth: 0,
+        pointerEvents: "none",
+      },
+    },
+    e(UnitPortrait, { entity: props.entity, size: portraitPx }),
+    barsCol,
   );
 }

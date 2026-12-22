@@ -24,6 +24,7 @@ import {
 import {
   invalidateCharacterCache,
   renderCharactersHud,
+  syncThemedChips,
 } from "./commChrome/characterChips";
 import { syncObserveFollow } from "./commChrome/observeFollowHost";
 import { syncServerPingHud } from "./commChrome/pingHud";
@@ -122,6 +123,7 @@ export function installCommChrome(): void {
     } else {
       syncActionsEnabled();
     }
+    syncThemedChips();
     // Match prior ~1s ping refresh cadence (deduped inside syncServerPingHud).
     if (snap.now - lastPingAt >= 1000) {
       lastPingAt = snap.now;

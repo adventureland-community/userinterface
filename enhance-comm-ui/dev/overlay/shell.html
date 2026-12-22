@@ -186,6 +186,10 @@
           q.set("embed", "1");
           q.set("view", v);
           q.set("engine_mode", "canvas");
+          var chrome = params.get("chrome");
+          if (chrome === "full" || chrome === "combat" || chrome === "world") {
+            q.set("chrome", chrome);
+          }
           // Bust cache when switching so layoutProfileMode seeds cleanly.
           q.set("t", String(Date.now()));
           return "/overlay/frame?" + q.toString();

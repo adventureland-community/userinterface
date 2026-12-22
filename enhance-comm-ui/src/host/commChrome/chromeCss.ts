@@ -443,6 +443,11 @@ ${BOTTOM_CHROME_HIT_TARGETS} {
   pointer-events: auto;
 }
 .ecu-server-dd.is-open .ecu-server-dd-menu { display: block; }
+/* An open menu cannot leave the layer of its strip or panel, so that layer comes up with it. */
+#bottom:has(.ecu-server-dd.is-open) { z-index: 270; }
+#comm-ui .comm-pos-panel:has(.ecu-qsearch-menu, .comm-mail__suggest, .comm-bag-shrine-popover, .comm-pos-wc-menu) {
+  z-index: 105 !important;
+}
 .ecu-server-dd-option {
   appearance: none;
   display: flex;

@@ -435,7 +435,9 @@ export const METER_TIMELINE_TRACK_CSS = `
   display: inline-flex;
   width: var(--tl-icon);
   height: var(--tl-icon);
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95));
+  /* outline, not filter: drop-shadow — a filter per icon repaints each one
+     every frame while the live track scrolls (9 → 15 fps on a 3-player fight). */
+  outline: 1px solid rgba(0, 0, 0, 0.95);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -500,8 +502,7 @@ export const METER_TIMELINE_TRACK_CSS = `
   background: rgba(255, 0, 0, 0.25);
 }
 .ecu-meter-tl-block.is-gear .ecu-meter-tl-block-ico {
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95))
-    drop-shadow(0 0 2px rgba(255, 176, 32, 0.95));
+  outline-color: rgba(255, 176, 32, 0.95);
 }
 .ecu-meter-tl-block.is-gear .ecu-meter-tl-block-ico:hover {
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95))

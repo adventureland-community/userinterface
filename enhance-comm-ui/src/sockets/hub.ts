@@ -1,4 +1,5 @@
 import { getSocket } from "../host/al";
+import { noteServerTime } from "../lib/serverClock";
 import {
   pushAmbientChat,
   pushPartyChat,
@@ -98,6 +99,9 @@ export type UiEvent = {
   raw?: any;
 };
 
+/** Mobs of an `entities` packet, raw. A hidden tab gets these while its `entities` go stale. */
+export type MonsterRow = { id?: unknown; type?: unknown; target?: unknown };
+
 function createChannel<T>(): {
   emit: (ev: T) => void;
   subscribe: (listener: (ev: T) => void) => () => void;
@@ -124,8 +128,9 @@ const evalCh = createChannel<EvalEvent>();
 const gameResponseCh = createChannel<GameResponseEvent>();
 const lootCh = createChannel<LootEvent>();
 const uiCh = createChannel<UiEvent>();
+const monstersCh = createChannel<MonsterRow[]>();
 
-let lastSocketId: string | null = null;
+let lastSocket: unknown = null;
 let hubStarted = false;
 let pollTimer: number | null = null;
 
@@ -293,6 +298,10 @@ function onUi(data: any): void {
   });
 }
 
+function onEntities(data: any): void {
+  if (Array.isArray(data?.monsters)) monstersCh.emit(data.monsters);
+}
+
 function onChatLog(data: any): void {
   if (!data) return;
   pushAmbientChat({
@@ -342,11 +351,16 @@ function onPartym(data: any): void {
   );
 }
 
+function onServerInfo(data: any): void {
+  noteServerTime(data && data.schedule && data.schedule.server_time);
+}
+
 function maybeResubscribe(): void {
   const socket = getSocket();
   if (!socket || !socket.id) return;
-  if (socket.id === lastSocketId) return;
-  lastSocketId = socket.id;
+  // socket.io reconnect keeps the object (and our listeners) but changes id — key on the object.
+  if (socket === lastSocket) return;
+  lastSocket = socket;
   socket.on("death", onDeath);
   socket.on("hit", onHit);
   socket.on("action", onAction);
@@ -354,11 +368,13 @@ function maybeResubscribe(): void {
   socket.on("game_response", onGameResponse);
   socket.on("loot", onLoot);
   socket.on("ui", onUi);
+  socket.on("entities", onEntities);
   socket.on("chat_log", onChatLog);
   socket.on("game_chat_log", onGameChatLog);
   socket.on("game_chat", onGameChat);
   socket.on("pm", onPm);
   socket.on("partym", onPartym);
+  socket.on("server_info", onServerInfo);
 }
 
 export const onKill = killCh.subscribe;
@@ -368,6 +384,7 @@ export const onEvalSubscribe = evalCh.subscribe;
 export const onGameResponseSubscribe = gameResponseCh.subscribe;
 export const onLootSubscribe = lootCh.subscribe;
 export const onUiSubscribe = uiCh.subscribe;
+export const onMonsters = monstersCh.subscribe;
 
 /** Boot once; tracks socket.id reconnect and fans out typed events. */
 export function startSocketHub(): () => void {
@@ -383,6 +400,6 @@ export function startSocketHub(): () => void {
       pollTimer = null;
     }
     hubStarted = false;
-    lastSocketId = null;
+    lastSocket = null;
   };
 }

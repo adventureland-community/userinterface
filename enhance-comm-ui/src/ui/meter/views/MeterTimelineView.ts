@@ -69,6 +69,7 @@ import type {
 } from "./timeline/timelineModel";
 import {
   TL_FOLLOW_SLACK,
+  TL_GROW_STEP_PX,
   TL_PPS_BASE,
   TL_PPS_MAX,
   TL_PPS_MIN,
@@ -215,6 +216,7 @@ function MeterTimelineViewInner(props: TimelineViewInnerProps): any {
     trackW: -1,
     pps: -1,
     clock: null as Element | null,
+    now: null as Element | null,
     wall: null as Element | null,
     scale: null as Element | null,
     clockText: "",
@@ -335,12 +337,15 @@ function MeterTimelineViewInner(props: TimelineViewInnerProps): any {
       ? Math.max(durSecRef.current, elapsed, 1 / ppsNow)
       : Math.max(durSecRef.current, 1 / ppsNow);
     const elapsedW = Math.ceil(elapsed * ppsNow);
-    const contentWR = Math.ceil(horizon * ppsNow);
+    // Live: round widths up to a step so the root vars rarely change; the
+    // follow scroll below still moves “now” smoothly every frame.
+    const growStep = isLiveRef.current ? TL_GROW_STEP_PX : 1;
+    const contentWR = Math.ceil((horizon * ppsNow) / growStep) * growStep;
     const padR =
       freezePadRef.current != null
         ? freezePadRef.current
         : followRef.current
-          ? Math.max(0, viewTrackW - elapsedW)
+          ? Math.ceil(Math.max(0, viewTrackW - elapsedW) / growStep) * growStep
           : 0;
     const trackWR = padR + contentWR;
     // Pin “now” to the right edge — not the future tip past the playhead.
@@ -348,23 +353,32 @@ function MeterTimelineViewInner(props: TimelineViewInnerProps): any {
     followTargetRef.current = followTarget;
     if (
       cache.contentW !== contentWR ||
-      cache.elapsedW !== elapsedW ||
       cache.pad !== padR ||
       cache.trackW !== trackWR
     ) {
       cache.contentW = contentWR;
-      cache.elapsedW = elapsedW;
       cache.pad = padR;
       cache.trackW = trackWR;
       root.style.setProperty("--tl-pad", `${padR}px`);
       root.style.setProperty("--tl-content-w", `${contentWR}px`);
-      root.style.setProperty("--tl-elapsed-w", `${elapsedW}px`);
       root.style.setProperty("--tl-track-w", `${trackWR}px`);
     }
     if (!cache.clock || !root.contains(cache.clock)) {
       cache.clock = root.querySelector("[data-tl-clock]");
       cache.wall = root.querySelector("[data-tl-wall]");
       cache.scale = root.querySelector("[data-tl-scale]");
+    }
+    if (!cache.now || !root.contains(cache.now)) {
+      cache.now = root.querySelector(".ecu-meter-tl-now");
+      cache.elapsedW = -1;
+    }
+    // Per-frame var on the playhead leaf only: no subtree to restyle.
+    if (cache.now && cache.elapsedW !== elapsedW) {
+      cache.elapsedW = elapsedW;
+      (cache.now as HTMLElement).style.setProperty(
+        "--tl-elapsed-w",
+        `${elapsedW}px`,
+      );
     }
     const clockText = fmtClock(elapsed);
     if (cache.clock && cache.clockText !== clockText) {
@@ -475,6 +489,7 @@ function MeterTimelineViewInner(props: TimelineViewInnerProps): any {
       trackW: -1,
       pps: -1,
       clock: null,
+      now: null,
       wall: null,
       scale: null,
       clockText: "",
