@@ -32,6 +32,7 @@ export const UnitVitals = (props: VitalsColumnProps) => {
   const entity = props.entity as
     (EntityLike & { skin?: string; cx?: any; rip?: boolean }) | undefined;
   const isMonster = entity?.type === 'monster';
+  const hasFace = !!entity && props.showPortrait !== false;
   const hasMp = showMp && !!maxMp;
   const variant = isCompact ? 'compact' : isBoss ? 'boss' : 'full';
   const ghosts = hpGhostSpans(props);
@@ -39,7 +40,7 @@ export const UnitVitals = (props: VitalsColumnProps) => {
   const className = [
     'cow-unit-vitals',
     `is-${variant}`,
-    entity && 'has-face',
+    hasFace && 'has-face',
     !hasMp && 'has-no-mp',
     isFocused && 'is-watched',
   ]
@@ -57,7 +58,7 @@ export const UnitVitals = (props: VitalsColumnProps) => {
         {children}
       </NameRow>
       <div className="cow-unit-vitals__plate">
-        {entity && (
+        {hasFace && entity && (
           <PlateFace
             entity={entity}
             look={{

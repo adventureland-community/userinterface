@@ -6,6 +6,7 @@ import { activeBosses, findEntity } from "../../queries/entities";
 import { ObservedUnit } from "../chrome/ObservedUnit";
 import { FrameDummy } from "../chrome/FrameDummy";
 import type { EntityLike } from "../../host/globals";
+import { getSettings } from "../../lib/settings";
 import { activeTheme } from "../../themes";
 import { buildHpThresholdMarks } from "../../instance/monsterSpawns";
 
@@ -69,12 +70,13 @@ const STACK_STYLE: Record<string, any> = {
  * Mechanic chips live on instance cards; ability CDs on the timeline.
  */
 export function BossBarPanel(props: BossBarPanelProps): any {
-  const themed = !!activeTheme().UnitVitals;
-  // ECU's thin boss bar has no room for MP.
-  const showMp = themed;
-  // The panel scrolls, so it would cut off the outlines of themed icons and plates.
-  const stackStyle = themed
-    ? { ...STACK_STYLE, boxSizing: "border-box", padding: "2px 4px 4px" }
+  const layout = activeTheme().layout ?? {};
+  // ECU's thin boss bar has no room for MP unless the theme asks for it.
+  const showMp = !!layout.bossShowMp;
+  const showPortrait = getSettings().unitFramePortraits.bosses;
+  // The panel scrolls, so themes with thick outlines can request extra padding.
+  const stackStyle = layout.bossStackPadding
+    ? { ...STACK_STYLE, boxSizing: "border-box", padding: layout.bossStackPadding }
     : STACK_STYLE;
   const bosses = sortBosses(
     activeBosses(props.entities),
@@ -137,6 +139,7 @@ export function BossBarPanel(props: BossBarPanelProps): any {
           hpColor: onMe ? "#d43838" : "#c42a2a",
           fontSize: "22px",
           showMp,
+          showPortrait,
           showEffects: true,
           // Name · TTK · … · buffs · aggro · HP% (bare icons, no under-timers).
           effectsBeside: true,

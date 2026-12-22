@@ -67,6 +67,8 @@ import {
   isConditionDebuff,
   isConditionShownByClient,
 } from "../lib/gameIcon";
+import { activeTheme } from "../themes";
+import type { TCombatTextTheme } from "../themes/types";
 import { dressFloater, dressOf } from "./combatText/dressFloater";
 import {
   debuffRowOf,
@@ -324,12 +326,26 @@ export function isCombatTextEnabled(): boolean {
   return getSettings().combatTextEnabled !== false;
 }
 
+function combatTheme(): TCombatTextTheme | undefined {
+  return activeTheme().combatText;
+}
+
+let prefsCache: { of: CombatTextPrefs; theme: TCombatTextTheme; prefs: CombatTextPrefs } | null =
+  null;
+
 function combatTextPrefs(): CombatTextPrefs {
-  return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
+  const prefs = getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
+  const theme = combatTheme();
+  if (!theme) return prefs;
+  if (prefsCache?.of !== prefs || prefsCache.theme !== theme) {
+    prefsCache = { of: prefs, theme, prefs: theme.themePrefs(prefs) };
+  }
+  return prefsCache.prefs;
 }
 
 function combatTextStylePatch(tint: number, size: number, crit = false): CombatTextStylePatch {
-  return baseStylePatch(tint, size, textQuality(), crit);
+  const patch = baseStylePatch(tint, size, textQuality(), crit);
+  return { ...patch, fontFamily: combatTheme()?.fontFamily() ?? patch.fontFamily };
 }
 
 /** Each floater on its own free spot, rather than arcing freely. */
@@ -1006,7 +1022,7 @@ function computeBaseScale(
   else if (lane === "fountain" || lane === "diagonal") scale *= REGULAR_SIZE_BOOST;
   if (colorName === "heal") scale *= HEAL_SIZE_BOOST;
   if (opts?.mine) scale *= MINE_SCALE;
-  return scale;
+  return combatTheme()?.clampScale(scale, message) ?? scale;
 }
 
 function isCritish(

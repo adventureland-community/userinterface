@@ -6,7 +6,9 @@ import { InspectButton } from "../chrome/InspectButton";
 import { aggroedMonsters, shouldSquash } from "../../queries/entities";
 import type { EntityLike } from "../../host/globals";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { getSettings } from "../../lib/settings";
 import { activeTheme } from "../../themes";
+import { UnitPortrait } from "../chrome/UnitPortrait";
 import { VitalsColumn } from "../chrome/VitalsColumn";
 
 export type EnemiesProps = {
@@ -92,7 +94,11 @@ function groupContainsId(group: EnemyGroup, id: string | undefined): boolean {
 
 /** observe-hud aggro chips (right strip). */
 export function Enemies(props: EnemiesProps): any {
-  const themed = !!activeTheme().UnitVitals;
+  const theme = activeTheme();
+  const layout = theme.layout ?? {};
+  const hasThemedVitals = !!theme.UnitVitals;
+  const showPortrait = getSettings().unitFramePortraits.enemies;
+  const groupByTarget = !!layout.enemiesGroupByTarget && showPortrait;
   const enemies = aggroedMonsters(props.entities);
   const enemiesToSquash: EntityLike[] = [];
   const importantEnemies: EntityLike[] = [];
@@ -107,7 +113,7 @@ export function Enemies(props: EnemiesProps): any {
     squashEnemiesCounts[mtype] = (squashEnemiesCounts[mtype] || 0) + 1;
   }
 
-  const groups = groupIdenticalEnemies(importantEnemies, themed);
+  const groups = groupIdenticalEnemies(importantEnemies, groupByTarget);
   const maxGroupsToShow = 10;
   const shown = groups.slice(0, maxGroupsToShow);
   let moreEnemiesCount = 0;
@@ -163,9 +169,9 @@ export function Enemies(props: EnemiesProps): any {
         const count = group.members.length;
         const selected = groupContainsId(group, props.selectedEntity);
         const mobName = focus.name || focus.mtype || focus.id;
-        // A themed row has the mob's portrait, so its text tells whom it is after.
+        // A row with the mob's portrait can name whom it is after when the theme asks for it.
         const target =
-          themed && focus.target != null ? String(focus.target) : "";
+          groupByTarget && focus.target != null ? String(focus.target) : "";
         const label = target ? `→ ${target}` : mobName;
         const nameRow = [
           e(InspectButton, { key: "inspect", entity: focus, compact: true }),
@@ -209,11 +215,17 @@ export function Enemies(props: EnemiesProps): any {
             style: {
               position: "relative",
               flex: "0 0 auto",
-              width: themed ? "216px" : "168px",
+              width: hasThemedVitals
+                ? showPortrait
+                  ? "216px"
+                  : "176px"
+                : showPortrait
+                  ? "198px"
+                  : "168px",
               cursor: "pointer",
               // Themed bars lean a little past their box.
-              overflow: themed ? "visible" : "hidden",
-              pointerEvents: themed ? "auto" : undefined,
+              overflow: hasThemedVitals ? "visible" : "hidden",
+              pointerEvents: hasThemedVitals ? "auto" : undefined,
               boxSizing: "border-box",
             },
             onClick: () => {
@@ -221,7 +233,7 @@ export function Enemies(props: EnemiesProps): any {
               props.setSelectedEntity(focus.id);
             },
           },
-          themed
+          hasThemedVitals
             ? e(
                 VitalsColumn,
                 {
@@ -231,6 +243,7 @@ export function Enemies(props: EnemiesProps): any {
                   maxHp: focus.max_hp || 1,
                   showMp: false,
                   isCompact: true,
+                  showPortrait,
                   frameColor: selected ? "#fff" : undefined,
                 },
                 ...nameRow,
@@ -239,46 +252,59 @@ export function Enemies(props: EnemiesProps): any {
                 "div",
                 {
                   style: {
-                    position: "relative",
-                    height: "26px",
-                    overflow: "hidden",
-                    background: "rgba(0,0,0,0.45)",
-                    outline: selected ? "1px solid #fff" : undefined,
+                    display: "flex",
+                    alignItems: "stretch",
+                    gap: showPortrait ? "3px" : undefined,
                   },
                 },
-                e("div", {
-                  style: {
-                    display: "block",
-                    height: "100%",
-                    width: `${group.hpPct}%`,
-                    background: "#c44",
-                  },
-                }),
+                showPortrait ? e(UnitPortrait, { entity: focus, size: 26 }) : null,
                 e(
                   "div",
                   {
                     style: {
-                      position: "absolute",
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      bottom: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      padding: "0 7px",
-                      whiteSpace: "nowrap",
-                      textOverflow: "ellipsis",
+                      flex: "1 1 auto",
+                      minWidth: 0,
+                      position: "relative",
+                      height: "26px",
                       overflow: "hidden",
-                      fontSize: TYPE.name,
-                      letterSpacing: "0.04em",
-                      lineHeight: 1,
-                      color: "#ffd0d0",
-                      pointerEvents: "none",
-                      ...PIXEL_TEXT,
+                      background: "rgba(0,0,0,0.45)",
+                      outline: selected ? "1px solid #fff" : undefined,
                     },
                   },
-                  ...nameRow,
+                  e("div", {
+                    style: {
+                      display: "block",
+                      height: "100%",
+                      width: `${group.hpPct}%`,
+                      background: "#c44",
+                    },
+                  }),
+                  e(
+                    "div",
+                    {
+                      style: {
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "0 7px",
+                        whiteSpace: "nowrap",
+                        textOverflow: "ellipsis",
+                        overflow: "hidden",
+                        fontSize: TYPE.name,
+                        letterSpacing: "0.04em",
+                        lineHeight: 1,
+                        color: "#ffd0d0",
+                        pointerEvents: "none",
+                        ...PIXEL_TEXT,
+                      },
+                    },
+                    ...nameRow,
+                  ),
                 ),
               ),
         );

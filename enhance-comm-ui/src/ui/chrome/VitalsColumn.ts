@@ -5,6 +5,7 @@ import type { HpThresholdMark } from "../../instance/monsterSpawns";
 import { getHpBarGhosts } from "../../meters/pendingProjectiles";
 import { activeTheme } from "../../themes";
 import { HpThresholdMarkChip } from "./HpThresholdMarkChip";
+import { UnitPortrait } from "./UnitPortrait";
 
 export type VitalsColumnProps = {
   hp: number;
@@ -32,6 +33,8 @@ export type VitalsColumnProps = {
   isFocused?: boolean;
   /** Aggro / fear / selected tint. */
   frameColor?: string;
+  /** Whether to show a portrait beside the bars (from base unitFramePortraits setting). */
+  showPortrait?: boolean;
   portraitSize?: number;
 };
 
@@ -109,11 +112,12 @@ export function VitalsColumn(props: VitalsColumnProps): any {
     healWidth: healGhostW,
   } = hpGhostSpans(props);
 
-  return e(
+  const barsCol = e(
     "div",
     {
       style: {
         display: "flex",
+        flex: "1 1 auto",
         width: "100%",
         flexDirection: "column",
         minWidth: 0,
@@ -229,5 +233,25 @@ export function VitalsColumn(props: VitalsColumnProps): any {
           }),
         )
       : null,
+  );
+
+  if (!props.showPortrait || !props.entity) return barsCol;
+
+  const portraitPx = props.portraitSize ?? barH + (showMp ? 5 : 0);
+  return e(
+    "div",
+    {
+      className: "ecu-vitals-with-portrait",
+      style: {
+        display: "flex",
+        alignItems: "stretch",
+        gap: "4px",
+        width: "100%",
+        minWidth: 0,
+        pointerEvents: "none",
+      },
+    },
+    e(UnitPortrait, { entity: props.entity, size: portraitPx }),
+    barsCol,
   );
 }

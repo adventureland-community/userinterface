@@ -4,6 +4,45 @@ import type { CombatTextPrefs } from '../lib/combatTextSettings';
 import type { VitalsColumnProps } from '../ui/chrome/VitalsColumn';
 import type { TThemeId } from './const/theme';
 
+/** Semantic CSS custom properties a theme can set without writing raw overrides. */
+export type TThemeToken =
+  | 'bg'
+  | 'panel'
+  | 'surface'
+  | 'border'
+  | 'text'
+  | 'muted'
+  | 'accent'
+  | 'radius'
+  | 'radiusSm'
+  | 'shadow';
+
+/** Explicit layout capabilities so core HUD frames never guess from `UnitVitals`. */
+export type TThemeLayout = {
+  /** Roster player chip width (px) when portraits are off. */
+  rosterChipWidth?: number;
+  /** Roster player chip width (px) when portraits are on. */
+  rosterChipWidthWithPortrait?: number;
+  /** Max columns for the desktop Players roster grid. */
+  rosterMaxCols?: number;
+  /** Width + gap of one effect icon in the roster/unit frames (px). */
+  effectIconPitch?: number;
+  /** True when the theme's UnitVitals renders the entity's level itself. */
+  ownsLevelBadge?: boolean;
+  /** True when the theme's UnitVitals renders CC/control badges instead of the name row. */
+  ownsControlBadges?: boolean;
+  /** True when the theme's UnitVitals paints its own frame tint border. */
+  ownsFrameTint?: boolean;
+  /** True when the boss bar has room for an MP bar. */
+  bossShowMp?: boolean;
+  /** True when the boss bar renders target + effects below the bars instead of inline. */
+  bossMetaBelow?: boolean;
+  /** Extra padding around the scrollable boss stack (e.g. for thick outlines). */
+  bossStackPadding?: string;
+  /** True when Enemies rows name each mob's target (so groups split by target). */
+  enemiesGroupByTarget?: boolean;
+};
+
 /**
  * What a theme may replace. Every part is optional, and what it leaves out keeps the ECU look.
  * To add a theme: a folder here, its id in `const/theme.ts`, its object in `index.ts`.
@@ -12,6 +51,10 @@ export type TTheme = {
   id: TThemeId;
   label: string;
   help: string;
+  /** Semantic CSS variables emitted on `html[data-ecu-theme='<id>']` as `--ecu-theme-<key>`. */
+  tokens?: Partial<Record<TThemeToken, string>>;
+  /** Explicit layout capabilities read by core HUD components. */
+  layout?: TThemeLayout;
   /** scope every rule to `html[data-ecu-theme='<id>']`, or to classes only this theme renders */
   styles?: string;
   /** name row and HP / MP bars of unit frames, roster, enemies, bosses and threat */

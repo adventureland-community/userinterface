@@ -12,7 +12,12 @@ import {
   type GameRenderScale,
 } from "../../../lib/gameRenderScale";
 import { isPhoneViewport } from "../../../lib/perfPrefs";
-import { getSettings, patchSettings } from "../../../lib/settings";
+import {
+  DEFAULT_UNIT_FRAME_PORTRAITS,
+  getSettings,
+  patchSettings,
+  type UnitFrameKind,
+} from "../../../lib/settings";
 import type { GameFpsCapStats } from "../../../host/gameFpsCap";
 import { THEMES, activeTheme } from "../../../themes";
 import { TAMPERMONKEY_QR_CARDS } from "../../../lib/tampermonkeyQr";
@@ -69,6 +74,7 @@ const COMM_UI_ACTIONS: readonly CommUiActionDef[] = [
 /** Left-nav fold-out — Guided tours last so install/data stay near the top. */
 export const COMM_UI_SUBSECTIONS: readonly SettingsSubsection[] = [
   { id: settingsSectionId("Theme"), label: "Theme" },
+  { id: settingsSectionId("Unit frames"), label: "Unit frames" },
   { id: settingsSectionId("Updates"), label: "Updates" },
   {
     id: settingsSectionId("Controls"),
@@ -156,6 +162,75 @@ function themeSectionMatches(query: string): boolean {
   return `theme skin look style font typeface ${labels}`
     .toLowerCase()
     .includes(q);
+}
+
+const PORTRAIT_FRAME_OPTIONS: readonly {
+  kind: UnitFrameKind;
+  label: string;
+}[] = [
+  { kind: "player", label: "Player" },
+  { kind: "target", label: "Target" },
+  { kind: "players", label: "Party / Players" },
+  { kind: "enemies", label: "Enemies" },
+  { kind: "bosses", label: "Bosses" },
+];
+
+function unitFramesSectionMatches(query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return "unit frames portraits portrait face avatar player target party players enemies boss".includes(
+    q,
+  );
+}
+
+function pushUnitFrameRows(kids: any[], bump: () => void): void {
+  const portraits =
+    getSettings().unitFramePortraits ?? DEFAULT_UNIT_FRAME_PORTRAITS;
+  kids.push(settingsSection("Unit frames"));
+  kids.push(
+    e(
+      "div",
+      { key: "unit-frame-portraits", className: "ecu-settings-row", style: { display: "block" } },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Portraits on unit frames"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Show character and monster portraits beside HP/MP bars. Applies across ECU and custom themes.",
+        ),
+      ),
+      e(
+        "div",
+        {
+          className: "ecu-settings-seg",
+          role: "group",
+          "aria-label": "Portraits on unit frames",
+          style: { flexWrap: "wrap", gap: "4px", marginTop: "6px", padding: "4px" },
+        },
+        ...PORTRAIT_FRAME_OPTIONS.map(({ kind, label }) => {
+          const on = portraits[kind] === true;
+          return e(
+            "button",
+            {
+              key: kind,
+              type: "button",
+              className: on ? "is-on" : "",
+              "aria-pressed": on ? "true" : "false",
+              onClick: () => {
+                patchSettings({
+                  unitFramePortraits: { ...portraits, [kind]: !on },
+                });
+                bump();
+              },
+            },
+            label,
+          );
+        }),
+      ),
+    ),
+  );
 }
 
 function pushThemeRows(kids: any[], bump: () => void): void {
@@ -508,6 +583,7 @@ export function countCommUiSettingsMatches(query: string): number {
     if (actionMatchesQuery(COMM_UI_ACTIONS[i], query)) total += 1;
   }
   if (themeSectionMatches(query)) total += 1;
+  if (unitFramesSectionMatches(query)) total += 1;
   if (wheelZoomRowMatches(query) || joystickSideRowMatches(query)) total += 1;
   if (experimentalSectionMatches(query)) total += 1;
   if (installSectionMatches(query)) total += 1;
@@ -532,6 +608,9 @@ export function CommUiSettingsPane(props: CommUiSettingsPaneProps): any {
   ];
   if (themeSectionMatches(query)) {
     pushThemeRows(kids, () => setCtrlTick((n: number) => n + 1));
+  }
+  if (unitFramesSectionMatches(query)) {
+    pushUnitFrameRows(kids, () => setCtrlTick((n: number) => n + 1));
   }
   kids.push(settingsSection("Updates"));
 
@@ -762,6 +841,7 @@ export function CommUiSettingsPane(props: CommUiSettingsPaneProps): any {
     tourRows === 0 &&
     updateRows === 0 &&
     !themeSectionMatches(query) &&
+    !unitFramesSectionMatches(query) &&
     !controlsSectionMatches(query) &&
     !installSectionMatches(query) &&
     !dataSectionMatches(query)

@@ -11,6 +11,7 @@ import {
   isConditionShownByClient,
 } from "../../../lib/gameIcon";
 import { getSettings, patchSettings } from "../../../lib/settings";
+import { activeTheme } from "../../../themes";
 import {
   COMBAT_TEXT_PREFS_CURRENT,
   COMBAT_TEXT_PREFS_QUIET_FARM,
@@ -212,9 +213,17 @@ function debuffsRow(ct: CombatTextPrefs, bump: () => void): any {
 }
 
 function renderCombatTextKnobRows(bump: () => void): any[] {
-  const ct = combatTextPrefs();
+  const ct =
+    activeTheme().combatText?.themePrefs(combatTextPrefs()) ?? combatTextPrefs();
   const rows: any[] = [
     settingsSection("Combat text"),
+    activeTheme().combatText
+      ? e(
+          "p",
+          { key: "ct-theme", className: "ecu-settings-help" },
+          `Number motion, opacity, merge window, and the 2X backdrop follow ${activeTheme().label} until you change them.`,
+        )
+      : null,
     e(
       "div",
       { key: "ct-motion", className: "ecu-settings-row" },

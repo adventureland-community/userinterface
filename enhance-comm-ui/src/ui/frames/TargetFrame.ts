@@ -7,6 +7,7 @@ import { estimateTtk, getDps } from "../../meters/combatMeter";
 import { ObservedUnit } from "../chrome/ObservedUnit";
 import { FrameDummy } from "../chrome/FrameDummy";
 import type { EntityLike } from "../../host/globals";
+import { getSettings } from "../../lib/settings";
 
 export type TargetFrameProps = {
   observing?: EntityLike | null;
@@ -53,6 +54,7 @@ export function TargetFrame(props: TargetFrameProps): any {
       entity: target,
       hpColor: classColors[target.ctype || ""] || "red",
       fontSize: phone ? "16px" : "21px",
+      showPortrait: getSettings().unitFramePortraits.target,
       trailing: targetTrailing(observing, target),
       // Match party/boss density — default EffectsRow 36px dominates the frame.
       effectsIconSize: phone ? 18 : 22,

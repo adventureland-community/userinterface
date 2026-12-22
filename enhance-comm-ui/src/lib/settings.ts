@@ -139,11 +139,37 @@ export type PanelOpacityMap = Partial<Record<PanelId, number>>;
 
 export type FarmGlanceGrow = "right" | "down" | "left" | "up";
 
+export type UnitFrameKind = "player" | "target" | "players" | "enemies" | "bosses";
+export type UnitFramePortraits = Record<UnitFrameKind, boolean>;
+
+export const DEFAULT_UNIT_FRAME_PORTRAITS: UnitFramePortraits = {
+  player: true,
+  target: true,
+  players: false,
+  enemies: false,
+  bosses: false,
+};
+
+export function normalizeUnitFramePortraits(raw: unknown): UnitFramePortraits {
+  const d = DEFAULT_UNIT_FRAME_PORTRAITS;
+  if (!raw || typeof raw !== "object") return { ...d };
+  const o = raw as Record<string, unknown>;
+  return {
+    player: typeof o.player === "boolean" ? o.player : d.player,
+    target: typeof o.target === "boolean" ? o.target : d.target,
+    players: typeof o.players === "boolean" ? o.players : d.players,
+    enemies: typeof o.enemies === "boolean" ? o.enemies : d.enemies,
+    bosses: typeof o.bosses === "boolean" ? o.bosses : d.bosses,
+  };
+}
+
 export type CommUiSettings = {
   /** Look of the bars, character strip, and combat text (src/themes). */
   theme: TThemeId;
   /** Font installed on this device for non-ECU themes; empty = game font. */
   themeFont: string;
+  /** Show character/monster portraits on each unit frame (base setting across all themes). */
+  unitFramePortraits: UnitFramePortraits;
   partyScope: PartyScope;
   killScope: PartyScope;
   /** Farm glance chip grid grow direction. */
@@ -382,6 +408,7 @@ function normalizeFarmGlanceRows(raw: unknown): number {
 const DEFAULTS: CommUiSettings = {
   theme: "ecu",
   themeFont: "",
+  unitFramePortraits: { ...DEFAULT_UNIT_FRAME_PORTRAITS },
   partyScope: "watched",
   killScope: "watched",
   farmGlanceGrow: "right",
@@ -694,6 +721,7 @@ function migrate(parsed: any): CommUiSettings {
     ...parsed,
     theme: normalizeThemeId(parsed.theme),
     themeFont: normalizeThemeFont(parsed.themeFont),
+    unitFramePortraits: normalizeUnitFramePortraits(parsed.unitFramePortraits),
     farmGlanceGrow: normalizeFarmGlanceGrow(parsed.farmGlanceGrow),
     farmGlanceCols: normalizeFarmGlanceCols(parsed.farmGlanceCols),
     farmGlanceRows: normalizeFarmGlanceRows(parsed.farmGlanceRows),
@@ -973,6 +1001,12 @@ export function patchSettings(partial: SettingsPatch): CommUiSettings {
   if (partial.theme != null) next.theme = normalizeThemeId(partial.theme);
   if (partial.themeFont != null) {
     next.themeFont = normalizeThemeFont(partial.themeFont);
+  }
+  if (partial.unitFramePortraits != null) {
+    next.unitFramePortraits = normalizeUnitFramePortraits({
+      ...current.unitFramePortraits,
+      ...partial.unitFramePortraits,
+    });
   }
   if (partial.combatChannels) {
     next.combatChannels = normalizeChannels(partial.combatChannels);

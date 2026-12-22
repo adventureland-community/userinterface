@@ -1,5 +1,5 @@
 import { COMBAT_TEXT_PREFS_CURRENT, type CombatTextPrefs } from '../../../lib/combatTextSettings';
-import { isCallout } from '../../combatText/helpers/floaterLabel';
+import { isCallout } from '../../../host/combatText/floaterLabel';
 import type { TCombatTextTheme } from '../../types';
 import { pixiFont } from '../helpers/pixiFont';
 

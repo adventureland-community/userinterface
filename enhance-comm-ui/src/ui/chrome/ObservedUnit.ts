@@ -70,6 +70,8 @@ export type ObservedUnitProps = {
   footer?: any;
   /** Hide `{}` inspect (stock unit frames always show it). */
   hideInspect?: boolean;
+  /** Whether to show a portrait beside the unit's bars. */
+  showPortrait?: boolean;
 };
 
 export function ObservedUnit(props: ObservedUnitProps): any {
@@ -95,21 +97,22 @@ export function ObservedUnit(props: ObservedUnitProps): any {
     footer,
     hideInspect = false,
   } = props;
-  const themed = !!activeTheme().UnitVitals;
+  const layout = activeTheme().layout ?? {};
   const isBoss = effectsBeside && !effectsOverlay;
+  const metaBelow = isBoss && !!layout.bossMetaBelow;
   // In-bar right meta (buffs → aggro → %) — not an outer flex sibling.
-  const inBarMeta = isBoss && !themed;
-  const metaBelow = isBoss && themed;
+  const inBarMeta = isBoss && !metaBelow;
 
   const controlStates = getControlStates(entity, aggroMobs);
   const controlTint = controlBorderTint(controlStates);
   // Fear comes from the mobs on this unit: a themed aggro count shows it.
-  const aggroStates = themed
+  const ownsControls = !!layout.ownsControlBadges && props.showPortrait !== false;
+  const aggroStates = ownsControls
     ? controlStates.filter((state) => state.kind === "fear")
     : [];
-  // Crowd control shows on a themed portrait.
-  const nameStates = themed ? [] : controlStates;
-  const boxTint = themed ? undefined : controlTint;
+  // Crowd control shows on a themed portrait when portraits are enabled.
+  const nameStates = ownsControls ? [] : controlStates;
+  const boxTint = layout.ownsFrameTint ? undefined : controlTint;
   const aggroCount = aggroMobs.length;
   const dead = isActuallyDead(entity);
   const tipKey = unitCooltipKey(String(entity.id));
@@ -123,8 +126,8 @@ export function ObservedUnit(props: ObservedUnitProps): any {
   );
 
   const name =
-    // Themed bars tag the level themselves.
-    (themed ? "" : `${entity.level ?? 1} `) +
+    // Themed bars tag the level themselves when `ownsLevelBadge` is set.
+    (layout.ownsLevelBadge ? "" : `${entity.level ?? 1} `) +
     (entity.name || entity.id) +
     (entity.type === "monster" ? ` #${entity.id}` : "");
 
@@ -318,6 +321,7 @@ export function ObservedUnit(props: ObservedUnitProps): any {
       VitalsColumn,
       {
         entity,
+        showPortrait: props.showPortrait,
         frameColor: controlTint,
         isFocused: !!window.observing && window.observing.id === entity.id,
         entityId: entity.id,

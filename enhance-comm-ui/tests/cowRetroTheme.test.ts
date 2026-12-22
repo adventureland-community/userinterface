@@ -8,7 +8,13 @@ import {
   normalizeThemeFont,
   normalizeThemeId,
 } from "../src/themes/const/theme";
-import { formatLabel } from "../src/themes/combatText/helpers/floaterLabel";
+import { formatLabel } from "../src/host/combatText/floaterLabel";
+import { THEMES } from "../src/themes";
+import {
+  DEFAULT_UNIT_FRAME_PORTRAITS,
+  normalizeUnitFramePortraits,
+} from "../src/lib/settings";
+import { COOLTIP_CSS } from "../src/ui/chrome/cooltipCss";
 import { fontSizeAt } from "../src/themes/cow-retro/nameplate";
 import { weaponPose } from "../src/themes/cow-retro/helpers/weaponPose";
 import { ringFrames } from "../src/ui/chrome/effectRing";
@@ -307,5 +313,36 @@ describe("font list", () => {
     } finally {
       host.window = before;
     }
+  });
+});
+
+describe("unit frame portraits & theme architecture", () => {
+  it("defaults portraits on for player and target, off for party, enemies, and bosses", () => {
+    assert.deepEqual(DEFAULT_UNIT_FRAME_PORTRAITS, {
+      player: true,
+      target: true,
+      players: false,
+      enemies: false,
+      bosses: false,
+    });
+    assert.deepEqual(normalizeUnitFramePortraits(null), DEFAULT_UNIT_FRAME_PORTRAITS);
+    assert.deepEqual(
+      normalizeUnitFramePortraits({ player: false, bosses: true, players: "yes" }),
+      { player: false, target: true, players: false, enemies: false, bosses: true },
+    );
+  });
+
+  it("declares explicit layout capabilities and tokens on Cow Retro", () => {
+    const cow = THEMES.find((t) => t.id === "cow-retro");
+    assert.ok(cow?.layout);
+    assert.equal(cow.layout.bossShowMp, true);
+    assert.equal(cow.layout.bossMetaBelow, true);
+    assert.equal(cow.layout.ownsLevelBadge, true);
+    assert.ok(cow.tokens?.accent);
+  });
+
+  it("clips sprite-sheet icons inside cooltips even when meter CSS is not mounted", () => {
+    assert.match(COOLTIP_CSS, /\.ecu-cooltip \.ecu-meter-icon-clip[\s\S]*overflow:\s*hidden/);
+    assert.match(COOLTIP_CSS, /\.ecu-cooltip \.ecu-meter-icon-clip img/);
   });
 });

@@ -38,6 +38,20 @@ export const COOLTIP_CSS = `
 .ecu-cooltip.is-open {
   display: block;
 }
+.ecu-cooltip.comm-fx-tip {
+  z-index: 9999;
+  min-width: 0;
+  max-width: 300px;
+  pointer-events: auto;
+}
+.ecu-cooltip.comm-fx-tip section + section {
+  margin-top: 10px;
+}
+.ecu-cooltip.comm-fx-tip .comm-fx-tip__icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .ecu-cooltip h4 {
   margin: 0 0 8px;
   font-size: var(--ecu-tt-title);
@@ -47,10 +61,26 @@ export const COOLTIP_CSS = `
   align-items: center;
   gap: var(--ecu-tt-gap);
 }
-.ecu-cooltip .ecu-meter-icon:not(.ecu-meter-icon-monster),
-.ecu-cooltip .ecu-meter-icon-clip {
+.ecu-cooltip .ecu-meter-icon:not(.ecu-meter-icon-monster) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  line-height: 0;
   width: var(--ecu-tt-icon) !important;
   height: var(--ecu-tt-icon) !important;
+}
+.ecu-cooltip .ecu-meter-icon-clip {
+  display: block;
+  overflow: hidden;
+  width: var(--ecu-tt-icon) !important;
+  height: var(--ecu-tt-icon) !important;
+}
+.ecu-cooltip .ecu-meter-icon-clip img {
+  display: block;
+  max-width: none !important;
+  image-rendering: pixelated;
 }
 .ecu-cooltip .ecu-meter-icon-monster {
   width: var(--ecu-tt-monster-w) !important;

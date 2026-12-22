@@ -639,7 +639,9 @@ export function CommUI(props: CommUIProps): any {
   React.useEffect(() => {
     const onSettings = (ev: Event) => {
       const patch = (ev as CustomEvent).detail || {};
-      if (patch.theme != null) themeBump((n: number) => n + 1);
+      if (patch.theme != null || patch.unitFramePortraits != null) {
+        themeBump((n: number) => n + 1);
+      }
     };
     window.addEventListener("ecu:settings", onSettings);
     return () => window.removeEventListener("ecu:settings", onSettings);

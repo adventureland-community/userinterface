@@ -16,6 +16,7 @@ import {
 import { controlBorderTint, getControlStates } from "../../lib/controlState";
 import { chipOutline, chipOutlineColor } from "../../lib/chipOutline";
 import { activeTheme } from "../../themes";
+import { UnitPortrait } from "../chrome/UnitPortrait";
 import { VitalsColumn } from "../chrome/VitalsColumn";
 import {
   getSettings,
@@ -48,11 +49,6 @@ import {
 } from "../../lib/frameSizes";
 import { detectViewportProfile } from "../../lib/viewport";
 
-/** Themed chips carry a portrait; a theme's CSS must let the panel grow to three of them. */
-const THEMED_CHIP_WIDTH = 210;
-const THEMED_MAX_COLS = 3;
-/** A round effect icon with its arrow, and the gap behind it (cow-retro hudStyles). */
-const THEMED_FX_PITCH = 35;
 /** Phone roster — two narrower columns so the world stays visible. */
 const PHONE_CHIP_WIDTH = 152;
 const PHONE_MAX_COLS = 2;
@@ -139,19 +135,25 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
 
   const outlineState = { hasAggro, controlTint, observed, selected };
   const outline = chipOutline(outlineState);
-  const themed = !!activeTheme().UnitVitals;
+  const theme = activeTheme();
+  const layout = theme.layout ?? {};
+  const hasThemedVitals = !!theme.UnitVitals;
+  const showPortrait = getSettings().unitFramePortraits.players;
   // Fear comes from the mobs on this unit: a themed aggro count shows it.
-  const aggroStates = themed
+  const ownsControls = !!layout.ownsControlBadges && showPortrait;
+  const aggroStates = ownsControls
     ? controlStates.filter((state) => state.kind === "fear")
     : [];
-  // Crowd control shows on a themed portrait.
-  const nameStates = themed ? [] : controlStates;
+  // Crowd control shows on a themed portrait when portraits are enabled.
+  const nameStates = ownsControls ? [] : controlStates;
   const nameCluster = [
     e(InspectButton, { key: "inspect", entity: player, compact: true }),
     e(NameWithControl, {
       key: "name",
       className: "ecu-chip-namecluster",
-      name: themed ? String(player.id) : `${player.level ?? ""} ${player.id}`,
+      name: layout.ownsLevelBadge
+        ? String(player.id)
+        : `${player.level ?? ""} ${player.id}`,
       states: nameStates,
       compact: true,
       iconSize: 16,
@@ -165,10 +167,12 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
     ctx.visibleChipCount,
     observed,
   );
-  // As many as fit beside the +N: 5 on a desktop chip, 3 on a phone's.
+  // As many as fit beside the +N.
   const maxVisible = underChipBuffMaxVisible(
     ctx.buffMode,
-    themed ? Math.floor(ctx.chipWidth / THEMED_FX_PITCH) - 1 : undefined,
+    layout.effectIconPitch
+      ? Math.floor(ctx.chipWidth / layout.effectIconPitch) - 1
+      : undefined,
   );
 
   // Cooltip on HP/MP only — never on the chip root (that stole buff hover).
@@ -226,7 +230,7 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
           pointerEvents: "auto",
         },
       },
-      themed
+      hasThemedVitals
         ? e(
             VitalsColumn,
             {
@@ -238,6 +242,7 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
               maxMp: player.max_mp,
               isCompact: true,
               isFocused: observed,
+              showPortrait,
               frameColor: observed ? undefined : chipOutlineColor(outlineState),
               portraitSize: ctx.chipWidth < 160 ? 40 : undefined,
             },
@@ -247,50 +252,84 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
             "div",
             {
               style: {
-                position: "relative",
-                minHeight: "26px",
-                height: "26px",
-                overflow: "visible",
-                background: "rgba(0,0,0,0.45)",
-                outline,
-                boxShadow: hasAggro
-                  ? "inset 0 0 0 1px rgba(224,85,85,0.55)"
-                  : observed
-                    ? "inset 0 -2px 0 #e13758"
-                    : undefined,
+                display: "flex",
+                alignItems: "stretch",
+                gap: showPortrait ? "3px" : undefined,
               },
             },
-            e("div", {
-              style: {
-                display: "block",
-                height: "100%",
-                width: `${hpPct(player)}%`,
-                background: color,
-              },
-            }),
+            showPortrait ? e(UnitPortrait, { entity: player, size: 33 }) : null,
             e(
               "div",
-              {
-                style: {
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  padding: "0 7px",
-                  minWidth: 0,
-                  overflow: "visible",
-                  fontSize: TYPE.name,
-                  letterSpacing: "0.04em",
-                  lineHeight: 1,
-                  color: "#fff",
-                  pointerEvents: "none",
-                  ...PIXEL_TEXT,
+              { style: { flex: "1 1 auto", minWidth: 0 } },
+              e(
+                "div",
+                {
+                  style: {
+                    position: "relative",
+                    minHeight: "26px",
+                    height: "26px",
+                    overflow: "visible",
+                    background: "rgba(0,0,0,0.45)",
+                    outline,
+                    boxShadow: hasAggro
+                      ? "inset 0 0 0 1px rgba(224,85,85,0.55)"
+                      : observed
+                        ? "inset 0 -2px 0 #e13758"
+                        : undefined,
+                  },
                 },
-              },
-              ...nameCluster,
+                e("div", {
+                  style: {
+                    display: "block",
+                    height: "100%",
+                    width: `${hpPct(player)}%`,
+                    background: color,
+                  },
+                }),
+                e(
+                  "div",
+                  {
+                    style: {
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      padding: "0 7px",
+                      minWidth: 0,
+                      overflow: "visible",
+                      fontSize: TYPE.name,
+                      letterSpacing: "0.04em",
+                      lineHeight: 1,
+                      color: "#fff",
+                      pointerEvents: "none",
+                      ...PIXEL_TEXT,
+                    },
+                  },
+                  ...nameCluster,
+                ),
+              ),
+              e(
+                "div",
+                {
+                  style: {
+                    marginTop: "2px",
+                    height: "5px",
+                    overflow: "hidden",
+                    background: "rgba(0,0,0,0.45)",
+                  },
+                },
+                e("div", {
+                  style: {
+                    display: "block",
+                    height: "100%",
+                    width: `${mpPct(player)}%`,
+                    background: "#3a6fd8",
+                  },
+                }),
+              ),
             ),
           ),
       e(AggroSpark, {
@@ -302,27 +341,6 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
         ownerName: String(player.name || player.id),
         states: aggroStates,
       }),
-      themed
-        ? null
-        : e(
-            "div",
-            {
-              style: {
-                marginTop: "2px",
-                height: "5px",
-                overflow: "hidden",
-                background: "rgba(0,0,0,0.45)",
-              },
-            },
-            e("div", {
-              style: {
-                display: "block",
-                height: "100%",
-                width: `${mpPct(player)}%`,
-                background: "#3a6fd8",
-              },
-            }),
-          ),
     ),
     showBuffs
       ? e(EffectsRow, {
@@ -447,17 +465,15 @@ export function Players(props: PlayersProps): any {
   );
 
   const phone = detectViewportProfile() === "phone";
-  const themed = !!activeTheme().UnitVitals;
-  const chipWidth = phone
-    ? PHONE_CHIP_WIDTH
-    : themed
-      ? THEMED_CHIP_WIDTH
-      : PARTY_CHIP_WIDTH;
+  const layout = activeTheme().layout ?? {};
+  const showPortrait = getSettings().unitFramePortraits.players;
+  const desktopChipWidth = showPortrait
+    ? (layout.rosterChipWidthWithPortrait ?? PARTY_CHIP_WIDTH + 36)
+    : (layout.rosterChipWidth ?? PARTY_CHIP_WIDTH);
+  const chipWidth = phone ? PHONE_CHIP_WIDTH : desktopChipWidth;
   const maxCols = phone
     ? PHONE_MAX_COLS
-    : themed
-      ? THEMED_MAX_COLS
-      : PARTY_MAX_COLS;
+    : (layout.rosterMaxCols ?? PARTY_MAX_COLS);
   const observing = findObserving(props.entities, props.observingId);
   const allParties = partyGroups(props.entities);
   const parties = filterPartiesForShow({

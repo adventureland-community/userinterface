@@ -1,4 +1,4 @@
-import { loadImage, sheetCellOf } from '../../combatText/helpers/skinIcon';
+import { loadImage, sheetCellOf } from '../../../host/combatText/skinIcon';
 
 /** An item's icon in sprite pixels, and how many pixels the client's map draws each one with */
 export const ICON_SIZE = 20;

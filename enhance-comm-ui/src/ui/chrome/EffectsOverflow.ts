@@ -1,7 +1,6 @@
 import { getReact, getReactDOM, e } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
 import { PIXEL_TEXT } from "../../lib/typeScale";
-import { activeTheme } from "../../themes";
 import { useLeavingEffects } from "../hooks/useLeavingEffects";
 import { ensureCooltipCss } from "./cooltip";
 import { EffectIcon } from "./EffectIcon";
@@ -89,7 +88,6 @@ export function EffectsOverflow(props: {
   fontSize: string;
 }): any {
   const React = getReact();
-  const themed = !!activeTheme().UnitVitals;
   const { title, hiddenCount, effects, iconSize, fontSize } = props;
   const [anchor, setAnchor] = React.useState(null as DOMRect | null);
   const tipRef = React.useRef(null as HTMLElement | null);
@@ -126,15 +124,11 @@ export function EffectsOverflow(props: {
     "div",
     {
       className: "comm-fx-overflow",
-      ...(themed
-        ? {
-            "aria-label": title,
-            onMouseEnter: (ev: any) => {
-              ensureCooltipCss();
-              setAnchor(ev.currentTarget.getBoundingClientRect());
-            },
-          }
-        : { title }),
+      "aria-label": title,
+      onMouseEnter: (ev: any) => {
+        ensureCooltipCss();
+        setAnchor(ev.currentTarget.getBoundingClientRect());
+      },
       style: {
         flex: "0 0 auto",
         minWidth: `${Math.max(22, iconSize - 4)}px`,
@@ -148,7 +142,7 @@ export function EffectsOverflow(props: {
         fontSize,
         lineHeight: 1,
         ...PIXEL_TEXT,
-        cursor: themed ? "help" : "default",
+        cursor: "help",
         boxSizing: "border-box",
         pointerEvents: "auto",
       },
@@ -160,7 +154,7 @@ export function EffectsOverflow(props: {
     React.Fragment,
     null,
     hiddenCount > 0 ? chip : null,
-    themed && anchor
+    anchor
       ? getReactDOM().createPortal(
           e(EffectsTip, { effects, anchor, tipRef }),
           document.body,
