@@ -389,7 +389,7 @@ export function EffectIcon(props: {
       painted.left = left;
       wrapRef.current.style.setProperty("--fx-left", left);
     }
-    if (wrapRef.current && activeTheme().UnitVitals) {
+    if (wrapRef.current && activeTheme().layout?.effectRing) {
       ringRef.current = syncRing(wrapRef.current, ringRef.current, ends, full);
     }
     const label = labelRef.current;

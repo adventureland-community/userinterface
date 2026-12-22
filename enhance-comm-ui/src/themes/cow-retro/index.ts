@@ -42,6 +42,7 @@ export const cowRetro: TTheme = {
     bossMetaBelow: true,
     bossStackPadding: '2px 4px 4px',
     enemiesGroupByTarget: true,
+    effectRing: true,
   },
   styles: STYLES,
   UnitVitals,

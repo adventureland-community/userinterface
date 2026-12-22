@@ -41,6 +41,8 @@ export type TThemeLayout = {
   bossStackPadding?: string;
   /** True when Enemies rows name each mob's target (so groups split by target). */
   enemiesGroupByTarget?: boolean;
+  /** True when effect icons animate a smooth `--fx-left` radial countdown ring. */
+  effectRing?: boolean;
 };
 
 /**

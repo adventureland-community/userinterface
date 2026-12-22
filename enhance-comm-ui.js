@@ -35720,7 +35720,8 @@ ${THEME3} #comm-ui *::-webkit-scrollbar-thumb { background: rgb(230 255 60 / 0.6
       bossShowMp: true,
       bossMetaBelow: true,
       bossStackPadding: "2px 4px 4px",
-      enemiesGroupByTarget: true
+      enemiesGroupByTarget: true,
+      effectRing: true
     },
     styles: STYLES,
     UnitVitals,
@@ -41033,7 +41034,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-22T23:30:47.158Z" : "unknown";
+    const builtAt = true ? "2026-12-22T23:42:21.433Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -77076,6 +77077,7 @@ html.ecu-phone-dock-on body {
       }
     };
     const paintRemainUi = () => {
+      var _a;
       const ef = effectRef.current;
       const ends = endsAtRef.current;
       const now = Date.now();
@@ -77096,7 +77098,7 @@ html.ecu-phone-dock-on body {
         painted.left = left;
         wrapRef.current.style.setProperty("--fx-left", left);
       }
-      if (wrapRef.current && activeTheme().UnitVitals) {
+      if (wrapRef.current && ((_a = activeTheme().layout) == null ? void 0 : _a.effectRing)) {
         ringRef.current = syncRing(wrapRef.current, ringRef.current, ends, full);
       }
       const label = labelRef.current;
