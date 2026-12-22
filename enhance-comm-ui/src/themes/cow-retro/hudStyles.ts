@@ -148,8 +148,10 @@ ${THEME} .ecu-chip-vitals > .ecu-chip-aggro {
   font-size: 12px !important;
 }
 ${THEME} .comm-unit > .comm-threat-spark { bottom: 23px; left: 76px; height: 18px !important; }
+${THEME} .comm-unit:has(> .comm-unit-vitals > .cow-unit-vitals:not(.has-face)) > .comm-threat-spark { left: 8px; }
 ${THEME} .comm-unit:has(> .comm-unit-vitals > .has-no-mp) > .comm-threat-spark { bottom: 5px; }
 ${THEME} .ecu-chip-vitals > .ecu-chip-aggro { bottom: 11px; left: 50px; height: 16px !important; }
+${THEME} .ecu-chip-vitals:has(> .cow-unit-vitals:not(.has-face)) > .ecu-chip-aggro { left: 8px; }
 `;
 
 const METERS = `

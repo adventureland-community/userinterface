@@ -139,13 +139,18 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
   const layout = theme.layout ?? {};
   const hasThemedVitals = !!theme.UnitVitals;
   const showPortrait = getSettings().unitFramePortraits.players;
-  // Fear comes from the mobs on this unit: a themed aggro count shows it.
-  const ownsControls = !!layout.ownsControlBadges && showPortrait;
-  const aggroStates = ownsControls
+  // Fear sits on the aggro count in themes that own control badges (even when portraits are off).
+  const fearOnAggro = !!layout.ownsControlBadges;
+  // Hard CC shows on the portrait when portraits are enabled.
+  const hardCcOnPortrait = !!layout.ownsControlBadges && showPortrait;
+  const aggroStates = fearOnAggro
     ? controlStates.filter((state) => state.kind === "fear")
     : [];
-  // Crowd control shows on a themed portrait when portraits are enabled.
-  const nameStates = ownsControls ? [] : controlStates;
+  const nameStates = controlStates.filter(
+    (state) =>
+      !(fearOnAggro && state.kind === "fear") &&
+      !(hardCcOnPortrait && state.kind === "hardcc"),
+  );
   const nameCluster = [
     e(InspectButton, { key: "inspect", entity: player, compact: true }),
     e(NameWithControl, {

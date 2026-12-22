@@ -32251,8 +32251,380 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     );
   }
 
+  // src/lib/courage.ts
+  var poolCache = createFpCache(64);
+  function applyCourageProp(pools, attrs, prop) {
+    if (!prop) return;
+    if (typeof prop.courage === "number") pools.courage += prop.courage;
+    if (typeof prop.mcourage === "number") pools.mcourage += prop.mcourage;
+    if (typeof prop.pcourage === "number") pools.pcourage += prop.pcourage;
+    if (typeof prop.str === "number") attrs.str += prop.str;
+    if (typeof prop.int === "number") attrs.int += prop.int;
+  }
+  function levelStat(base, per, level) {
+    let v = base + level * per;
+    if (level > 40) v += (level - 40) * per;
+    if (level > 55) v += (level - 55) * per;
+    if (level > 65) v += (level - 65) * per;
+    if (level > 80) v -= (level - 80) * per;
+    return Math.floor(v);
+  }
+  function baseStrInt(classDef, level) {
+    const stats = classDef.stats || {};
+    const lstats = classDef.lstats || {};
+    return {
+      str: levelStat(stats.str || 0, lstats.str || 0, level),
+      int: levelStat(stats.int || 0, lstats.int || 0, level)
+    };
+  }
+  function estimateCouragePools(entity, G = getG()) {
+    if (!G || !G.classes || !G.items) return null;
+    const ctype = playerCtype(entity);
+    if (!ctype) return null;
+    const classDef = G.classes[ctype];
+    if (!classDef) return null;
+    const level = typeof entity.level === "number" ? entity.level : 1;
+    const pools = {
+      courage: classDef.courage || 0,
+      mcourage: classDef.mcourage || 0,
+      pcourage: classDef.pcourage || 0
+    };
+    const attrs = baseStrInt(classDef, level);
+    const walked = visitEquippedStatBags(
+      entity,
+      (bag) => {
+        var _a, _b, _c;
+        applyCourageProp(pools, attrs, bag.prop);
+        if (bag.slotName === "mainhand" && ((_a = bag.itemDef) == null ? void 0 : _a.wtype)) {
+          const wtype = bag.itemDef.wtype;
+          const dh = classDef.doublehand && classDef.doublehand[wtype];
+          const mh = classDef.mainhand && classDef.mainhand[wtype];
+          applyCourageProp(pools, attrs, dh || mh || void 0);
+        }
+        if (bag.slotName === "offhand") {
+          const key = ((_b = bag.itemDef) == null ? void 0 : _b.wtype) || ((_c = bag.itemDef) == null ? void 0 : _c.type);
+          const oh = key && classDef.offhand && classDef.offhand[key];
+          applyCourageProp(pools, attrs, oh);
+        }
+      },
+      G
+    );
+    if (!walked) return null;
+    if (ctype === "warrior") pools.courage += Math.round(attrs.str / 30);
+    if (ctype === "priest") pools.mcourage += Math.round(attrs.int / 30);
+    if (ctype === "paladin") {
+      pools.pcourage += Math.round(attrs.str / 30 + attrs.int / 30);
+    }
+    return pools;
+  }
+  function estimateCouragePoolsCached(entity) {
+    const id = entity.id != null ? String(entity.id) : "";
+    if (!id) return estimateCouragePools(entity);
+    const fp = equippedFingerprint(entity);
+    const hit = poolCache.get(id, fp);
+    if (hit) return hit;
+    const pools = estimateCouragePools(entity);
+    if (pools) poolCache.set(id, fp, pools);
+    else poolCache.delete(id);
+    return pools;
+  }
+
+  // src/lib/fear.ts
+  function estimateFearFromAggro(pools, aggro) {
+    return Math.max(
+      0,
+      aggro.physical - pools.courage,
+      aggro.magical - pools.mcourage,
+      aggro.pure - pools.pcourage
+    );
+  }
+  function monsterDamageType(ent) {
+    const live2 = ent.damage_type;
+    if (live2 === "magical" || live2 === "pure" || live2 === "physical") return live2;
+    const G = getG();
+    const key = String(ent.mtype || "");
+    const def = G && G.monsters && key ? G.monsters[key] : void 0;
+    const dt = def && def.damage_type;
+    if (dt === "magical" || dt === "pure" || dt === "physical") return dt;
+    return "physical";
+  }
+  function aggroByDamageFromMobs(mobs) {
+    const out = { physical: 0, magical: 0, pure: 0 };
+    for (let i = 0; i < mobs.length; i++) {
+      const dt = monsterDamageType(mobs[i]);
+      if (dt === "magical") out.magical++;
+      else if (dt === "pure") out.pure++;
+      else out.physical++;
+    }
+    return out;
+  }
+  function estimatePlayerFear(player, aggroMobs) {
+    const pools = estimateCouragePoolsCached(player);
+    if (!pools) return void 0;
+    return estimateFearFromAggro(pools, aggroByDamageFromMobs(aggroMobs));
+  }
+
+  // src/lib/controlState.ts
+  var HARD_CC = [
+    {
+      id: "stoned",
+      severity: 5,
+      fallbackSkin: "condition_neutral",
+      fallbackLabel: "Stoned",
+      color: "#d8d0c0",
+      border: "#a09070",
+      background: "rgba(60,50,30,0.9)"
+    },
+    {
+      id: "deepfreezed",
+      severity: 5,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Deepfreezed",
+      color: "#b8e0ff",
+      border: "#5a9ec8",
+      background: "rgba(20,40,70,0.9)"
+    },
+    {
+      id: "stunned",
+      severity: 4,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Stunned",
+      color: "#ffd0a0",
+      border: "#c87830",
+      background: "rgba(70,40,10,0.9)"
+    },
+    {
+      id: "fingered",
+      severity: 4,
+      fallbackSkin: "condition_neutral",
+      fallbackLabel: "Deep Meditation",
+      color: "#e0d0ff",
+      border: "#8860b0",
+      background: "rgba(40,20,60,0.9)"
+    },
+    {
+      id: "sleeping",
+      severity: 3,
+      fallbackSkin: "condition_bad",
+      fallbackLabel: "Sleeping",
+      color: "#d0d8e8",
+      border: "#7080a0",
+      background: "rgba(30,35,50,0.9)"
+    }
+  ];
+  var FEAR_SKIN = "skill_scare";
+  var FEAR_STYLE = {
+    // Colors from stock fear logs (#B03736 / #B04157 / gray) — borders must
+    // stay high-contrast; they are the main severity cue on the name pill.
+    scared: {
+      severity: 1,
+      label: "Scared",
+      color: "#e0e0e0",
+      border: "#a0a0a0",
+      background: "rgba(48,48,48,0.95)"
+    },
+    terrified: {
+      severity: 2,
+      label: "Terrified",
+      color: "#ffd0d8",
+      border: "#e05570",
+      background: "rgba(90,22,40,0.95)"
+    },
+    petrified: {
+      severity: 3,
+      label: "Petrified",
+      color: "#ffc8c0",
+      border: "#ff4a3a",
+      background: "rgba(100,18,18,0.95)"
+    }
+  };
+  function fearLevelFromValue(fear) {
+    if (!(fear > 0)) return null;
+    if (fear > 2) return "petrified";
+    if (fear > 1) return "terrified";
+    return "scared";
+  }
+  function getFearState(entity, aggroMobs) {
+    if (!entity || !isFocusablePlayer(entity)) return null;
+    const estimated = estimatePlayerFear(entity, aggroMobs);
+    if (typeof estimated !== "number") return null;
+    const level = fearLevelFromValue(estimated);
+    if (!level) return null;
+    const style = FEAR_STYLE[level];
+    return {
+      kind: "fear",
+      level,
+      fear: estimated,
+      label: style.label,
+      severity: style.severity,
+      color: style.color,
+      border: style.border,
+      background: style.background,
+      skin: FEAR_SKIN
+    };
+  }
+  function getHardCcState(entity) {
+    var _a;
+    if (!entity || !entity.s) return null;
+    const G = getG();
+    let best = null;
+    for (let i = 0; i < HARD_CC.length; i++) {
+      const def = HARD_CC[i];
+      const actual = entity.s[def.id];
+      if (!actual) continue;
+      const prop = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[def.id];
+      const skin = typeof actual.skin === "string" && actual.skin || typeof (prop == null ? void 0 : prop.skin) === "string" && prop.skin || def.fallbackSkin;
+      const label = typeof (prop == null ? void 0 : prop.name) === "string" && prop.name || def.fallbackLabel;
+      const next = {
+        kind: "hardcc",
+        id: def.id,
+        label,
+        severity: def.severity,
+        color: def.color,
+        border: def.border,
+        background: def.background,
+        skin
+      };
+      if (!best || next.severity > best.severity) best = next;
+    }
+    return best;
+  }
+  function getControlStates(entity, aggroMobs) {
+    const out = [];
+    const hard = getHardCcState(entity);
+    const fear = getFearState(entity, aggroMobs);
+    if (hard) out.push(hard);
+    if (fear) out.push(fear);
+    return out;
+  }
+  function controlBorderTint(states) {
+    if (!states.length) return void 0;
+    let best = states[0];
+    for (let i = 1; i < states.length; i++) {
+      const s = states[i];
+      const bestRank = best.kind === "fear" ? best.severity + 10 : best.severity;
+      const rank = s.kind === "fear" ? s.severity + 10 : s.severity;
+      if (rank > bestRank) best = s;
+    }
+    return best.border;
+  }
+  var PROMOTED_HARD_CC_IDS = HARD_CC.map((d) => d.id);
+  function hardCcFallbackSkin(id) {
+    for (let i = 0; i < HARD_CC.length; i++) {
+      if (HARD_CC[i].id === id) return HARD_CC[i].fallbackSkin;
+    }
+    return void 0;
+  }
+
+  // src/ui/chrome/couragePoolLine.ts
+  function couragePoolLine(label, aggro, capacity) {
+    const over = aggro > capacity;
+    const cls = over ? "line ecu-cooltip-over" : "line";
+    return `<div class="${cls}"><span>${escapeCooltipHtml(label)}</span><b>${aggro}/${capacity}</b></div>`;
+  }
+
+  // src/ui/chrome/controlCooltip.ts
+  var FEAR_EXPLAIN = {
+    scared: "Attack damage \xD70.6 while courage is overrun by 1.",
+    terrified: "Attack damage \xD70.4 while courage is overrun by 2.",
+    petrified: "Attack damage \xD70.2 while courage is overrun by 3+."
+  };
+  function controlCooltipKey(ownerId, state3) {
+    if (state3.kind === "fear") return `ctrl:${ownerId}:fear-${state3.level}`;
+    return `ctrl:${ownerId}:cc-${state3.id}`;
+  }
+  function fearCooltipHtml(state3, entity, aggroMobs) {
+    const lines = [
+      `<h4>${escapeCooltipHtml(state3.label)} (Fear)</h4>`
+    ];
+    const explain = FEAR_EXPLAIN[state3.level];
+    if (explain) {
+      lines.push(`<div class="ecu-cooltip-foot">${escapeCooltipHtml(explain)}</div>`);
+    }
+    lines.push(
+      `<div class="line"><span>Overflow</span><b>${state3.fear}</b></div>`,
+      `<div class="line"><span>Tier</span><b>${escapeCooltipHtml(state3.level)}</b></div>`
+    );
+    const pools = entity ? estimateCouragePoolsCached(entity) : null;
+    const by = aggroByDamageFromMobs(aggroMobs);
+    if (pools) {
+      lines.push(
+        couragePoolLine("Physical", by.physical, pools.courage),
+        couragePoolLine("Magical", by.magical, pools.mcourage),
+        couragePoolLine("Pure", by.pure, pools.pcourage)
+      );
+    } else if (aggroMobs.length) {
+      lines.push(
+        `<div class="line"><span>Aggro P/M/U</span><b>${by.physical}/${by.magical}/${by.pure}</b></div>`
+      );
+    }
+    return lines.join("");
+  }
+  function hardCcCooltipHtml(state3, entity) {
+    var _a;
+    const G = getG();
+    const def = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[state3.id];
+    const lines = [
+      `<h4>${escapeCooltipHtml(state3.label)} (CC)</h4>`
+    ];
+    const explanation = def && typeof def.explanation === "string" ? def.explanation : void 0;
+    if (explanation) {
+      lines.push(
+        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(explanation)}</div>`
+      );
+    }
+    const live2 = entity && entity.s && entity.s[state3.id];
+    const ms = live2 && typeof live2.ms === "number" ? live2.ms : 0;
+    if (ms > 0) {
+      const sec = Math.max(1, Math.ceil(ms / 1e3));
+      lines.push(
+        `<div class="line"><span>Remaining</span><b>${sec}s</b></div>`
+      );
+    }
+    return lines.join("");
+  }
+  function controlCooltipHtml(opts) {
+    if (opts.state.kind === "fear") {
+      return fearCooltipHtml(
+        opts.state,
+        opts.entity,
+        opts.aggroMobs || []
+      );
+    }
+    return hardCcCooltipHtml(opts.state, opts.entity);
+  }
+  function controlCooltipHandlers(key, rebuild) {
+    const base = cooltipHandlers(key, rebuild);
+    return {
+      onMouseEnter: (ev) => {
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        base.onMouseEnter(ev);
+      },
+      onMouseMove: (ev) => {
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        base.onMouseMove(ev);
+      },
+      onMouseLeave: () => {
+        base.onMouseLeave();
+      }
+    };
+  }
+  function dismissControlCooltip(key) {
+    dismissCooltip(key);
+  }
+
   // src/ui/chrome/UnitPortrait.ts
+  var CC_FILTER = {
+    stoned: "grayscale(1) sepia(0.35) contrast(0.8)",
+    deepfreezed: "grayscale(1) sepia(1) hue-rotate(165deg) saturate(2.5) brightness(1.15)",
+    sleeping: "brightness(0.6)"
+  };
+  var CC_OVERLAY = {
+    stunned: { text: "\u2605\u2605\u2605", color: "#ffd83d", top: "2px" },
+    sleeping: { text: "zZ", color: "#d0d8e8", top: "2px" }
+  };
   function UnitPortrait(props) {
+    var _a;
     const React = getReact();
     const { entity, size = 38 } = props;
     const isMonster = entity.type === "monster";
@@ -32261,35 +32633,81 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     const skin = mtype != null ? mtype : entity.skin;
     const cxKey = entity.cx ? JSON.stringify(entity.cx) : "";
     const rip = !!entity.rip;
+    const status = getHardCcState(entity);
     const html = React.useMemo(
       () => isWhole ? monsterPortraitHtml(mtype, size) : characterPortraitHtml({ skin, cx: entity.cx, rip }, size),
       [isWhole, mtype, skin, cxKey, rip, size]
     );
     if (!html) return null;
-    const accent = resolveClassColor(entity.ctype, "#5b5e66");
-    return e("div", {
-      className: `ecu-unit-portrait${isWhole ? " is-monster" : ""}`,
-      style: {
-        flex: "0 0 auto",
-        width: `${size}px`,
-        height: `${size}px`,
-        position: "relative",
-        overflow: "hidden",
-        lineHeight: 0,
-        imageRendering: "pixelated",
-        ...isWhole ? {
-          display: "flex",
-          alignItems: "flex-end",
-          justifyContent: "center"
-        } : { display: "block" },
-        background: `linear-gradient(160deg, ${accent}55, rgba(0, 0, 0, 0.8) 75%)`,
-        border: `1px solid ${accent}`,
-        borderRadius: "2px",
-        boxSizing: "border-box",
-        pointerEvents: "none"
+    const accent = (_a = status == null ? void 0 : status.border) != null ? _a : resolveClassColor(entity.ctype, "#5b5e66");
+    const filter = status ? CC_FILTER[status.id] : void 0;
+    const overlay = status ? CC_OVERLAY[status.id] : void 0;
+    const tipHandlers = status ? controlCooltipHandlers(
+      controlCooltipKey(entity.id != null ? String(entity.id) : "anon", status),
+      () => controlCooltipHtml({ state: status, entity })
+    ) : void 0;
+    return e(
+      "div",
+      {
+        className: "ecu-unit-portrait" + (isWhole ? " is-monster" : "") + (status ? ` is-${status.id}` : ""),
+        role: status ? "img" : void 0,
+        "aria-label": status == null ? void 0 : status.label,
+        onMouseEnter: tipHandlers == null ? void 0 : tipHandlers.onMouseEnter,
+        onMouseMove: tipHandlers == null ? void 0 : tipHandlers.onMouseMove,
+        onMouseLeave: tipHandlers == null ? void 0 : tipHandlers.onMouseLeave,
+        style: {
+          flex: "0 0 auto",
+          width: `${size}px`,
+          height: `${size}px`,
+          position: "relative",
+          overflow: "hidden",
+          lineHeight: 0,
+          imageRendering: "pixelated",
+          ...isWhole ? {
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "center"
+          } : { display: "block" },
+          background: (status == null ? void 0 : status.id) === "fingered" ? "radial-gradient(circle at 50% 65%, #d9b3ff 25%, #8f4dff 65%, rgba(0,0,0,0.85))" : `linear-gradient(160deg, ${accent}55, rgba(0, 0, 0, 0.8) 75%)`,
+          border: `1px solid ${accent}`,
+          borderRadius: "2px",
+          boxSizing: "border-box",
+          pointerEvents: status ? "auto" : "none",
+          cursor: status ? "help" : void 0
+        }
       },
-      dangerouslySetInnerHTML: { __html: html }
-    });
+      e("div", {
+        style: {
+          width: "100%",
+          height: "100%",
+          filter,
+          ...isWhole ? {
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "center"
+          } : {}
+        },
+        dangerouslySetInnerHTML: { __html: html }
+      }),
+      overlay ? e(
+        "span",
+        {
+          style: {
+            position: "absolute",
+            top: overlay.top,
+            left: 0,
+            right: 0,
+            textAlign: "center",
+            fontSize: `${Math.max(9, Math.round(size * 0.28))}px`,
+            lineHeight: 1,
+            color: overlay.color,
+            textShadow: "0 1px 2px #000, 0 0 3px #000",
+            pointerEvents: "none"
+          }
+        },
+        overlay.text
+      ) : null
+    );
   }
 
   // src/ui/chrome/VitalsColumn.ts
@@ -32580,271 +32998,6 @@ html.ecu-phone-dock-on #${HOST_ID4} {
     ), children, hasLabel && !!max && /* @__PURE__ */ e("div", { className: "cow-plate-bar__label" }, Math.max(0, Math.round(value != null ? value : 0)), "/", max));
   };
 
-  // src/lib/courage.ts
-  var poolCache = createFpCache(64);
-  function applyCourageProp(pools, attrs, prop) {
-    if (!prop) return;
-    if (typeof prop.courage === "number") pools.courage += prop.courage;
-    if (typeof prop.mcourage === "number") pools.mcourage += prop.mcourage;
-    if (typeof prop.pcourage === "number") pools.pcourage += prop.pcourage;
-    if (typeof prop.str === "number") attrs.str += prop.str;
-    if (typeof prop.int === "number") attrs.int += prop.int;
-  }
-  function levelStat(base, per, level) {
-    let v = base + level * per;
-    if (level > 40) v += (level - 40) * per;
-    if (level > 55) v += (level - 55) * per;
-    if (level > 65) v += (level - 65) * per;
-    if (level > 80) v -= (level - 80) * per;
-    return Math.floor(v);
-  }
-  function baseStrInt(classDef, level) {
-    const stats = classDef.stats || {};
-    const lstats = classDef.lstats || {};
-    return {
-      str: levelStat(stats.str || 0, lstats.str || 0, level),
-      int: levelStat(stats.int || 0, lstats.int || 0, level)
-    };
-  }
-  function estimateCouragePools(entity, G = getG()) {
-    if (!G || !G.classes || !G.items) return null;
-    const ctype = playerCtype(entity);
-    if (!ctype) return null;
-    const classDef = G.classes[ctype];
-    if (!classDef) return null;
-    const level = typeof entity.level === "number" ? entity.level : 1;
-    const pools = {
-      courage: classDef.courage || 0,
-      mcourage: classDef.mcourage || 0,
-      pcourage: classDef.pcourage || 0
-    };
-    const attrs = baseStrInt(classDef, level);
-    const walked = visitEquippedStatBags(
-      entity,
-      (bag) => {
-        var _a, _b, _c;
-        applyCourageProp(pools, attrs, bag.prop);
-        if (bag.slotName === "mainhand" && ((_a = bag.itemDef) == null ? void 0 : _a.wtype)) {
-          const wtype = bag.itemDef.wtype;
-          const dh = classDef.doublehand && classDef.doublehand[wtype];
-          const mh = classDef.mainhand && classDef.mainhand[wtype];
-          applyCourageProp(pools, attrs, dh || mh || void 0);
-        }
-        if (bag.slotName === "offhand") {
-          const key = ((_b = bag.itemDef) == null ? void 0 : _b.wtype) || ((_c = bag.itemDef) == null ? void 0 : _c.type);
-          const oh = key && classDef.offhand && classDef.offhand[key];
-          applyCourageProp(pools, attrs, oh);
-        }
-      },
-      G
-    );
-    if (!walked) return null;
-    if (ctype === "warrior") pools.courage += Math.round(attrs.str / 30);
-    if (ctype === "priest") pools.mcourage += Math.round(attrs.int / 30);
-    if (ctype === "paladin") {
-      pools.pcourage += Math.round(attrs.str / 30 + attrs.int / 30);
-    }
-    return pools;
-  }
-  function estimateCouragePoolsCached(entity) {
-    const id = entity.id != null ? String(entity.id) : "";
-    if (!id) return estimateCouragePools(entity);
-    const fp = equippedFingerprint(entity);
-    const hit = poolCache.get(id, fp);
-    if (hit) return hit;
-    const pools = estimateCouragePools(entity);
-    if (pools) poolCache.set(id, fp, pools);
-    else poolCache.delete(id);
-    return pools;
-  }
-
-  // src/lib/fear.ts
-  function estimateFearFromAggro(pools, aggro) {
-    return Math.max(
-      0,
-      aggro.physical - pools.courage,
-      aggro.magical - pools.mcourage,
-      aggro.pure - pools.pcourage
-    );
-  }
-  function monsterDamageType(ent) {
-    const live2 = ent.damage_type;
-    if (live2 === "magical" || live2 === "pure" || live2 === "physical") return live2;
-    const G = getG();
-    const key = String(ent.mtype || "");
-    const def = G && G.monsters && key ? G.monsters[key] : void 0;
-    const dt = def && def.damage_type;
-    if (dt === "magical" || dt === "pure" || dt === "physical") return dt;
-    return "physical";
-  }
-  function aggroByDamageFromMobs(mobs) {
-    const out = { physical: 0, magical: 0, pure: 0 };
-    for (let i = 0; i < mobs.length; i++) {
-      const dt = monsterDamageType(mobs[i]);
-      if (dt === "magical") out.magical++;
-      else if (dt === "pure") out.pure++;
-      else out.physical++;
-    }
-    return out;
-  }
-  function estimatePlayerFear(player, aggroMobs) {
-    const pools = estimateCouragePoolsCached(player);
-    if (!pools) return void 0;
-    return estimateFearFromAggro(pools, aggroByDamageFromMobs(aggroMobs));
-  }
-
-  // src/lib/controlState.ts
-  var HARD_CC = [
-    {
-      id: "stoned",
-      severity: 5,
-      fallbackSkin: "condition_neutral",
-      fallbackLabel: "Stoned",
-      color: "#d8d0c0",
-      border: "#a09070",
-      background: "rgba(60,50,30,0.9)"
-    },
-    {
-      id: "deepfreezed",
-      severity: 5,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Deepfreezed",
-      color: "#b8e0ff",
-      border: "#5a9ec8",
-      background: "rgba(20,40,70,0.9)"
-    },
-    {
-      id: "stunned",
-      severity: 4,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Stunned",
-      color: "#ffd0a0",
-      border: "#c87830",
-      background: "rgba(70,40,10,0.9)"
-    },
-    {
-      id: "fingered",
-      severity: 4,
-      fallbackSkin: "condition_neutral",
-      fallbackLabel: "Deep Meditation",
-      color: "#e0d0ff",
-      border: "#8860b0",
-      background: "rgba(40,20,60,0.9)"
-    },
-    {
-      id: "sleeping",
-      severity: 3,
-      fallbackSkin: "condition_bad",
-      fallbackLabel: "Sleeping",
-      color: "#d0d8e8",
-      border: "#7080a0",
-      background: "rgba(30,35,50,0.9)"
-    }
-  ];
-  var FEAR_SKIN = "skill_scare";
-  var FEAR_STYLE = {
-    // Colors from stock fear logs (#B03736 / #B04157 / gray) — borders must
-    // stay high-contrast; they are the main severity cue on the name pill.
-    scared: {
-      severity: 1,
-      label: "Scared",
-      color: "#e0e0e0",
-      border: "#a0a0a0",
-      background: "rgba(48,48,48,0.95)"
-    },
-    terrified: {
-      severity: 2,
-      label: "Terrified",
-      color: "#ffd0d8",
-      border: "#e05570",
-      background: "rgba(90,22,40,0.95)"
-    },
-    petrified: {
-      severity: 3,
-      label: "Petrified",
-      color: "#ffc8c0",
-      border: "#ff4a3a",
-      background: "rgba(100,18,18,0.95)"
-    }
-  };
-  function fearLevelFromValue(fear) {
-    if (!(fear > 0)) return null;
-    if (fear > 2) return "petrified";
-    if (fear > 1) return "terrified";
-    return "scared";
-  }
-  function getFearState(entity, aggroMobs) {
-    if (!entity || !isFocusablePlayer(entity)) return null;
-    const estimated = estimatePlayerFear(entity, aggroMobs);
-    if (typeof estimated !== "number") return null;
-    const level = fearLevelFromValue(estimated);
-    if (!level) return null;
-    const style = FEAR_STYLE[level];
-    return {
-      kind: "fear",
-      level,
-      fear: estimated,
-      label: style.label,
-      severity: style.severity,
-      color: style.color,
-      border: style.border,
-      background: style.background,
-      skin: FEAR_SKIN
-    };
-  }
-  function getHardCcState(entity) {
-    var _a;
-    if (!entity || !entity.s) return null;
-    const G = getG();
-    let best = null;
-    for (let i = 0; i < HARD_CC.length; i++) {
-      const def = HARD_CC[i];
-      const actual = entity.s[def.id];
-      if (!actual) continue;
-      const prop = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[def.id];
-      const skin = typeof actual.skin === "string" && actual.skin || typeof (prop == null ? void 0 : prop.skin) === "string" && prop.skin || def.fallbackSkin;
-      const label = typeof (prop == null ? void 0 : prop.name) === "string" && prop.name || def.fallbackLabel;
-      const next = {
-        kind: "hardcc",
-        id: def.id,
-        label,
-        severity: def.severity,
-        color: def.color,
-        border: def.border,
-        background: def.background,
-        skin
-      };
-      if (!best || next.severity > best.severity) best = next;
-    }
-    return best;
-  }
-  function getControlStates(entity, aggroMobs) {
-    const out = [];
-    const hard = getHardCcState(entity);
-    const fear = getFearState(entity, aggroMobs);
-    if (hard) out.push(hard);
-    if (fear) out.push(fear);
-    return out;
-  }
-  function controlBorderTint(states) {
-    if (!states.length) return void 0;
-    let best = states[0];
-    for (let i = 1; i < states.length; i++) {
-      const s = states[i];
-      const bestRank = best.kind === "fear" ? best.severity + 10 : best.severity;
-      const rank = s.kind === "fear" ? s.severity + 10 : s.severity;
-      if (rank > bestRank) best = s;
-    }
-    return best.border;
-  }
-  var PROMOTED_HARD_CC_IDS = HARD_CC.map((d) => d.id);
-  function hardCcFallbackSkin(id) {
-    for (let i = 0; i < HARD_CC.length; i++) {
-      if (HARD_CC[i].id === id) return HARD_CC[i].fallbackSkin;
-    }
-    return void 0;
-  }
-
   // src/themes/cow-retro/components/Portrait/index.tsx
   var Portrait = ({ look, size }) => {
     const React = getReact();
@@ -32869,13 +33022,24 @@ html.ecu-phone-dock-on #${HOST_ID4} {
   var PlateFace = ({ color, entity, ...portrait }) => {
     var _a;
     const status = getHardCcState(entity);
+    const tipHandlers = status ? controlCooltipHandlers(
+      controlCooltipKey((entity == null ? void 0 : entity.id) != null ? String(entity.id) : "anon", status),
+      () => controlCooltipHtml({ state: status, entity })
+    ) : void 0;
     return /* @__PURE__ */ e(
       "div",
       {
         className: `cow-plate-face ${status ? `is-${status.id}` : ""}`,
-        style: { "--class-color": (_a = status == null ? void 0 : status.border) != null ? _a : color },
+        style: {
+          "--class-color": (_a = status == null ? void 0 : status.border) != null ? _a : color,
+          pointerEvents: status ? "auto" : void 0,
+          cursor: status ? "help" : void 0
+        },
         role: status ? "img" : void 0,
-        "aria-label": status == null ? void 0 : status.label
+        "aria-label": status == null ? void 0 : status.label,
+        onMouseEnter: tipHandlers == null ? void 0 : tipHandlers.onMouseEnter,
+        onMouseMove: tipHandlers == null ? void 0 : tipHandlers.onMouseMove,
+        onMouseLeave: tipHandlers == null ? void 0 : tipHandlers.onMouseLeave
       },
       /* @__PURE__ */ e(Portrait, { ...portrait })
     );
@@ -34398,8 +34562,10 @@ ${THEME} .ecu-chip-vitals > .ecu-chip-aggro {
   font-size: 12px !important;
 }
 ${THEME} .comm-unit > .comm-threat-spark { bottom: 23px; left: 76px; height: 18px !important; }
+${THEME} .comm-unit:has(> .comm-unit-vitals > .cow-unit-vitals:not(.has-face)) > .comm-threat-spark { left: 8px; }
 ${THEME} .comm-unit:has(> .comm-unit-vitals > .has-no-mp) > .comm-threat-spark { bottom: 5px; }
 ${THEME} .ecu-chip-vitals > .ecu-chip-aggro { bottom: 11px; left: 50px; height: 16px !important; }
+${THEME} .ecu-chip-vitals:has(> .cow-unit-vitals:not(.has-face)) > .ecu-chip-aggro { left: 8px; }
 `;
   var METERS = `
 ${THEME} .ecu-meter-shell,
@@ -40866,7 +41032,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-22T21:16:28.677Z" : "unknown";
+    const builtAt = true ? "2026-12-22T23:16:40.877Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -75781,103 +75947,6 @@ html.ecu-phone-dock-on body {
     );
   }
 
-  // src/ui/chrome/couragePoolLine.ts
-  function couragePoolLine(label, aggro, capacity) {
-    const over = aggro > capacity;
-    const cls = over ? "line ecu-cooltip-over" : "line";
-    return `<div class="${cls}"><span>${escapeCooltipHtml(label)}</span><b>${aggro}/${capacity}</b></div>`;
-  }
-
-  // src/ui/chrome/controlCooltip.ts
-  var FEAR_EXPLAIN = {
-    scared: "Attack damage \xD70.6 while courage is overrun by 1.",
-    terrified: "Attack damage \xD70.4 while courage is overrun by 2.",
-    petrified: "Attack damage \xD70.2 while courage is overrun by 3+."
-  };
-  function controlCooltipKey(ownerId, state3) {
-    if (state3.kind === "fear") return `ctrl:${ownerId}:fear-${state3.level}`;
-    return `ctrl:${ownerId}:cc-${state3.id}`;
-  }
-  function fearCooltipHtml(state3, entity, aggroMobs) {
-    const lines = [
-      `<h4>${escapeCooltipHtml(state3.label)} (Fear)</h4>`
-    ];
-    const explain = FEAR_EXPLAIN[state3.level];
-    if (explain) {
-      lines.push(`<div class="ecu-cooltip-foot">${escapeCooltipHtml(explain)}</div>`);
-    }
-    lines.push(
-      `<div class="line"><span>Overflow</span><b>${state3.fear}</b></div>`,
-      `<div class="line"><span>Tier</span><b>${escapeCooltipHtml(state3.level)}</b></div>`
-    );
-    const pools = entity ? estimateCouragePoolsCached(entity) : null;
-    const by = aggroByDamageFromMobs(aggroMobs);
-    if (pools) {
-      lines.push(
-        couragePoolLine("Physical", by.physical, pools.courage),
-        couragePoolLine("Magical", by.magical, pools.mcourage),
-        couragePoolLine("Pure", by.pure, pools.pcourage)
-      );
-    } else if (aggroMobs.length) {
-      lines.push(
-        `<div class="line"><span>Aggro P/M/U</span><b>${by.physical}/${by.magical}/${by.pure}</b></div>`
-      );
-    }
-    return lines.join("");
-  }
-  function hardCcCooltipHtml(state3, entity) {
-    var _a;
-    const G = getG();
-    const def = (_a = G == null ? void 0 : G.conditions) == null ? void 0 : _a[state3.id];
-    const lines = [
-      `<h4>${escapeCooltipHtml(state3.label)} (CC)</h4>`
-    ];
-    const explanation = def && typeof def.explanation === "string" ? def.explanation : void 0;
-    if (explanation) {
-      lines.push(
-        `<div class="ecu-cooltip-foot">${escapeCooltipHtml(explanation)}</div>`
-      );
-    }
-    const live2 = entity && entity.s && entity.s[state3.id];
-    const ms = live2 && typeof live2.ms === "number" ? live2.ms : 0;
-    if (ms > 0) {
-      const sec = Math.max(1, Math.ceil(ms / 1e3));
-      lines.push(
-        `<div class="line"><span>Remaining</span><b>${sec}s</b></div>`
-      );
-    }
-    return lines.join("");
-  }
-  function controlCooltipHtml(opts) {
-    if (opts.state.kind === "fear") {
-      return fearCooltipHtml(
-        opts.state,
-        opts.entity,
-        opts.aggroMobs || []
-      );
-    }
-    return hardCcCooltipHtml(opts.state, opts.entity);
-  }
-  function controlCooltipHandlers(key, rebuild) {
-    const base = cooltipHandlers(key, rebuild);
-    return {
-      onMouseEnter: (ev) => {
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        base.onMouseEnter(ev);
-      },
-      onMouseMove: (ev) => {
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        base.onMouseMove(ev);
-      },
-      onMouseLeave: () => {
-        base.onMouseLeave();
-      }
-    };
-  }
-  function dismissControlCooltip(key) {
-    dismissCooltip(key);
-  }
-
   // src/ui/chrome/ControlBadge.ts
   function ControlIcon(props) {
     const React = getReact();
@@ -77782,9 +77851,12 @@ html.ecu-phone-dock-on body {
     const layout2 = (_a = theme.layout) != null ? _a : {};
     const hasThemedVitals = !!theme.UnitVitals;
     const showPortrait = getSettings().unitFramePortraits.players;
-    const ownsControls = !!layout2.ownsControlBadges && showPortrait;
-    const aggroStates = ownsControls ? controlStates.filter((state3) => state3.kind === "fear") : [];
-    const nameStates = ownsControls ? [] : controlStates;
+    const fearOnAggro = !!layout2.ownsControlBadges;
+    const hardCcOnPortrait = !!layout2.ownsControlBadges && showPortrait;
+    const aggroStates = fearOnAggro ? controlStates.filter((state3) => state3.kind === "fear") : [];
+    const nameStates = controlStates.filter(
+      (state3) => !(fearOnAggro && state3.kind === "fear") && !(hardCcOnPortrait && state3.kind === "hardcc")
+    );
     const nameCluster = [
       e(InspectButton, { key: "inspect", entity: player, compact: true }),
       e(NameWithControl, {
@@ -83146,9 +83218,12 @@ ${ESTIMATE_HINT}`,
     const inBarMeta = isBoss && !metaBelow;
     const controlStates = getControlStates(entity, aggroMobs);
     const controlTint = controlBorderTint(controlStates);
-    const ownsControls = !!layout2.ownsControlBadges && props.showPortrait !== false;
-    const aggroStates = ownsControls ? controlStates.filter((state3) => state3.kind === "fear") : [];
-    const nameStates = ownsControls ? [] : controlStates;
+    const fearOnAggro = !!layout2.ownsControlBadges;
+    const hardCcOnPortrait = !!layout2.ownsControlBadges && props.showPortrait !== false;
+    const aggroStates = fearOnAggro ? controlStates.filter((state3) => state3.kind === "fear") : [];
+    const nameStates = controlStates.filter(
+      (state3) => !(fearOnAggro && state3.kind === "fear") && !(hardCcOnPortrait && state3.kind === "hardcc")
+    );
     const boxTint = layout2.ownsFrameTint ? void 0 : controlTint;
     const aggroCount = aggroMobs.length;
     const dead = isActuallyDead(entity);
