@@ -21,6 +21,19 @@ describe("normalizeCombatTextPrefs", () => {
     );
   });
 
+  it("defaults blast mode to compact and keeps explicit", () => {
+    assert.equal(normalizeCombatTextPrefs({}).blastMode, "compact");
+    assert.equal(normalizeCombatTextPrefs({ blastMode: "junk" }).blastMode, "compact");
+    assert.equal(normalizeCombatTextPrefs({ blastMode: "explicit" }).blastMode, "explicit");
+  });
+
+  it("defaults to the fountain and keeps an own spot", () => {
+    assert.equal(normalizeCombatTextPrefs({ motion: "junk" }).motion, "fountain");
+    assert.equal(normalizeCombatTextPrefs({ motion: "seated" }).motion, "seated");
+    assert.equal(normalizeCombatTextPrefs({}).packVolley, true);
+    assert.equal(normalizeCombatTextPrefs({}).skillNames, false);
+  });
+
   it("clamps and keeps quiet-farm shape", () => {
     const n = normalizeCombatTextPrefs({
       ...COMBAT_TEXT_PREFS_QUIET_FARM,
@@ -43,10 +56,46 @@ describe("normalizeCombatTextPrefs", () => {
     assert.equal(COMBAT_TEXT_PREFS_CURRENT.showMp, true);
   });
 
-  it("treats missing clumpMerge as off (opt-in)", () => {
+  it("defaults new toggles on and clamps pack min targets to 2–5", () => {
+    const n = normalizeCombatTextPrefs({});
+    assert.equal(n.packMinTargets, 2);
+    assert.equal(n.packSplash && n.packCleave && n.burnFootLabel && n.healIcons, true);
+    assert.equal(n.classColors, true);
+    assert.equal(n.critBackdropAlpha, 0.36);
+    assert.equal(normalizeCombatTextPrefs({ critBackdropAlpha: 2 }).critBackdropAlpha, 0.8);
+    assert.equal(normalizeCombatTextPrefs({ packMinTargets: 9 }).packMinTargets, 5);
+    assert.equal(n.blastMotion, "away");
+    assert.equal(normalizeCombatTextPrefs({ blastMotion: "arc" }).blastMotion, "arc");
+    assert.equal(normalizeCombatTextPrefs({ blastMotion: "junk" }).blastMotion, "away");
+    assert.equal(normalizeCombatTextPrefs({ blastMotion: "pinned" }).blastMotion, "pinned");
+    assert.equal(n.effectIcons, true);
+    assert.equal(normalizeCombatTextPrefs({ packMinTargets: 0 }).packMinTargets, 2);
+    assert.equal(normalizeCombatTextPrefs({ classColors: false }).classColors, false);
+  });
+
+  it("keeps the debuffs switched by hand, and nothing else in their place", () => {
+    assert.deepEqual(normalizeCombatTextPrefs({}).debuffs, {});
+    const debuffs = { stunned: false, penalty_cd: true, cursed: "yes" };
+    assert.deepEqual(normalizeCombatTextPrefs({ debuffs }).debuffs, { stunned: false, penalty_cd: true });
+  });
+
+  it("treats missing clumpMerge as off (opt-in) and migrates legacy clumpMerge", () => {
     const n = normalizeCombatTextPrefs({ baseSize: 10 });
     assert.equal(n.clumpMerge, false);
-    assert.equal(normalizeCombatTextPrefs({ clumpMerge: true }).clumpMerge, true);
+    assert.equal(n.crowdMode, "off");
+    assert.equal(n.crowdRadius, 48);
+    assert.equal(n.crowdMinMobs, 4);
+    assert.equal(n.splitCritPacks, false);
+    const legacy = normalizeCombatTextPrefs({ clumpMerge: true });
+    assert.equal(legacy.clumpMerge, true);
+    assert.equal(legacy.crowdMode, "clump");
+    const mtypeAll = normalizeCombatTextPrefs({ crowdMode: "mtype", crowdRadius: 0, crowdMinMobs: 6 });
+    assert.equal(mtypeAll.crowdMode, "mtype");
+    assert.equal(mtypeAll.crowdRadius, 0);
+    assert.equal(mtypeAll.crowdMinMobs, 6);
+    assert.equal(mtypeAll.clumpMerge, false);
+    assert.equal(normalizeCombatTextPrefs({ crowdMode: "clump", crowdRadius: 0 }).crowdRadius, 16);
+    assert.equal(normalizeCombatTextPrefs({ crowdMinMobs: 99 }).crowdMinMobs, 20);
   });
 
   it("drops legacy smallHitsMode and keeps scale", () => {

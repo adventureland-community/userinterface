@@ -118,6 +118,41 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.21.3",
+    title: "0.21.3",
+    date: "2026-12-22",
+    summary:
+      "Combat text rework — separate AoE skill packs from AoE crowd farming, plus Own spot motion, skill icons, and per-debuff toggles.",
+    highlights: [
+      {
+        label: "AoE skills vs. AoE crowd farming",
+        detail:
+          "Configure true AoE skills (cleave, shadowstrike, explosion/splash, 3-Shot/5-Shot/Fan of Knives volleys) independently from crowd damage grouping (Off, Clump radius, or By mob type).",
+        kind: "feature",
+      },
+      {
+        label: "Class-colored hits & Own spot motion",
+        detail:
+          "Party hits use the attacker's class color while mob hits stay white. Choose between Fountain arc or non-overlapping Own spot motion.",
+        kind: "feature",
+      },
+      {
+        label: "Skill icons, burn accumulator & debuff toggles",
+        detail:
+          "Show game skill icons (and optional skill names), keep burn totals under entity feet until expiry, and pick which debuffs appear in combat text.",
+        kind: "improve",
+      },
+    ],
+    items: [
+      {
+        label: "Heal layering & crit watermark",
+        detail:
+          "Heal floats layer above damage sprays with source icons/sparkles; crits keep a gradient with a configurable 2X backdrop.",
+        kind: "improve",
+      },
+    ],
+  },
+  {
     id: "0.21.2",
     title: "0.21.2",
     date: "2026-12-22",
