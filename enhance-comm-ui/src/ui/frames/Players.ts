@@ -141,8 +141,8 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
   const showPortrait = getSettings().unitFramePortraits.players;
   // Fear sits on the aggro count in themes that own control badges (even when portraits are off).
   const fearOnAggro = !!layout.ownsControlBadges;
-  // Hard CC shows on the portrait when portraits are enabled.
-  const hardCcOnPortrait = !!layout.ownsControlBadges && showPortrait;
+  // Whenever a portrait is shown, it visualizes hard CC with a hover tooltip — skip the duplicate bar pill.
+  const hardCcOnPortrait = showPortrait;
   const aggroStates = fearOnAggro
     ? controlStates.filter((state) => state.kind === "fear")
     : [];

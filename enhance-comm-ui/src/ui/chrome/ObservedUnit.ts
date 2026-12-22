@@ -107,8 +107,10 @@ export function ObservedUnit(props: ObservedUnitProps): any {
   const controlTint = controlBorderTint(controlStates);
   // Fear sits on the aggro count in themes that own control badges (even when portraits are off).
   const fearOnAggro = !!layout.ownsControlBadges;
-  // Hard CC shows on the portrait when portraits are enabled.
-  const hardCcOnPortrait = !!layout.ownsControlBadges && props.showPortrait !== false;
+  // Whenever a portrait is shown, it visualizes hard CC with a hover tooltip — skip the duplicate bar pill.
+  const hardCcOnPortrait =
+    props.showPortrait === true ||
+    (props.showPortrait !== false && !!layout.ownsControlBadges);
   const aggroStates = fearOnAggro
     ? controlStates.filter((state) => state.kind === "fear")
     : [];

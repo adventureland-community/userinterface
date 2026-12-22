@@ -41033,7 +41033,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-22T23:23:08.641Z" : "unknown";
+    const builtAt = true ? "2026-12-22T23:30:47.158Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -77853,7 +77853,7 @@ html.ecu-phone-dock-on body {
     const hasThemedVitals = !!theme.UnitVitals;
     const showPortrait = getSettings().unitFramePortraits.players;
     const fearOnAggro = !!layout2.ownsControlBadges;
-    const hardCcOnPortrait = !!layout2.ownsControlBadges && showPortrait;
+    const hardCcOnPortrait = showPortrait;
     const aggroStates = fearOnAggro ? controlStates.filter((state3) => state3.kind === "fear") : [];
     const nameStates = controlStates.filter(
       (state3) => !(fearOnAggro && state3.kind === "fear") && !(hardCcOnPortrait && state3.kind === "hardcc")
@@ -83220,7 +83220,7 @@ ${ESTIMATE_HINT}`,
     const controlStates = getControlStates(entity, aggroMobs);
     const controlTint = controlBorderTint(controlStates);
     const fearOnAggro = !!layout2.ownsControlBadges;
-    const hardCcOnPortrait = !!layout2.ownsControlBadges && props.showPortrait !== false;
+    const hardCcOnPortrait = props.showPortrait === true || props.showPortrait !== false && !!layout2.ownsControlBadges;
     const aggroStates = fearOnAggro ? controlStates.filter((state3) => state3.kind === "fear") : [];
     const nameStates = controlStates.filter(
       (state3) => !(fearOnAggro && state3.kind === "fear") && !(hardCcOnPortrait && state3.kind === "hardcc")
