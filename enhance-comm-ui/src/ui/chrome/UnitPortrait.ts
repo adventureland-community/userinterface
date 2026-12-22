@@ -45,12 +45,13 @@ export function UnitPortrait(props: UnitPortraitProps): any {
   const rip = !!entity.rip;
   const status = getHardCcState(entity);
 
+  const drawSize = isWhole ? size : Math.round(size * 1.15);
   const html = React.useMemo(
     () =>
       isWhole
         ? monsterPortraitHtml(mtype!, size)
-        : characterPortraitHtml({ skin, cx: entity.cx, rip }, size),
-    [isWhole, mtype, skin, cxKey, rip, size],
+        : characterPortraitHtml({ skin, cx: entity.cx, rip }, drawSize),
+    [isWhole, mtype, skin, cxKey, rip, size, drawSize],
   );
 
   if (!html) return null;
@@ -85,16 +86,10 @@ export function UnitPortrait(props: UnitPortraitProps): any {
         overflow: "hidden",
         lineHeight: 0,
         imageRendering: "pixelated",
-        ...(isWhole
-          ? {
-              display: "flex",
-              alignItems: "flex-end",
-              justifyContent: "center",
-            }
-          : { display: "block" }),
+        display: "block",
         background:
           status?.id === "fingered"
-            ? "radial-gradient(circle at 50% 65%, #d9b3ff 25%, #8f4dff 65%, rgba(0,0,0,0.85))"
+            ? "radial-gradient(circle at 50% 60%, #d9b3ff 25%, #8f4dff 65%, rgba(0,0,0,0.85))"
             : `linear-gradient(160deg, ${accent}55, rgba(0, 0, 0, 0.8) 75%)`,
         border: `1px solid ${accent}`,
         borderRadius: "2px",
@@ -105,16 +100,20 @@ export function UnitPortrait(props: UnitPortraitProps): any {
     },
     e("div", {
       style: {
-        width: "100%",
-        height: "100%",
-        filter,
+        position: "absolute",
         ...(isWhole
           ? {
+              inset: 0,
               display: "flex",
               alignItems: "flex-end",
               justifyContent: "center",
             }
-          : {}),
+          : {
+              top: rip ? "0px" : `${-Math.round(size * 0.28)}px`,
+              left: "50%",
+              transform: "translateX(-50%)",
+            }),
+        filter,
       },
       dangerouslySetInnerHTML: { __html: html },
     }),
