@@ -17,6 +17,7 @@ import {
 } from "../lib/combatTextSynth";
 import {
   COMBAT_TEXT_BASE_SIZE_REF,
+  COMBAT_TEXT_CALLOUT_MERGE_RADIUS,
   COMBAT_TEXT_CLUMP_MERGE_RADIUS,
   COMBAT_TEXT_PREFS_CURRENT,
   isCombatTextSmallHit,
@@ -57,10 +58,30 @@ import {
 import {
   FLOAT_STATUS_LIFE_MS,
   FLOAT_TEXT_LIFE_MS,
-  combatTextStylePatch,
+  combatTextStylePatch as baseStylePatch,
+  type CombatTextStylePatch,
   floatTextTint,
 } from "../lib/floatTextStyle";
-import { conditionDisplayName, isConditionDebuff } from "../lib/gameIcon";
+import {
+  conditionDisplayName,
+  isConditionDebuff,
+  isConditionShownByClient,
+} from "../lib/gameIcon";
+import { dressFloater, dressOf } from "./combatText/dressFloater";
+import {
+  debuffRowOf,
+  formatLabel,
+  isCallout,
+  skinsOf,
+} from "./combatText/floaterLabel";
+import type { TBox } from "../lib/floatTextLayout";
+import {
+  clearFootLabels,
+  seatFloaters,
+  type FloaterSize,
+  type FootLabel,
+} from "./floaterSeats";
+import { isHitWord, isVolleySkill, skillWord } from "./hitWords";
 
 export type DTextArgs = {
   color?: string;
@@ -75,7 +96,10 @@ export type DTextArgs = {
   kind?: string;
 };
 
-type FloaterMeta = {
+/** Tells a skill's damage from the plain hits of a crowd. */
+export type SkillTag = { label: string; aoe: boolean };
+
+export type FloaterMeta = {
   id: string;
   bornAt: number;
   /** Status / burn column lives longer than thrown numbers. */
@@ -90,7 +114,7 @@ type FloaterMeta = {
   /** First merge time — drives the one-time x1.5 grow. */
   mergedAt?: number;
   /** Count-up from the shown total to the merged total. */
-  count?: { from: number; to: number; last: number; startMs: number };
+  count?: { from: number; to: number; last: number; startMs: number; drawnMs?: number };
   baseScale: number;
   qualityScale: number;
   /** Resolved SCT color key (`damage`, `crit`, hex, …). */
@@ -121,6 +145,21 @@ type FloaterMeta = {
   mine?: boolean;
   /** Twinkling sparkle children (priest / ranger heals). */
   sparkles?: { text: FloaterText; phase: number }[];
+  /** Text before `formatLabel` rewords it. */
+  raw?: string;
+  /** Below: what a label is made of. */
+  style?: CombatTextStylePatch;
+  /** Skill key behind the number. */
+  skill?: string;
+  potion?: { kind: "hp" | "mp"; amount: number };
+  /** Debuff key of a callout. */
+  status?: string;
+  skins?: string[];
+  /** Skill name over the number (CLEAVE!); plain attacks have none. */
+  tag?: SkillTag & { text?: FloaterText };
+  repeats?: number;
+  startedAt?: number;
+  critPack?: boolean;
 };
 
 type PendingCrit = {
@@ -130,7 +169,7 @@ type PendingCrit = {
   flushId: number;
 };
 
-type FloaterText = {
+export type FloaterText = {
   text?: string;
   x: number;
   y: number;
@@ -145,6 +184,7 @@ type FloaterText = {
   parentGroup?: unknown;
   displayGroup?: unknown;
   type?: string;
+  mtype?: string;
   last_fade?: Date;
   anim_time?: number;
   disp_m?: number;
@@ -156,8 +196,11 @@ type FloaterText = {
   updateText?: () => void;
   destroy?: (opts?: { children?: boolean; texture?: boolean; baseTexture?: boolean }) => void;
   addChild?: (c: FloaterText) => void;
-  getLocalBounds?: () => { height: number };
+  removeChild?: (c: FloaterText) => void;
+  getLocalBounds?: () => { width: number; height: number };
   parent?: { removeChild?: (c: FloaterText) => void } | null;
+  /** PIXI: its parent may have taken it along; reading its scale then throws. */
+  _destroyed?: boolean;
   __ecuCombat?: FloaterMeta;
 };
 
@@ -173,6 +216,7 @@ type EntityLike = {
   aheight?: number;
   height?: number;
   type?: string;
+  mtype?: string;
   real_x?: number;
   real_y?: number;
   x?: number;
@@ -284,6 +328,15 @@ function combatTextPrefs(): CombatTextPrefs {
   return getSettings().combatText || COMBAT_TEXT_PREFS_CURRENT;
 }
 
+function combatTextStylePatch(tint: number, size: number, crit = false): CombatTextStylePatch {
+  return baseStylePatch(tint, size, textQuality(), crit);
+}
+
+/** Each floater on its own free spot, rather than arcing freely. */
+function isSeated(): boolean {
+  return combatTextPrefs().motion === "seated";
+}
+
 function mergeWindowMs(): number {
   const ms = combatTextPrefs().mergeWindowMs;
   return typeof ms === "number" && ms > 0 ? ms : FLOATER_MERGE_WINDOW_MS;
@@ -343,9 +396,22 @@ function nextFloaterId(): string {
   return "ecu-ft-" + floaterSeq;
 }
 
+// Past this the pictures get costly, and only a very close zoom would show it.
+const MAX_TEXT_QUALITY = 5;
+/** Largest scale most labels settle at. */
+const LARGEST_LABEL_SCALE = 1.5;
+
+/** Pixels drawn per map pixel; a text shown larger than it was drawn looks blurry. */
 function textQuality(): number {
-  const q = host().text_quality;
-  return typeof q === "number" && q > 0 ? q : 1;
+  const w = host();
+  const stock =
+    typeof w.text_quality === "number" && w.text_quality > 0 ? w.text_quality : 1;
+  const { map, renderer } = window as any;
+  const zoom = (Number(map?.scale?.x) || 1) * (Number(renderer?.resolution) || 1);
+  return Math.max(
+    stock,
+    Math.min(MAX_TEXT_QUALITY, Math.ceil(zoom * LARGEST_LABEL_SCALE)),
+  );
 }
 
 function destroyFloater(text: FloaterText): void {
@@ -402,6 +468,8 @@ const BLAST_Z_BOOST = 1e6;
 const MERGE_GROW = 1.5;
 const MERGE_GROW_MS = 160;
 const MERGE_COUNT_MS = 220;
+/** Each step of a count-up draws the text anew, so not more often than the eye needs. */
+const MERGE_COUNT_STEP_MS = 33;
 
 function easeOut(p: number): number {
   return 1 - (1 - p) ** 3;
@@ -430,6 +498,8 @@ function applyMergeCount(text: FloaterText, meta: FloaterMeta, nowMs: number): v
   const c = meta.count;
   if (!c) return;
   const p = Math.min(1, (nowMs - c.startMs) / MERGE_COUNT_MS);
+  if (p < 1 && c.drawnMs != null && nowMs - c.drawnMs < MERGE_COUNT_STEP_MS) return;
+  c.drawnMs = nowMs;
   const e = easeOut(p);
   const total = Math.round(c.from + (c.to - c.from) * e);
   const label =
@@ -437,7 +507,7 @@ function applyMergeCount(text: FloaterText, meta: FloaterMeta, nowMs: number): v
     (meta.blastCount != null
       ? formatBlastFloater(total, meta.blastCount)
       : formatMergedFloater(total, Math.round(c.last * e) || Math.sign(c.last)));
-  if (label !== text.text) refreshFloaterText(text, label);
+  if (label !== meta.raw) refreshFloaterText(text, label);
   if (p >= 1) meta.count = undefined;
 }
 
@@ -478,7 +548,7 @@ function applyMotion(text: FloaterText, nowMs: number): boolean {
   applyMergeCount(text, meta, nowMs);
   if (meta.sparkles) twinkleSparkles(meta.sparkles, age);
   const grow =
-    meta.mergedAt != null
+    meta.mergedAt != null && !isSeated()
       ? 1 + (MERGE_GROW - 1) * easeOut(Math.min(1, (nowMs - meta.mergedAt) / MERGE_GROW_MS))
       : 1;
   const s =
@@ -488,16 +558,20 @@ function applyMotion(text: FloaterText, nowMs: number): boolean {
     floatPopScale(age, meta.crit) *
     (meta.thrown ? floatExitScale(t) : 1);
   setScale(text, s);
-  text.alpha = floatAlpha(t) * (meta.alphaMul ?? 1);
-  if (meta.critBg) {
-    const bg = meta.critBg.text;
-    bg.x = text.x;
-    // Centre the backdrop on the number's middle (number anchors at its bottom).
-    bg.y = text.y - meta.critBg.lift * s;
-    setScale(bg, s);
-    bg.alpha = text.alpha * combatTextPrefs().critBackdropAlpha;
-  }
+  text.alpha = floatAlpha(t, 1 - combatTextPrefs().fadeShare) * (meta.alphaMul ?? 1);
+  placeCritBg(text, meta, s);
   return false;
+}
+
+function placeCritBg(text: FloaterText, meta: FloaterMeta, s: number): void {
+  if (!meta.critBg) return;
+  const bg = meta.critBg.text;
+  bg.x = text.x;
+  // Centre the backdrop on the number's middle (number anchors at its bottom).
+  bg.y = text.y - meta.critBg.lift * s;
+  bg.visible = text.visible;
+  setScale(bg, s);
+  bg.alpha = text.alpha * combatTextPrefs().critBackdropAlpha;
 }
 
 function ensureEntityTexts(entity: EntityLike): FloaterText[] {
@@ -551,7 +625,7 @@ type SpawnScaleOpts = {
   icon?: string;
   /** Observed character's own damage / heal. */
   mine?: boolean;
-};
+} & Pick<FloaterMeta, "skill" | "potion" | "status" | "tag">;
 
 type PendingBurnTick = {
   damage: number;
@@ -591,6 +665,8 @@ type PendingHit = {
   heal: boolean;
   atMs: number;
   blast?: BlastGroup;
+  skill?: string;
+  tag?: SkillTag;
 };
 
 /** One attacker's AoE damage across many targets in a short burst (cleave / aoe flag). */
@@ -603,13 +679,20 @@ type BlastGroup = {
   text?: FloaterText;
   /** Explosion / blast splash: one shared crit roll, so a crit restyles the total. */
   splash?: boolean;
+  /** Projectiles of one cast: they land one by one, so even the first shows the total. */
+  volley?: boolean;
+  tag?: SkillTag;
   /** Skill glyph in front of the total (cleave axe, shadowstrike dagger, splash boom). */
   icon?: string;
+  skill?: string;
+  /** Themed cleave and volley crits, totalled apart from the plain hits. */
+  critPack?: boolean;
 };
 const blastByAttacker = new Map<string, BlastGroup>();
 const BLAST_GAP_MS = 150;
 const BLAST_MAX_MS = 400;
 const BLAST_HEADLINE_SCALE = 2.3;
+const blastGapMs = (g: BlastGroup) => (g.volley ? BLAST_MAX_MS : BLAST_GAP_MS);
 /** Observed character's own numbers read a notch bigger. */
 const MINE_SCALE = 1.15;
 const REGULAR_SIZE_BOOST = 1.15;
@@ -624,7 +707,7 @@ const HEAL_GRADIENT = ["#ff9ad5", "#4dff88"];
 /** Pack blast worth a headline — only in compact mode; explicit keeps per-mob numbers. */
 function packBlast(g: BlastGroup | undefined): BlastGroup | undefined {
   const prefs = combatTextPrefs();
-  if (!g || g.targets.size < prefs.packMinTargets) return undefined;
+  if (!g || (!g.volley && g.targets.size < prefs.packMinTargets)) return undefined;
   return prefs.blastMode === "explicit" ? undefined : g;
 }
 
@@ -635,11 +718,12 @@ function joinBlast(
   now: number,
   splash: boolean,
   source: string,
+  volley: boolean,
 ): BlastGroup {
   let g = blastByAttacker.get(key);
-  if (!g || now - g.lastMs > BLAST_GAP_MS || now - g.firstMs > BLAST_MAX_MS) {
-    // Key is "hid" or "hid:pid"; character names never contain ":".
-    g = { hid: key.split(":")[0]!, targets: new Map(), total: 0, firstMs: now, lastMs: now };
+  if (!g || now - g.lastMs > blastGapMs(g) || now - g.firstMs > BLAST_MAX_MS) {
+    // Key is "hid", "hid:pid", "hid:skill" or one of these + ":crit"; names never contain ":".
+    g = { hid: key.split(":")[0]!, targets: new Map(), total: 0, firstMs: now, lastMs: now, volley };
     blastByAttacker.set(key, g);
   }
   g.targets.set(targetId, (g.targets.get(targetId) || 0) + amount);
@@ -647,19 +731,28 @@ function joinBlast(
   g.lastMs = now;
   if (splash) g.splash = true;
   if (!g.icon || splash) g.icon = packIcon(source, splash);
+  // Splash is no skill of its own.
+  g.skill = splash ? undefined : source;
   return g;
 }
 
 function packIcon(source: string, splash: boolean): string | undefined {
   if (splash) return "\u{1F4A5}";
   if (source === "cleave") return "\u{1FA93}";
-  if (source === "shadowstrike") return "\u{1F5E1}️";
+  if (source === "shadowstrike" || source === "fanofknives") return "\u{1F5E1}️";
+  if (source === "3shot" || source === "5shot") return "\u{1F3F9}";
   return undefined;
 }
 type HitSourceLike = EntityLike & {
   ctype?: string;
 };
-type HitMatch = { found: boolean; source?: HitSourceLike; blast?: BlastGroup };
+type HitMatch = {
+  found: boolean;
+  source?: HitSourceLike;
+  blast?: BlastGroup;
+  skill?: string;
+  tag?: SkillTag;
+};
 
 /** Socket `hit` source per target, consumed by the matching stock `d_text`. */
 const pendingHitsByTarget = new Map<string, PendingHit[]>();
@@ -674,18 +767,41 @@ function stashPendingHit(data: HitLike): void {
   const amount = Math.round(Math.abs(Number(heal ? data.heal : data.damage)));
   if (!targetId || !hid || !(amount > 0)) return;
   const prefs = combatTextPrefs();
-  const packKey = aoePackKey(data, { cleave: prefs.packCleave, splash: prefs.packSplash });
+  const source = String(data.source ?? "");
+  const splash = !!data.splash;
+  const cleave = !!data.aoe || source === "cleave";
+  const volley = prefs.packVolley && !heal && !splash && isVolleySkill(source);
+  let packKey = aoePackKey(data, {
+    cleave: prefs.packCleave,
+    splash: prefs.packSplash,
+    volley,
+  });
+  // Cleaves and volleys roll crit per mob: optionally total crits apart from plain hits.
+  const critPack = !!prefs.splitCritPacks && !!data.crit && !splash && (cleave || volley);
+  if (packKey && critPack) packKey += ":crit";
   const now = performance.now();
   const queue = (pendingHitsByTarget.get(targetId) || []).filter(
     (p) => now - p.atMs <= PENDING_HIT_MS,
   );
+  // One cleave, one volley, or one attack (pid) with its explosion.
+  const blast =
+    !heal && packKey
+      ? joinBlast(packKey, targetId, amount, now, splash, source, volley)
+      : undefined;
+  if (blast && critPack) blast.critPack = true;
+  const label = heal ? undefined : splash ? "EXPLOSION!" : skillWord(source);
+  const aoe = cleave || splash || volley;
+  // Where an AoE shows a number per mob, only the first says its name.
+  const tag = label && (!aoe || (blast && !blast.tag)) ? { label, aoe } : undefined;
+  if (blast && aoe) blast.tag ??= tag;
   queue.push({
     hid,
     amount,
     heal,
     atMs: now,
-    // Per attack (pid): cleave, or one arrow's explosion — never a whole 3shot volley.
-    blast: !heal && packKey ? joinBlast(packKey, targetId, amount, now, !!data.splash, String(data.source ?? "")) : undefined,
+    blast,
+    skill: data.source && !splash ? source : undefined,
+    tag,
   });
   pendingHitsByTarget.set(targetId, queue);
 }
@@ -700,7 +816,7 @@ function pruneStaleHitState(now: number): void {
   });
   // joinBlast starts a fresh group after the gap anyway; pending hits keep their own ref.
   blastByAttacker.forEach((g, k) => {
-    if (now - g.lastMs > BLAST_GAP_MS) blastByAttacker.delete(k);
+    if (now - g.lastMs > blastGapMs(g)) blastByAttacker.delete(k);
   });
 }
 
@@ -729,6 +845,8 @@ function takePendingHit(
       found: true,
       source: findEntityById(hit.hid) as HitSourceLike | undefined,
       blast: hit.blast,
+      skill: hit.skill,
+      tag: hit.tag,
     };
   }
   return { found: false };
@@ -750,6 +868,8 @@ function resolveHitSource(
   glitter?: boolean;
   /** Observed character dealt / cast it. */
   mine?: boolean;
+  skill?: string;
+  tag?: SkillTag;
 } {
   const amt = parseAmountFromMessage(msg);
   if (!(amt > 0)) return { colorName, args };
@@ -760,19 +880,29 @@ function resolveHitSource(
     // Keep pack even when class tint is unknown (ctype missing) so compact AoE still works.
     const blast =
       hit.source?.type === "character" ? packBlast(hit.blast) : undefined;
-    if (!tint) return { colorName, args, blast, mine: isMe(hit.source) };
-    return { colorName: tint, args: { ...args, color: tint }, blast, mine: isMe(hit.source) };
+    const { skill, tag } = hit;
+    const mine = isMe(hit.source);
+    if (!tint) return { colorName, args, blast, mine, skill, tag };
+    return { colorName: tint, args: { ...args, color: tint }, blast, mine, skill, tag };
   }
   // Stock heals may be drawn unsigned ("120"), so only rule out explicit minus.
   if (floaterChannel(colorName, args?.kind) !== "damage" && !msg.trim().startsWith("-")) {
     const hit = takePendingHit(entity, amt, true, nowMs);
-    return { colorName, args, icon: healIcon(hit, args), glitter: hit.found, mine: isMe(hit.source) };
+    return {
+      colorName,
+      args,
+      icon: healIcon(hit, args),
+      glitter: hit.found,
+      mine: isMe(hit.source),
+      skill: hit.skill,
+    };
   }
   return { colorName, args };
 }
 
 function isMe(src: HitSourceLike | undefined): boolean {
-  const me = host().character?.id;
+  // The hub has no `character`: there the watched one is.
+  const me = host().character?.id ?? window.observing?.id;
   return !!src && me != null && String(src.id) === String(me);
 }
 
@@ -1008,7 +1138,9 @@ function headLocalY(
 }
 
 function refreshFloaterText(text: FloaterText, next: string): void {
-  text.text = next;
+  const meta = text.__ecuCombat;
+  if (meta) meta.raw = next;
+  text.text = meta ? formatLabel(meta, skinsOf(meta).length > 0) : next;
   if (typeof text.updateText === "function") {
     try {
       text.updateText();
@@ -1016,6 +1148,55 @@ function refreshFloaterText(text: FloaterText, next: string): void {
       /* ignore */
     }
   }
+  if (meta) dressFloater(text, meta);
+  const tag = meta?.tag?.text;
+  if (!tag) return;
+  const own = ownSize(text);
+  tag.x = -own.shift;
+  tag.y = -own.height + glyphSize(tag).height * TAG_TUCK;
+}
+
+const AOE_TAG_TINT = 0xffd24a;
+const SKILL_TAG_TINT = 0xffffff;
+/** Of the number's font size. */
+const AOE_TAG_SIZE = 0.75;
+const SKILL_TAG_SIZE = 0.62;
+/** Share of a tag's height that overlaps the empty top of its number's box. */
+const TAG_TUCK = 0.25;
+
+function addTag(number: FloaterText, tag: SkillTag, fontSize: number): FloaterText {
+  const size = fontSize * (tag.aoe ? AOE_TAG_SIZE : SKILL_TAG_SIZE);
+  const tint = tag.aoe ? AOE_TAG_TINT : SKILL_TAG_TINT;
+  const Text = host().PIXI!.Text!;
+  const text = new Text(tag.label, combatTextStylePatch(tint, size)) as FloaterText;
+  text.roundPixels = false;
+  text.anchor?.set?.(0.5, 1);
+  text.updateText?.();
+  number.addChild?.(text);
+  return text;
+}
+
+/** Size of the glyphs alone: local bounds would include the children. */
+function glyphSize(text: FloaterText): { width: number; height: number } {
+  const { texture } = text as { texture?: { width?: number; height?: number } };
+  const { width = 0, height = 0 } = texture?.width ? texture : (text.getLocalBounds?.() ?? {});
+  return { width, height };
+}
+
+function ownSize(text: FloaterText): FloaterSize {
+  return dressOf(text) ?? { ...glyphSize(text), shift: 0 };
+}
+
+function floaterSize(text: FloaterText): FloaterSize {
+  const own = ownSize(text);
+  const tag = text.__ecuCombat?.tag?.text;
+  if (!tag) return own;
+  const { width, height } = glyphSize(tag);
+  return {
+    width: Math.max(own.width, width),
+    height: own.height + height * (1 - TAG_TUCK),
+    shift: own.shift,
+  };
 }
 
 function createFloaterText(
@@ -1045,15 +1226,6 @@ function createFloaterText(
   if (colorName === "heal") {
     style.fill = HEAL_GRADIENT;
     style.fillGradientStops = [0.2, 0.85];
-  }
-  if (opts?.mine) {
-    // Own numbers: bright rim + soft glow in the number's colour.
-    style.stroke = "#ffffff";
-    style.strokeThickness = crit ? 5 : 4;
-    style.dropShadowColor = style.fill instanceof Array ? style.fill[1]! : style.fill;
-    style.dropShadowBlur = 6;
-    style.dropShadowDistance = 0;
-    style.dropShadowAlpha = 1;
   }
   const text = new Text((opts?.icon ?? "") + msg, style) as FloaterText;
   text.type = "text";
@@ -1110,19 +1282,25 @@ function createFloaterText(
       : parsed
         ? { mergeAmount: parsed.amount }
         : {}),
+    raw: (opts?.icon ?? "") + msg,
+    style,
+    startedAt: performance.now(),
+    // Only there to pick the icon.
+    skill: prefs.healIcons ? opts?.skill : undefined,
+    potion: prefs.healIcons ? opts?.potion : undefined,
+    status: opts?.status,
+    // Kept without its text too: it still picks the icon, and what the number merges with.
+    tag: opts?.tag && {
+      ...opts.tag,
+      text: prefs.skillNames ? addTag(text, opts.tag, fontSize) : undefined,
+    },
   };
   text.alpha = alphaMul;
   // Keep stock fade fields inert if something else inspects them.
   text.last_fade = new Date();
   text.anim_time = 1000;
   text.disp_m = 0;
-  if (typeof text.updateText === "function") {
-    try {
-      text.updateText();
-    } catch {
-      /* ignore */
-    }
-  }
+  refreshFloaterText(text, (opts?.icon ?? "") + msg);
   return text;
 }
 
@@ -1147,7 +1325,12 @@ function entityWorldXY(entity: EntityLike): { x: number; y: number } {
   return { x, y };
 }
 
-function listNearbyEntities(entity: EntityLike): EntityLike[] {
+function listNearbyCrowdMonsters(
+  entity: EntityLike,
+  mode: "clump" | "mtype",
+  radius: number,
+): EntityLike[] {
+  if (entity.type !== "monster") return [];
   const bag = host().entities as
     | Record<string, EntityLike>
     | EntityLike[]
@@ -1155,16 +1338,22 @@ function listNearbyEntities(entity: EntityLike): EntityLike[] {
   if (!bag) return [];
   const all: EntityLike[] = Array.isArray(bag) ? bag : Object.values(bag);
   const origin = entityWorldXY(entity);
-  const r2 = COMBAT_TEXT_CLUMP_MERGE_RADIUS * COMBAT_TEXT_CLUMP_MERGE_RADIUS;
+  const useRadius = radius > 0;
+  const r2 = radius * radius;
   const out: EntityLike[] = [];
   for (let i = 0; i < all.length; i++) {
     const other = all[i];
     if (!other || other === entity || other._destroyed) continue;
+    if (other.type !== "monster") continue;
     if (typeof other.addChild !== "function") continue;
-    const p = entityWorldXY(other);
-    const dx = p.x - origin.x;
-    const dy = p.y - origin.y;
-    if (dx * dx + dy * dy <= r2) out.push(other);
+    if (mode === "mtype" && entity.mtype && other.mtype !== entity.mtype) continue;
+    if (useRadius) {
+      const p = entityWorldXY(other);
+      const dx = p.x - origin.x;
+      const dy = p.y - origin.y;
+      if (dx * dx + dy * dy > r2) continue;
+    }
+    out.push(other);
   }
   return out;
 }
@@ -1182,6 +1371,7 @@ function tryMergeIntoExisting(
   hitAvg = 0,
   icon?: string,
   mine?: boolean,
+  tag?: SkillTag,
 ): boolean {
   const parsed = parseMergeableFloater(message);
   if (!parsed) return false;
@@ -1192,6 +1382,8 @@ function tryMergeIntoExisting(
     if (!sameFloaterMergeLane(meta.color, colorName)) continue;
     if (meta.icon !== icon) continue;
     if (!!meta.mine !== !!mine) continue;
+    // A skill's number takes in no plain hits, nor hides among them.
+    if (meta.tag?.label !== tag?.label) continue;
     if (meta.critBg) continue;
     if (typeof meta.mergeAmount !== "number") continue;
     const age = nowMs - meta.bornAt;
@@ -1228,6 +1420,7 @@ function tryMergeClump(
   hitAvg = 0,
   icon?: string,
   mine?: boolean,
+  tag?: SkillTag,
 ): boolean {
   if (
     tryMergeIntoExisting(
@@ -1239,12 +1432,21 @@ function tryMergeClump(
       hitAvg,
       icon,
       mine,
+      tag,
     )
   ) {
     return true;
   }
-  if (!combatTextPrefs().clumpMerge) return false;
-  const nearby = listNearbyEntities(entity);
+  const prefs = combatTextPrefs();
+  const mode = prefs.crowdMode;
+  // Crowd grouping applies only to plain monster hits (skills keep their own numbers).
+  if (mode === "off" || tag) return false;
+  const radius =
+    mode === "mtype"
+      ? prefs.crowdRadius
+      : Math.max(COMBAT_TEXT_CLUMP_MERGE_RADIUS, prefs.crowdRadius);
+  const nearby = listNearbyCrowdMonsters(entity, mode, radius);
+  if (nearby.length + 1 < prefs.crowdMinMobs) return false;
   for (let i = 0; i < nearby.length; i++) {
     const other = nearby[i]!;
     if (
@@ -1257,6 +1459,7 @@ function tryMergeClump(
         hitAvg,
         icon,
         mine,
+        tag,
       )
     ) {
       return true;
@@ -1295,12 +1498,63 @@ function stashPendingCrit(
   }, CRIT_PAIR_WINDOW_MS);
 }
 
+/** A skill shout (`STAB!`) waits for the number the client draws right after it. */
+const pendingWordByEntity = new WeakMap<object, { word: string; atMs: number }>();
+
+function stashHitWord(entity: EntityLike, word: string, args?: DTextArgs): void {
+  const pending = { word, atMs: performance.now() };
+  pendingWordByEntity.set(entity, pending);
+  window.setTimeout(() => {
+    if (pendingWordByEntity.get(entity) !== pending) return;
+    pendingWordByEntity.delete(entity);
+    spawnOnEntityFresh(word, entity, args);
+  }, CRIT_PAIR_WINDOW_MS);
+}
+
+function takeHitWord(entity: EntityLike): string | undefined {
+  const pending = pendingWordByEntity.get(entity);
+  pendingWordByEntity.delete(entity);
+  return pending?.word;
+}
+
+/** A callout repeated within this counts up the one on screen; later, that one has risen clear. */
+const CALLOUT_REPEAT_MS = 1500;
+
+/** Labels on others close to this entity; the watched character's are its own business. */
+function calloutsNearby(entity: EntityLike): FloaterText[] {
+  if (isMe(entity)) return [];
+  const { x, y } = entityWorldXY(entity);
+  return [...orphanFloaters].filter(({ __ecuCombat: meta }) => {
+    if (!meta || isMe(meta.anchor?.entity)) return false;
+    return Math.hypot(meta.followX - x, meta.followY - y) <= COMBAT_TEXT_CALLOUT_MERGE_RADIUS;
+  });
+}
+
+/** A callout already up on this entity, or near it if those merge, counts the repeat and pops again. */
+function countRepeat(entity: EntityLike, message: string): boolean {
+  if (!isCallout(message)) return false;
+  const { mergeCallouts } = combatTextPrefs();
+  const now = performance.now();
+  const callouts = [...ensureEntityTexts(entity), ...(mergeCallouts ? calloutsNearby(entity) : [])];
+  for (const text of callouts) {
+    const meta = text.__ecuCombat;
+    if (!meta || meta.raw !== message || !orphanFloaters.has(text)) continue;
+    if (now - (meta.startedAt ?? 0) >= CALLOUT_REPEAT_MS) continue;
+    meta.repeats = (meta.repeats ?? 0) + 1;
+    meta.bornAt = now;
+    refreshFloaterText(text, message);
+    return true;
+  }
+  return false;
+}
+
 function spawnOnEntityFresh(
   message: string,
   entity: EntityLike,
   args?: DTextArgs,
   opts?: SpawnScaleOpts,
 ): FloaterText | null {
+  if (countRepeat(entity, message)) return null;
   const w = host();
   const burn =
     typeof opts?.burnIntensity === "number" && opts.burnIntensity > 0;
@@ -1387,7 +1641,7 @@ function attachCritLabel(number: FloaterText, label: string): void {
   const idx = parent.getChildIndex?.(number);
   if (typeof idx === "number" && idx >= 0 && parent.addChildAt) parent.addChildAt(bg, idx);
   else parent.addChild?.(bg);
-  const h = number.getLocalBounds?.().height ?? combatTextPrefs().baseSize * q;
+  const h = glyphSize(number).height || combatTextPrefs().baseSize * q;
   meta.critBg = { text: bg, lift: h / 2 };
 }
 
@@ -1484,7 +1738,49 @@ function tickFootBurns(): void {
     showBurnFinale(entity, fb.total);
     removeFootBurn(entity, fb);
   }
+  clearFeet();
   if (footBurns.size) footBurnRaf = window.requestAnimationFrame(tickFootBurns);
+}
+
+/** Space the foot labels take, which seated floaters keep off. */
+let feetBoxes: TBox[] = [];
+
+function clearFeet(): void {
+  const labels: FootLabel[] = [];
+  // An error here would end the caller's loop, and freeze every label.
+  footBurns.forEach((fb, entity) => {
+    if (!fb.text._destroyed) {
+      labels.push({ text: fb.text, ...entityWorldXY(entity), burn: fb.total });
+    }
+  });
+  effectRows.forEach((row, entity) => {
+    if (row.text && !row.text._destroyed && row.shown) {
+      labels.push({ text: row.text, ...entityWorldXY(entity), burn: 0 });
+    }
+  });
+  if (isSeated()) {
+    feetBoxes = clearFootLabels(labels);
+    return;
+  }
+  // Back from a look that hid some.
+  labels.forEach(({ text }) => (text.visible = true));
+  feetBoxes = [];
+}
+
+/** Names and HP bars over the heads. */
+function nameplateBoxes(): TBox[] {
+  const bag = host().entities;
+  if (!bag) return [];
+  const all: EntityLike[] = Array.isArray(bag) ? bag : Object.values(bag);
+  const out: TBox[] = [];
+  for (const entity of all) {
+    if (!entity || entity._destroyed) continue;
+    const { x, y } = entityWorldXY(entity);
+    const top = y - ((entity.aheight || entity.height || 20) as number);
+    const name = entity.type === "character" ? String(entity.name ?? "") : "";
+    out.push({ x, y: top, w: Math.max(28, name.length * 6 + 10), h: 10 });
+  }
+  return out;
 }
 
 /**
@@ -1568,10 +1864,14 @@ type EffectRow = { text?: FloaterText; shown: string; known: Set<string>; lastHi
 const effectRows = new Map<EntityLike, EffectRow>();
 let effectRaf = 0;
 
-/** Active debuff keys on the entity (burn has its own foot label). */
+/** Debuff keys on the entity that combat text tells about (burn has its own foot label). */
 function activeDebuffs(entity: EntityLike): string[] {
   const s = (entity.s || {}) as Record<string, unknown>;
-  return Object.keys(s).filter((k) => k !== "burned" && s[k] && isConditionDebuff(k));
+  const { debuffs } = combatTextPrefs();
+  return Object.keys(s).filter(
+    (k) =>
+      k !== "burned" && s[k] && isConditionDebuff(k) && (debuffs[k] ?? isConditionShownByClient(k)),
+  );
 }
 
 function watchEffects(entity: EntityLike): void {
@@ -1583,7 +1883,7 @@ function watchEffects(entity: EntityLike): void {
 }
 
 function dropEffectRow(entity: EntityLike, row: EffectRow): void {
-  if (row.text) {
+  if (row.text && !row.text._destroyed) {
     row.text.parent?.removeChild?.(row.text);
     row.text.destroy?.();
   }
@@ -1607,29 +1907,37 @@ function tickEffects(): void {
         (EFFECT_EMOJI[k] ?? EFFECT_FALLBACK) + " " + conditionDisplayName(k).toUpperCase(),
         entity,
         { color: "stun" },
+        { status: k },
       );
     }
     row.known = new Set(keys);
     const label = keys.map((k) => EFFECT_EMOJI[k] ?? EFFECT_FALLBACK).join("");
     if (label !== row.shown) {
       row.shown = label;
-      drawEffectRow(entity, row);
+      drawEffectRow(entity, row, keys);
     }
     if (row.text) {
       // Sit under the burn label when both are up.
       row.text.y = footBurns.has(entity) ? 4 + combatTextPrefs().baseSize * 2.2 : 4;
     }
   }
+  clearFeet();
   if (effectRows.size) effectRaf = window.requestAnimationFrame(tickEffects);
 }
 
-function drawEffectRow(entity: EntityLike, row: EffectRow): void {
+function drawEffectRow(entity: EntityLike, row: EffectRow, keys: string[]): void {
   if (!row.shown) {
     if (row.text) row.text.visible = false;
     return;
   }
+  const dressed = debuffRowOf(
+    keys,
+    keys.map((k) => EFFECT_EMOJI[k] ?? EFFECT_FALLBACK),
+  );
+  const shown = dressed.raw ?? "";
   if (row.text) {
-    refreshFloaterText(row.text, row.shown);
+    refreshFloaterText(row.text, shown);
+    dressFloater(row.text, dressed as FloaterMeta);
     row.text.visible = true;
     return;
   }
@@ -1638,7 +1946,7 @@ function drawEffectRow(entity: EntityLike, row: EffectRow): void {
   if (typeof Text !== "function" || typeof entity.addChild !== "function") return;
   const q = textQuality();
   const text = new Text(
-    row.shown,
+    shown,
     combatTextStylePatch(floatTextTint("stun"), combatTextPrefs().baseSize * q * 0.9),
   ) as FloaterText;
   text.roundPixels = false;
@@ -1648,7 +1956,12 @@ function drawEffectRow(entity: EntityLike, row: EffectRow): void {
   setScale(text, q > 1 ? 1 / q : 1);
   entity.addChild(text);
   row.text = text;
+  text.updateText?.();
+  dressFloater(text, dressed as FloaterMeta);
 }
+
+/** Color of the client's one letter `M` over whoever is ported. */
+const MAGIPORT_COLOR = "#3E97AA";
 
 function spawnOnEntity(
   message: string,
@@ -1667,7 +1980,7 @@ function spawnOnEntity(
   }
   if (w.mode && w.mode.dom_tests_pixi) return;
 
-  const msg = String(message ?? "");
+  const msg = args?.color === MAGIPORT_COLOR ? "MAGIPORT!" : String(message ?? "");
   // Stock "BURN" proc label — the orange 🔥 ticks already say it.
   if (isBurnProcLabel(msg)) return;
   let colorName = resolveColorName(args);
@@ -1714,6 +2027,13 @@ function spawnOnEntity(
     return;
   }
 
+  if (isHitWord(msg)) {
+    stashHitWord(entity, msg, args);
+    return;
+  }
+  const word = parsedAmt > 0 ? takeHitWord(entity) : undefined;
+  const wordTag = word ? { label: word, aoe: false } : undefined;
+
   const parsed = parseMergeableFloater(msg);
   const pending = pendingCritByEntity.get(entity);
   if (
@@ -1727,7 +2047,7 @@ function spawnOnEntity(
     const critColor = classDamageColor(critHit.source);
     const critBlast =
       critHit.source?.type === "character" ? packBlast(critHit.blast) : undefined;
-    if (critBlast && !critBlast.splash) {
+    if (critBlast && !critBlast.splash && !critBlast.critPack) {
       // Cleave rolls crit per mob: pull this one out of the total; it gets its own crit number below.
       const k = entityKey(entity);
       const amt = critBlast.targets.get(k);
@@ -1739,7 +2059,13 @@ function spawnOnEntity(
     } else if (critBlast) {
       // Splash reuses the primary's def, so def.crit carries to every splash target.
       // Splash crits wear the crit gradient; cleave rolls crit per target, so it doesn't.
-      showBlastHeadline(critBlast, critColor || "crit", now, isMe(critHit.source), critBlast.splash);
+      showBlastHeadline(
+        critBlast,
+        critColor || "crit",
+        now,
+        isMe(critHit.source),
+        critBlast.splash || critBlast.critPack,
+      );
       if (critBlast.text && !critBlast.text.__ecuCombat?.critBg) {
         attachCritLabel(critBlast.text, pending.label);
       }
@@ -1761,6 +2087,8 @@ function spawnOnEntity(
         smallHit,
         hitAvg,
         mine: isMe(critHit.source),
+        skill: critHit.skill,
+        tag: wordTag ?? critHit.tag,
       },
     );
     if (critText) attachCritLabel(critText, pending.label);
@@ -1778,7 +2106,8 @@ function spawnOnEntity(
     return;
   }
   const mine = src.mine;
-  if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine)) return;
+  const tag = wordTag ?? src.tag;
+  if (tryMergeClump(entity, msg, colorName, args, now, hitAvg, icon, mine, tag)) return;
 
   const fresh = spawnOnEntityFresh(msg, entity, args, {
     icon,
@@ -1786,6 +2115,13 @@ function spawnOnEntity(
     offTarget,
     smallHit,
     hitAvg,
+    skill: src.skill,
+    // The server names its potion and regen texts by their sound.
+    potion:
+      args?.s === "hp" || args?.s === "mp"
+        ? { kind: args.s, amount: parsedAmt }
+        : undefined,
+    tag,
   });
   if (fresh && src.glitter) attachSparkles(fresh);
 }
@@ -1810,6 +2146,7 @@ function attachSparkles(number: FloaterText): void {
   const h = bounds?.height ?? combatTextPrefs().baseSize * q;
   const style = combatTextStylePatch(0xfff7c8, combatTextPrefs().baseSize * q * 0.7);
   // Soft glow so each star flashes rather than just blinking.
+  style.dropShadow = true;
   style.dropShadowColor = "#fff3b0";
   style.dropShadowBlur = 6;
   style.dropShadowDistance = 0;
@@ -1875,7 +2212,7 @@ function spawnOnMap(
       if (!meta) continue;
       if (!sameFloaterMergeLane(meta.color, colorName)) continue;
       if (meta.icon !== icon) continue;
-      if (meta.blastCount != null) continue;
+      if (meta.blastCount != null || meta.tag) continue;
       if (typeof meta.mergeAmount !== "number") continue;
       const age = now - meta.bornAt;
       if (age < 0 || age > mergeWindowMs()) continue;
@@ -1936,6 +2273,8 @@ function addOrphanFloater(
   text.x = meta.followX + meta.jitterX;
   text.y = meta.followY;
   setScale(text, meta.baseScale * meta.qualityScale);
+  // It gets its seat in the next tick; until then it would flash on the raw hit point.
+  if (isSeated()) text.visible = false;
   parent?.addChild?.(text);
   orphanFloaters.add(text);
   ensureOrphanTicker();
@@ -1969,6 +2308,11 @@ function awayFromAttacker(hid: string, packX: number): -1 | 1 | 0 {
   return dx > 0 ? 1 : -1;
 }
 
+/** One arrow is a hit like any other; from the second mob on it is a headline. */
+function blastArgs(color: string | undefined, count: number): DTextArgs {
+  return { color, kind: "blast", scale: count > 1 ? BLAST_HEADLINE_SCALE : undefined };
+}
+
 /** Big `-48,210 ×12` over the pack; later hits of the same blast count it up. */
 function showBlastHeadline(
   g: BlastGroup,
@@ -1981,8 +2325,9 @@ function showBlastHeadline(
   const liveMeta = g.text?.__ecuCombat;
   if (critStyle && g.text && liveMeta && !liveMeta.critStyled) {
     // Total already up without crit chrome (e.g. a non-crit hit drew first): swap it in.
-    g.text.style = combatTextStylePatch(floatTextTint(color), combatTextPrefs().baseSize * textQuality(), true);
+    liveMeta.style = combatTextStylePatch(floatTextTint(color), combatTextPrefs().baseSize * textQuality(), true);
     liveMeta.critStyled = true;
+    refreshFloaterText(g.text, liveMeta.raw ?? "");
   }
   const total = -g.total;
   const live = g.text?.__ecuCombat;
@@ -1991,18 +2336,21 @@ function showBlastHeadline(
     const prev = shownMergeTotal(live, nowMs);
     live.mergeAmount = total;
     live.blastCount = count;
+    live.baseScale = computeBaseScale(live.raw ?? "", color, blastArgs(color, count), { mine });
     startMergeTransition(live, prev, 0, nowMs);
     bringToFront(g.text, BLAST_Z_BOOST);
     return;
   }
   const c = blastCentroid(g);
   if (!c) return;
-  const args: DTextArgs = { color, kind: "blast", scale: BLAST_HEADLINE_SCALE };
+  const args = blastArgs(color, count);
   const icon = combatTextPrefs().healIcons ? g.icon : undefined;
   const text = createFloaterText(formatBlastFloater(total, count), color, args, {
     mine,
     critStyle,
     icon,
+    skill: g.skill,
+    tag: g.tag,
   });
   const meta = text?.__ecuCombat;
   if (!text || !meta) return;
@@ -2020,6 +2368,9 @@ function showBlastHeadline(
   meta.mergeAmount = total;
   meta.blastCount = count;
   meta.critStyled = !!critStyle;
+  meta.critPack = g.critPack;
+  // The label needs the count and crit it only now has.
+  refreshFloaterText(text, meta.raw ?? "");
   // Count up from zero as it lands.
   startMergeTransition(meta, 0, 0, nowMs);
   bringToFront(text, BLAST_Z_BOOST);
@@ -2034,6 +2385,13 @@ function tickOrphans(nowMs: number): void {
     if (applyMotion(text, nowMs)) dead.push(text);
   }
   for (let i = 0; i < dead.length; i++) orphanFloaters.delete(dead[i]!);
+  if (!isSeated() || !orphanFloaters.size) return;
+  const obstacles = nameplateBoxes().concat(feetBoxes);
+  seatFloaters(Array.from(orphanFloaters), obstacles, nowMs, floaterSize);
+  orphanFloaters.forEach((text) => {
+    const meta = text.__ecuCombat;
+    if (meta) placeCritBg(text, meta, text.scale?.x ?? 1);
+  });
 }
 
 function ensureOrphanTicker(): void {
@@ -2337,10 +2695,8 @@ function installCombatTextApi(): void {
     installed: true,
     getPrefs: () => combatTextPrefs(),
     patchPrefs: (partial) => {
-      const next = normalizeCombatTextPrefs({
-        ...combatTextPrefs(),
-        ...partial,
-      });
+      // Onto the stored prefs: a theme's defaults must not become the user's own.
+      const next = normalizeCombatTextPrefs({ ...getSettings().combatText, ...partial });
       patchSettings({ combatText: next });
       return next;
     },

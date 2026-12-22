@@ -3,8 +3,6 @@
  * Tint table ported from Prism `textChrome.floatTextTint`.
  */
 
-import { detectViewportProfile } from "./viewport";
-
 /** Floater life — long enough to read the whole fountain arc. */
 export const FLOAT_TEXT_LIFE_MS = 2000;
 /** Status / burn column — slower read than thrown numbers. */
@@ -63,47 +61,8 @@ export function tintToCssHex(tint: number): string {
   return "#" + hex;
 }
 
-/**
- * Prefer IBM Plex Mono (Prism SCT face) when the browser has it;
- * otherwise fall back to the nameplate mono / pixel face.
- */
-export function resolveCombatTextFontFamily(): string {
-  const faces = [
-    "IBM Plex Mono",
-    "Consolas",
-    "Menlo",
-    "Monaco",
-    "Courier New",
-    "monospace",
-  ];
-  const fonts =
-    typeof document !== "undefined"
-      ? (document as Document & { fonts?: { check?: (f: string) => boolean } })
-          .fonts
-      : undefined;
-  if (fonts && typeof fonts.check === "function") {
-    for (let i = 0; i < faces.length; i++) {
-      const face = faces[i];
-      try {
-        if (fonts.check('14px "' + face + '"') || fonts.check("14px " + face)) {
-          return face;
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-  const profile =
-    typeof window !== "undefined" ? detectViewportProfile() : "desktop";
-  if (profile === "phone") {
-    if (typeof window !== "undefined") {
-      const sz = (window as Window & { SZ?: { font?: string } }).SZ;
-      if (sz && typeof sz.font === "string" && sz.font.trim()) return sz.font;
-    }
-    return "pixel";
-  }
-  return faces[1] || "Consolas";
-}
+/** Sans serif on every device. A list, as `document.fonts.check` says yes to fonts that are not there. */
+const FONT_FAMILY = "Verdana, Roboto, Arial, sans-serif";
 
 export type CombatTextStylePatch = {
   fontFamily: string;
@@ -115,13 +74,11 @@ export type CombatTextStylePatch = {
   stroke: string;
   strokeThickness: number;
   dropShadow: boolean;
-  dropShadowColor: string;
-  dropShadowDistance: number;
-  dropShadowBlur: number;
-  dropShadowAlpha: number;
-  dropShadowAngle: number;
+  dropShadowColor?: string;
+  dropShadowDistance?: number;
+  dropShadowBlur?: number;
+  dropShadowAlpha?: number;
   lineJoin: string;
-  miterLimit?: number;
   fillGradientStops?: number[];
 };
 
@@ -134,45 +91,48 @@ function lightenTint(tint: number, amt: number): number {
   return ch(16) | ch(8) | ch(0);
 }
 
-/** Mix a tint toward black (0…1) — outline in the text's own hue. */
-function darkenTint(tint: number, amt: number): number {
-  const ch = (shift: number) =>
-    Math.round(((tint >> shift) & 0xff) * (1 - amt)) << shift;
-  return ch(16) | ch(8) | ch(0);
+/** One dark outline for every text, in every theme. */
+export const OUTLINE = "#16110d";
+const OUTLINE_WIDTH = 3;
+
+/** Darker fills are mixed toward white up to this, so they stand off the outline. */
+const MIN_LUMA = 130;
+
+/** Dark fills (mp, reflect, grey) mixed toward white until they stand off the outline. */
+export function brighten(color: string): string {
+  const rgb = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+  const luma = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114;
+  // Not a #rrggbb color gives NaN and stays as it is.
+  if (!(luma < MIN_LUMA)) return color;
+  return tintToCssHex(
+    lightenTint(parseInt(color.slice(1), 16), (MIN_LUMA - luma) / (255 - luma)),
+  );
 }
 
-/** Bold floater style for stock AL PIXI.Text (v4/v5 stroke API). */
+/** Bold floater style for stock AL PIXI.Text (v4/v5 stroke API), drawn `quality` times its size. */
 export function combatTextStylePatch(
   tint: number,
   fontSize = 14,
+  quality = 1,
   crit = false,
 ): CombatTextStylePatch {
+  const fill = brighten(tintToCssHex(tint));
   const base = {
-    fontFamily: resolveCombatTextFontFamily(),
+    fontFamily: FONT_FAMILY,
     fontSize,
     fontWeight: "bold",
-    fill: tintToCssHex(tint),
+    fill,
     align: "center",
-    stroke: tintToCssHex(darkenTint(tint, 0.35)),
-    strokeThickness: 3,
+    stroke: OUTLINE,
+    strokeThickness: OUTLINE_WIDTH * quality,
     lineJoin: "round",
-    dropShadow: true,
-    dropShadowColor: tintToCssHex(darkenTint(tint, 0.5)),
-    dropShadowDistance: 1,
-    dropShadowBlur: 0,
-    dropShadowAlpha: 0.9,
-    dropShadowAngle: Math.PI / 2,
+    dropShadow: false,
   };
   if (!crit) return base;
-  // Crit: thicker mitered stroke (sharp corners) + light-top gradient fill.
+  // Crit: light-top gradient fill.
   return {
     ...base,
-    fill: [tintToCssHex(lightenTint(tint, 0.55)), tintToCssHex(tint)],
+    fill: [brighten(tintToCssHex(lightenTint(tint, 0.55))), fill],
     fillGradientStops: [0.15, 0.75],
-    stroke: tintToCssHex(darkenTint(tint, 0.4)),
-    strokeThickness: 5,
-    lineJoin: "miter",
-    miterLimit: 10,
-    dropShadowDistance: 2,
   };
 }

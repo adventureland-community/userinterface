@@ -74,6 +74,7 @@ describe("floatAlpha", () => {
     assert.equal(floatAlpha(FLOAT_FADE_START - 0.01), 1);
     assert.ok(floatAlpha(0.9) < 1);
     assert.equal(floatAlpha(1), 0);
+    assert.equal(floatAlpha(1, 1), 1, "no fade-out");
   });
 });
 

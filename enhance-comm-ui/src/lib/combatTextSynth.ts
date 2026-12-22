@@ -22,6 +22,8 @@ export type HitLike = {
   pid?: unknown;
   /** Explosion / blast secondary target. */
   splash?: unknown;
+  /** Crit multiplier when the hit crit. */
+  crit?: unknown;
   mp_damage?: unknown;
   /** Aether Shield MP restore on the hit target. */
   mp_restored?: unknown;
@@ -38,10 +40,12 @@ export type HitLike = {
  * Server gives every attack (each 3shot/5shot arrow included) its own `pid`, and
  * explosion/blast splash reuses it — so one pid across 2+ targets is one AoE.
  * No pid: fall back to the attacker for `aoe` / `cleave` packets.
+ * `volley` says the hit is one of a cast's projectiles (5-Shot): those share one pack,
+ * apart from the explosions each may set off.
  */
 export function aoePackKey(
   data: HitLike | null | undefined,
-  opts: { cleave: boolean; splash: boolean } = { cleave: true, splash: true },
+  opts: { cleave: boolean; splash: boolean; volley?: boolean } = { cleave: true, splash: true },
 ): string | null {
   if (!data || data.hid == null || data.hid === "") return null;
   const cleave = !!data.aoe || String(data.source ?? "") === "cleave";
@@ -50,6 +54,7 @@ export function aoePackKey(
   const hid = String(data.hid);
   // Server runs cleave / shadowstrike as one attack per mob (own pid each), so key by attacker.
   if (cleave) return hid;
+  if (opts.volley && !data.splash) return hid + ":" + String(data.source);
   // A primary hit with packing off for its splash stays alone in its pid group → no pack.
   return data.pid != null && data.pid !== "" ? hid + ":" + String(data.pid) : null;
 }

@@ -3,11 +3,19 @@
  * Persistence is vizSettings; this pane is checkboxes + tags only.
  */
 
+import { getG } from "../../../host/al";
 import { e, getReact } from "../../../host/react";
+import {
+  conditionDisplayName,
+  isConditionDebuff,
+  isConditionShownByClient,
+} from "../../../lib/gameIcon";
 import { getSettings, patchSettings } from "../../../lib/settings";
 import {
   COMBAT_TEXT_PREFS_CURRENT,
   COMBAT_TEXT_PREFS_QUIET_FARM,
+  type CombatTextCrowdMode,
+  type CombatTextMotion,
   type CombatTextPrefs,
 } from "../../../lib/combatTextSettings";
 import {
@@ -80,8 +88,8 @@ function combatTextMatches(query: string): boolean {
   if (!q) return true;
   return (
     "combat text damage floater floating sct hit numbers " +
-    "base size alpha off-target crits small hits merge heal mp nameplatesct " +
-    "aoe combine cleave splash explosion blast motion diagonal pinned burn sparkles effect debuff stun poison class color backdrop"
+    "base size alpha opacity fade transparent off-target crits small hits merge heal mp nameplatesct " +
+    "aoe farm crowd clump mtype radius combine cleave splash explosion volley 5shot skill names blast motion animation fountain spot diagonal pinned burn sparkles effect debuff stun poison freeze penalty cooldown hide callouts class color backdrop"
   ).includes(q);
 }
 
@@ -93,10 +101,12 @@ function patchCombatText(
   partial: Partial<CombatTextPrefs>,
   bump: () => void,
 ): void {
+  const prefs = combatTextPrefs();
   patchSettings({
     combatText: {
-      ...combatTextPrefs(),
+      ...prefs,
       ...partial,
+      edited: [...new Set([...prefs.edited, ...Object.keys(partial)])],
     },
   });
   bump();
@@ -141,10 +151,101 @@ function combatTextNumberRow(
   );
 }
 
+const MOTION_LABELS: Record<CombatTextMotion, string> = {
+  fountain: "Fountain",
+  seated: "Own spot",
+};
+
+const CROWD_MODE_LABELS: Record<CombatTextCrowdMode, string> = {
+  off: "Off",
+  clump: "Clump",
+  mtype: "By mob type",
+};
+
+/** A button per debuff of the game, on while combat text shows it. */
+function debuffsRow(ct: CombatTextPrefs, bump: () => void): any {
+  const debuffs = Object.keys(getG()?.conditions ?? {})
+    // Burn has a setting of its own.
+    .filter((id) => id !== "burned" && isConditionDebuff(id))
+    .map((id) => ({
+      id,
+      name: conditionDisplayName(id),
+      isShown: ct.debuffs[id] ?? isConditionShownByClient(id),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return e(
+    "div",
+    { key: "ct-debuffs", className: "ecu-settings-row", style: { display: "block" } },
+    e(
+      "div",
+      { className: "ecu-settings-row-copy" },
+      e("span", { className: "ecu-settings-row-label" }, "Debuffs to show"),
+      e(
+        "span",
+        { className: "ecu-settings-help" },
+        "Click to show or hide one in combat text. Until you do, those the game itself hides are off, like Penalty Cooldown.",
+      ),
+    ),
+    e(
+      "div",
+      {
+        className: "ecu-settings-seg",
+        role: "group",
+        "aria-label": "Debuffs to show",
+        style: { flexWrap: "wrap", gap: "4px", marginTop: "6px", padding: "4px" },
+      },
+      ...debuffs.map(({ id, name, isShown }) =>
+        e(
+          "button",
+          {
+            key: id,
+            type: "button",
+            className: isShown ? "is-on" : "",
+            "aria-pressed": isShown ? "true" : "false",
+            onClick: () => patchCombatText({ debuffs: { ...ct.debuffs, [id]: !isShown } }, bump),
+          },
+          name,
+        ),
+      ),
+    ),
+  );
+}
+
 function renderCombatTextKnobRows(bump: () => void): any[] {
   const ct = combatTextPrefs();
   const rows: any[] = [
     settingsSection("Combat text"),
+    e(
+      "div",
+      { key: "ct-motion", className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Number motion"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Fountain = numbers pop up, arc aside, and fall. Own spot = each takes a free spot near its target and rises slowly, so none overlap.",
+        ),
+      ),
+      e(
+        "div",
+        { className: "ecu-settings-seg", role: "group", "aria-label": "Number motion" },
+        ...Object.entries(MOTION_LABELS).map(([motion, label]) =>
+          e(
+            "button",
+            {
+              key: motion,
+              type: "button",
+              className: ct.motion === motion ? "is-on" : "",
+              "aria-pressed": ct.motion === motion ? "true" : "false",
+              onClick: () => patchCombatText({ motion: motion as CombatTextMotion }, bump),
+            },
+            label,
+          ),
+        ),
+      ),
+    ),
     combatTextNumberRow("ct-base-size", "Base size", ct.baseSize, {
       min: 8,
       max: 28,
@@ -152,12 +253,19 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       help: "NameplateSCT formatting.size — PIXI font size before quality.",
       onChange: (n) => patchCombatText({ baseSize: n }, bump),
     }),
-    combatTextNumberRow("ct-alpha", "Alpha", ct.alpha, {
+    combatTextNumberRow("ct-alpha", "Opacity", ct.alpha, {
       min: 0.2,
       max: 1,
       step: 0.05,
-      help: "Global floater opacity.",
+      help: "How solid the text is. 1 = fully solid.",
       onChange: (n) => patchCombatText({ alpha: n }, bump),
+    }),
+    combatTextNumberRow("ct-fade", "Fade-out", ct.fadeShare, {
+      min: 0,
+      max: 0.9,
+      step: 0.04,
+      help: "Share of its time on screen a text spends fading away. 0 = solid until it is gone.",
+      onChange: (n) => patchCombatText({ fadeShare: n }, bump),
     }),
     settingsCheckboxRow(
       "ct-off-target",
@@ -240,14 +348,13 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       help: "Rapid same-target hits collapse into one floater.",
       onChange: (n) => patchCombatText({ mergeWindowMs: n }, bump),
     }),
+    settingsSection("AoE skills"),
     settingsCheckboxRow(
-      "ct-clump-merge",
-      "Clump merge",
-      ct.clumpMerge === true,
-      (next) => patchCombatText({ clumpMerge: next }, bump),
-      {
-        help: "Opt-in: also merge hits on same-tile neighbours (~16px). Off = per-mob floaters with fountain spread only.",
-      },
+      "ct-skill-names",
+      "Skill names",
+      ct.skillNames,
+      (next) => patchCombatText({ skillNames: next }, bump),
+      { help: "CLEAVE!, STAB!, and others over their numbers. Off = just the icon." },
     ),
     e(
       "div",
@@ -255,16 +362,16 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       e(
         "div",
         { className: "ecu-settings-row-copy" },
-        e("span", { className: "ecu-settings-row-label" }, "AoE blasts"),
+        e("span", { className: "ecu-settings-row-label" }, "AoE skill packing"),
         e(
           "span",
           { className: "ecu-settings-help" },
-          "Compact = one pack total (2X behind it on crit). Explicit = every mob's number, no total.",
+          "Compact = one total per cast, with the number of mobs hit (2X behind it on crit). Explicit = every mob's number, no total.",
         ),
       ),
       e(
         "div",
-        { className: "ecu-settings-seg", role: "group", "aria-label": "AoE blasts" },
+        { className: "ecu-settings-seg", role: "group", "aria-label": "AoE skill packing" },
         ...(["compact", "explicit"] as const).map((mode) => {
           const on = (ct.blastMode ?? "compact") === mode;
           return e(
@@ -294,9 +401,23 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
             "Combine explosion / blast splash",
             ct.packSplash !== false,
             (next) => patchCombatText({ packSplash: next }, bump),
-            { help: "One total per attack — each 3shot / 5shot arrow gets its own." },
+            { help: "One total per attack." },
           ),
-          e(
+          settingsCheckboxRow(
+            "ct-pack-volley",
+            "Combine 3-Shot / 5-Shot / Fan of Knives",
+            ct.packVolley !== false,
+            (next) => patchCombatText({ packVolley: next }, bump),
+            { help: "One total per cast, counted up as it lands. Off = every arrow's own number." },
+          ),
+          settingsCheckboxRow(
+            "ct-split-crit-packs",
+            "Split crit totals in cleave / volley",
+            ct.splitCritPacks === true,
+            (next) => patchCombatText({ splitCritPacks: next }, bump),
+            { help: "Keep crit hits in their own pack total apart from non-crit hits." },
+          ),
+          ct.motion === "fountain" && e(
             "div",
             { key: "ct-blast-motion", className: "ecu-settings-row" },
             e(
@@ -338,11 +459,88 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
             min: 2,
             max: 5,
             step: 1,
-            help: "Mobs one attack must hit before it becomes a total.",
+            help: "Mobs one AoE skill cast must hit before it becomes a total.",
             onChange: (n) => patchCombatText({ packMinTargets: n }, bump),
           }),
         ]
       : []),
+    settingsSection("AoE farm / crowd clutter"),
+    e(
+      "div",
+      { key: "ct-crowd-mode", className: "ecu-settings-row" },
+      e(
+        "div",
+        { className: "ecu-settings-row-copy" },
+        e("span", { className: "ecu-settings-row-label" }, "Crowd grouping"),
+        e(
+          "span",
+          { className: "ecu-settings-help" },
+          "Reduce clutter in big farms by folding plain monster hits together (skills keep their own numbers). Clump = nearby mobs within radius. By mob type = same monster type.",
+        ),
+      ),
+      e(
+        "div",
+        { className: "ecu-settings-seg", role: "group", "aria-label": "Crowd grouping" },
+        ...(["off", "clump", "mtype"] as const).map((mode) => {
+          const on = (ct.crowdMode ?? "off") === mode;
+          return e(
+            "button",
+            {
+              key: "crowd-" + mode,
+              type: "button",
+              className: on ? "is-on" : "",
+              "aria-pressed": on ? "true" : "false",
+              onClick: () =>
+                patchCombatText(
+                  { crowdMode: mode, clumpMerge: mode === "clump" },
+                  bump,
+                ),
+            },
+            CROWD_MODE_LABELS[mode],
+          );
+        }),
+      ),
+    ),
+    ...((ct.crowdMode ?? "off") !== "off"
+      ? [
+          combatTextNumberRow(
+            "ct-crowd-radius",
+            ct.crowdMode === "mtype" ? "Crowd radius (px, 0 = all)" : "Crowd radius (px)",
+            ct.crowdRadius ?? 48,
+            {
+              min: ct.crowdMode === "mtype" ? 0 : 16,
+              max: 320,
+              step: 8,
+              help:
+                ct.crowdMode === "mtype"
+                  ? "World distance to group same-type mobs. 0 groups all mobs of that type on screen."
+                  : "World distance for folding stacked/nearby monster hits together.",
+              onChange: (n) => patchCombatText({ crowdRadius: n }, bump),
+            },
+          ),
+          combatTextNumberRow(
+            "ct-crowd-min-mobs",
+            "Activate from (mobs)",
+            ct.crowdMinMobs ?? 4,
+            {
+              min: 2,
+              max: 20,
+              step: 1,
+              help: "Minimum matching monsters in range before crowd grouping kicks in.",
+              onChange: (n) => patchCombatText({ crowdMinMobs: n }, bump),
+            },
+          ),
+        ]
+      : []),
+    settingsCheckboxRow(
+      "ct-merge-callouts",
+      "Merge callouts",
+      ct.mergeCallouts,
+      (next) => patchCombatText({ mergeCallouts: next }, bump),
+      {
+        help: "The same word on targets close together becomes one, as in FREEZE! ×7. The watched character keeps its own.",
+      },
+    ),
     settingsCheckboxRow(
       "ct-class-colors",
       "Class-colored damage",
@@ -371,12 +569,13 @@ function renderCombatTextKnobRows(bump: () => void): any[] {
       (next) => patchCombatText({ effectIcons: next }, bump),
       { help: "Debuffs (stun, poison, …) pop their name once, then sit as an icon under the feet until they wear off." },
     ),
+    ct.effectIcons !== false && debuffsRow(ct, bump),
     settingsCheckboxRow(
       "ct-heal-icons",
       "Icons + heal sparkles",
       ct.healIcons !== false,
       (next) => patchCombatText({ healIcons: next }, bump),
-      { help: "Heal source icons and sparkles, plus 🪓 cleave / 🗡️ shadowstrike / 💥 splash on AoE totals." },
+      { help: "The game's icons of skills, heals, and potions before their numbers, and sparkles on heals." },
     ),
     settingsCheckboxRow(
       "ct-show-dmg",
