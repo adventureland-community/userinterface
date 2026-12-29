@@ -19,16 +19,18 @@ import {
   farmMtypeRow,
   farmTopDrop,
   getFarmStats,
+  recordPurse,
   resetFarmSession,
   type FarmStats,
 } from "../../kpi/farmSession";
+import { startPurseSampler } from "../../host/purseSampler";
 import { getKillRateSeries } from "../../kpi/sessionKills";
 import { ensureFarmPanelCss } from "./farmPanelCss";
 
 type FarmTab = "overview" | "kills" | "gold" | "loot";
 
 function fmtCompact(n: number): string {
-  if (n >= 999_500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}m`;
+  if (n >= 999_500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
   if (n >= 1000) {
     const k = n / 1000;
     const fixed = k >= 100 ? k.toFixed(0) : k.toFixed(1);
@@ -161,6 +163,7 @@ export function FarmPanel(): any {
     const id = window.setInterval(() => bump((n: number) => n + 1), 1000);
     return () => window.clearInterval(id);
   }, []);
+  React.useEffect(() => startPurseSampler(recordPurse), []);
   const settings = loadSettings();
   const grow = (settings.farmGlanceGrow || "right") as FarmGlanceGrow;
   const cols = settings.farmGlanceCols || 2;
@@ -173,12 +176,7 @@ export function FarmPanel(): any {
   const shown = nearby.slice(0, cap);
   const overflow = nearby.length - shown.length;
 
-  const goldLabel =
-    stats.goldGained > 0
-      ? fmtCompact(stats.goldGained)
-      : stats.goldPerMinute != null
-        ? fmtCompact(stats.goldPerMinute)
-        : "0";
+  const goldLabel = `${fmtCompact(stats.goldGained)} g`;
   const goldRate =
     stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "—";
 
@@ -269,7 +267,7 @@ export function FarmPanel(): any {
     e(
       "span",
       { className: "ecu-farm__gold-v" },
-      `${goldLabel}g `,
+      `${goldLabel} `,
       e("span", { className: "u" }, `${goldRate}/m`),
     ),
     sparkSvg(stats.goldSeries),
@@ -426,7 +424,7 @@ export function FarmPanel(): any {
             : "kills",
         ),
         kpi(
-          `${fmtCompact(stats.goldGained)}g`,
+          goldLabel,
           stats.goldPerMinute != null
             ? `gold · ${fmtCompact(stats.goldPerMinute)}/min`
             : "gold",
@@ -437,7 +435,7 @@ export function FarmPanel(): any {
           "loot /min",
         ),
         kpi(
-          stats.goldPerKill != null ? stats.goldPerKill.toFixed(1) : "—",
+          stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "—",
           "gold / kill",
         ),
       ),
@@ -577,7 +575,7 @@ export function FarmPanel(): any {
       e(
         "div",
         { className: "ecu-farm__kpi-row" },
-        kpi(`${fmtCompact(stats.goldGained)}g`, "session", "gold"),
+        kpi(goldLabel, "session", "gold"),
         kpi(
           stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "—",
           "/min",
@@ -589,7 +587,7 @@ export function FarmPanel(): any {
           "mute",
         ),
         kpi(
-          stats.goldPerKill != null ? stats.goldPerKill.toFixed(1) : "—",
+          stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "—",
           "g/kill",
         ),
       ),
@@ -603,7 +601,7 @@ export function FarmPanel(): any {
         : e(
             "div",
             { className: "ecu-farm__sub", style: PIXEL_TEXT },
-            "Gold spark fills as the watched purse moves.",
+            "Needs two looks at your fighters' purses, 20 seconds apart.",
           ),
     );
   } else {
@@ -648,11 +646,8 @@ export function FarmPanel(): any {
                       e(
                         "span",
                         { className: "ecu-farm__loot-meta" },
-                        e(
-                          "span",
-                          null,
-                          `${itemDisplayName(row.name) || row.name} · ×${row.q}`,
-                        ),
+                        e("span", null, itemDisplayName(row.name) || row.name),
+                        e("span", { className: "u" }, `×${row.q}`),
                       ),
                     ),
                   ),

@@ -279,6 +279,18 @@ describe("kill rates", () => {
     assert.equal(Math.round(stats.killsPerDay || 0), 1440);
   });
 
+  it("is no downtime while a pack takes long to die", () => {
+    kill("1");
+    draw(monster("2", "Me"));
+    for (let i = 0; i < 30; i++) {
+      hit("Me", "2");
+      tick(1_000);
+    }
+    assert.equal(getFarmStats().downtimePct, 0);
+    for (let i = 0; i < 38; i++) tick(1_000);
+    assert.equal(getFarmStats().downtimePct, 46);
+  });
+
   it("starts over when another character is observed", () => {
     kill("1");
     observe("Other");

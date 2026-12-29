@@ -1188,7 +1188,6 @@ var EnhanceCommUI = (() => {
   var actionCh = createChannel();
   var evalCh = createChannel();
   var gameResponseCh = createChannel();
-  var lootCh = createChannel();
   var uiCh = createChannel();
   var entitiesCh = createChannel();
   var lastSocket = null;
@@ -1279,30 +1278,6 @@ var EnhanceCommUI = (() => {
     if (!response) return;
     gameResponseCh.emit({ response, at: Date.now(), raw: data });
   }
-  function onLoot(data) {
-    if (!data) return;
-    const itemsIn = Array.isArray(data.items) ? data.items : [];
-    const items = [];
-    for (let i = 0; i < itemsIn.length; i++) {
-      const it = itemsIn[i];
-      if (!it || it.name == null) continue;
-      items.push({
-        name: String(it.name),
-        q: typeof it.q === "number" && it.q > 0 ? it.q : 1,
-        level: typeof it.level === "number" ? it.level : void 0,
-        looter: it.looter != null ? String(it.looter) : null
-      });
-    }
-    lootCh.emit({
-      id: data.id != null ? String(data.id) : void 0,
-      opener: data.opener != null ? String(data.opener) : void 0,
-      gold: typeof data.gold === "number" ? data.gold : 0,
-      party: !!data.party,
-      items,
-      at: Date.now(),
-      raw: data
-    });
-  }
   function hintString(v) {
     if (v == null || v === "") return void 0;
     return String(v);
@@ -1377,7 +1352,6 @@ var EnhanceCommUI = (() => {
     socket.on("action", onAction);
     socket.on("eval", onEval);
     socket.on("game_response", onGameResponse);
-    socket.on("loot", onLoot);
     socket.on("ui", onUi);
     socket.on("entities", onEntities);
     socket.on("chat_log", onChatLog);
@@ -1392,7 +1366,6 @@ var EnhanceCommUI = (() => {
   var onActionSubscribe = actionCh.subscribe;
   var onEvalSubscribe = evalCh.subscribe;
   var onGameResponseSubscribe = gameResponseCh.subscribe;
-  var onLootSubscribe = lootCh.subscribe;
   var onUiSubscribe = uiCh.subscribe;
   var onEntitiesSubscribe = entitiesCh.subscribe;
   function startSocketHub() {
@@ -9763,8 +9736,18 @@ ${fightHoverTip(src)}`
       ],
       items: [
         {
+          label: "Farm gold and loot work",
+          detail: "They stayed empty, because viewers are never told about opened chests. Farm now compares your own fighters' purses and bags every 20 seconds.",
+          kind: "fix"
+        },
+        {
           label: "Rates from the session start",
           detail: "Rates run from when you start observing or press Reset, so the first kills no longer show a huge rate.",
+          kind: "fix"
+        },
+        {
+          label: "Downtime only when idle",
+          detail: "A long fight no longer counts as downtime just because nothing died yet.",
           kind: "fix"
         },
         {
@@ -15329,6 +15312,7 @@ ${fightHoverTip(src)}`
   var totalKills = 0;
   var sessionStartedAt = 0;
   var firstKillAt = 0;
+  var lastHitAt = 0;
   var sessionId = 0;
   var trackingId;
   var trackingName = "";
@@ -15430,6 +15414,7 @@ ${fightHoverTip(src)}`
     if (!ev.target || !ev.actor) return;
     if (ev.kill || ev.damage && ev.damage > 0) {
       noteHit(ev.target, ev.actor, ev.at, !!ev.kill);
+      if (creditedPartyKey(ev.actor)) lastHitAt = ev.at;
     }
     if (ev.dreturn) noteHit(ev.actor, ev.target, ev.at, false);
   }
@@ -15567,6 +15552,9 @@ ${fightHoverTip(src)}`
     clearCounts();
     hitsByMonster.clear();
     countedDeaths.clear();
+  }
+  function getLastHitAt() {
+    return lastHitAt;
   }
   function getKillSessionId() {
     return sessionId;
@@ -15732,15 +15720,15 @@ ${fightHoverTip(src)}`
 
   // src/kpi/farmSession.ts
   var GOLD_SERIES_MAX = 24;
-  var GOLD_SAMPLE_MS = 5e3;
+  var GOLD_SERIES_MS = 2e4;
+  var PURSE_GAP_MS = 18e4;
   var goldGained = 0;
-  var lastGoldSample = null;
-  var lastGoldAt = 0;
+  var purses = {};
+  var goldSeriesAt = 0;
   var goldSeries = [];
   var lootByName = {};
   var lootByMtype = {};
   var lootStartedAt = 0;
-  var unsubLoot = null;
   var combatAt = 0;
   var idleMs = 0;
   var lastTickAt = 0;
@@ -15748,8 +15736,8 @@ ${fightHoverTip(src)}`
   var killSessionId = 0;
   function clearFarm() {
     goldGained = 0;
-    lastGoldSample = null;
-    lastGoldAt = 0;
+    purses = {};
+    goldSeriesAt = 0;
     goldSeries = [];
     lootByName = {};
     lootByMtype = {};
@@ -15769,29 +15757,51 @@ ${fightHoverTip(src)}`
     prev.lastAt = at;
     if (level != null) prev.level = level;
   }
-  function sampleGold(now) {
-    const obs = getObserving();
-    if (!obs || typeof obs.gold !== "number") return;
-    const g = obs.gold;
-    if (lastGoldSample == null) {
-      lastGoldSample = g;
-      lastGoldAt = now;
+  function countItems(snapshot) {
+    var _a, _b;
+    const defs = ((_a = window.G) == null ? void 0 : _a.items) || {};
+    const counts = {};
+    const all = [...snapshot.items, ...Object.values(snapshot.slots)];
+    for (const it of all) {
+      if (!(it == null ? void 0 : it.name) || ((_b = defs[it.name]) == null ? void 0 : _b.type) === "pot") continue;
+      counts[it.name] = (counts[it.name] || 0) + (it.q || 1);
+    }
+    return counts;
+  }
+  function recordPurse(snapshot) {
+    const { name, gold, at } = snapshot;
+    const counts = countItems(snapshot);
+    const prev = purses[name];
+    const next = {
+      at,
+      gold,
+      counts,
+      measuredMs: (prev == null ? void 0 : prev.measuredMs) || 0,
+      rate: (prev == null ? void 0 : prev.rate) || 0
+    };
+    purses[name] = next;
+    if (!prev || at <= prev.at || at - prev.at > PURSE_GAP_MS || gold < prev.gold) {
       return;
     }
-    if (now - lastGoldAt < GOLD_SAMPLE_MS) return;
-    const delta = g - lastGoldSample;
-    lastGoldSample = g;
-    const elapsedMin = Math.max(now - lastGoldAt, GOLD_SAMPLE_MS) / 6e4;
-    lastGoldAt = now;
-    if (delta > 0) {
-      goldGained += delta;
-      const rate = delta / elapsedMin;
-      goldSeries = goldSeries.concat([rate]);
-      while (goldSeries.length > GOLD_SERIES_MAX) goldSeries.shift();
-    } else if (goldSeries.length) {
-      goldSeries = goldSeries.concat([goldSeries[goldSeries.length - 1] * 0.85]);
-      while (goldSeries.length > GOLD_SERIES_MAX) goldSeries.shift();
+    const ms = at - prev.at;
+    goldGained += gold - prev.gold;
+    next.measuredMs += ms;
+    next.rate = (gold - prev.gold) / ms * 6e4;
+    const items = [];
+    for (const item in counts) {
+      const q = counts[item] - (prev.counts[item] || 0);
+      if (q > 0) items.push({ name: item, q });
     }
+    if (items.length) ingestFarmLoot({ items, at });
+    if (at - goldSeriesAt < GOLD_SERIES_MS) return;
+    let rate = 0;
+    for (const other in purses) {
+      if (at - purses[other].at > 3 * GOLD_SERIES_MS) continue;
+      if (!purses[other].measuredMs) return;
+      rate += purses[other].rate;
+    }
+    goldSeriesAt = at;
+    goldSeries = goldSeries.concat([rate]).slice(-GOLD_SERIES_MAX);
   }
   function ingestFarmLoot(ev) {
     if (!lootStartedAt) lootStartedAt = ev.at;
@@ -15804,11 +15814,8 @@ ${fightHoverTip(src)}`
         bumpLootBucket(lootByMtype[mtype], it.name, it.q, it.level, ev.at);
       }
     }
-    if (ev.gold > 0 || ev.items.length) {
-      combatAt = ev.at;
-    }
   }
-  function topDropFromBag(bag, started2, now) {
+  function topDropFromBag(bag, measuredMs) {
     if (!bag) return void 0;
     const names = Object.keys(bag);
     if (!names.length) return void 0;
@@ -15822,12 +15829,11 @@ ${fightHoverTip(src)}`
         best = row3;
       }
     }
-    const span = Math.max(now - (best.firstAt || started2 || now), 1e3) / 1e3;
     return {
       name: bestName,
       q: best.q,
       level: best.level,
-      perMin: best.q > 0 ? best.q / span * 60 : null
+      perMin: measuredMs ? best.q / measuredMs * 6e4 : null
     };
   }
   function updateFarmContext(entities) {
@@ -15837,7 +15843,7 @@ ${fightHoverTip(src)}`
       killSessionId = getKillSessionId();
       clearFarm();
     }
-    sampleGold(now);
+    combatAt = Math.max(combatAt, getLastHitAt());
     const kills = getStats().total;
     if (kills > lastKillTotal) {
       combatAt = now;
@@ -15852,15 +15858,7 @@ ${fightHoverTip(src)}`
     lastTickAt = now;
   }
   function startFarmSession() {
-    const stopKills = startSessionKills();
-    if (!unsubLoot) unsubLoot = onLootSubscribe(ingestFarmLoot);
-    return () => {
-      stopKills();
-      if (unsubLoot) {
-        unsubLoot();
-        unsubLoot = null;
-      }
-    };
+    return startSessionKills();
   }
   function resetFarmSession() {
     resetKillSession();
@@ -15870,16 +15868,12 @@ ${fightHoverTip(src)}`
     const kills = getStats();
     const now = Date.now();
     const started2 = kills.sessionStartedAt || lootStartedAt;
-    let goldPerMinute = null;
-    let goldPerHour = null;
-    if (started2 && goldGained > 0) {
-      const elapsedSec = Math.max(now - started2, 1e3) / 1e3;
-      goldPerMinute = goldGained / elapsedSec * 60;
-      goldPerHour = goldPerMinute * 60;
-    } else if (goldSeries.length) {
-      goldPerMinute = goldSeries[goldSeries.length - 1];
-      goldPerHour = goldPerMinute * 60;
+    let measuredMs = 0;
+    for (const name in purses) {
+      measuredMs = Math.max(measuredMs, purses[name].measuredMs);
     }
+    const goldPerMinute = measuredMs ? goldGained / measuredMs * 6e4 : null;
+    const goldPerHour = goldPerMinute != null ? goldPerMinute * 60 : null;
     const loot = [];
     const names = Object.keys(lootByName);
     let lootTotal = 0;
@@ -15887,23 +15881,18 @@ ${fightHoverTip(src)}`
       const name = names[i];
       const row3 = lootByName[name];
       lootTotal += row3.q;
-      const span = Math.max(now - (row3.firstAt || started2 || now), 1e3) / 1e3;
       loot.push({
         name,
         q: row3.q,
         level: row3.level,
-        perMin: row3.q > 0 ? row3.q / span * 60 : null,
+        perMin: measuredMs ? row3.q / measuredMs * 6e4 : null,
         firstAt: row3.firstAt,
         lastAt: row3.lastAt
       });
     }
     loot.sort((a, b) => b.q - a.q);
-    let lootPerMinute = null;
-    if (started2 && lootTotal > 0) {
-      const elapsedSec = Math.max(now - started2, 1e3) / 1e3;
-      lootPerMinute = lootTotal / elapsedSec * 60;
-    }
-    const goldPerKill = kills.total > 0 && goldGained > 0 ? goldGained / kills.total : null;
+    const lootPerMinute = measuredMs ? lootTotal / measuredMs * 6e4 : null;
+    const goldPerKill = goldPerMinute && kills.killsPerMinute ? goldPerMinute / kills.killsPerMinute : null;
     let downtimePct = null;
     const fighting = kills.firstKillAt || lootStartedAt;
     if (fighting && lastTickAt) {
@@ -15938,7 +15927,7 @@ ${fightHoverTip(src)}`
     const mtypes = Object.keys(lootByMtype);
     for (let i = 0; i < mtypes.length; i++) {
       const mt = mtypes[i];
-      const top = topDropFromBag(lootByMtype[mt], started2, now);
+      const top = topDropFromBag(lootByMtype[mt], measuredMs);
       if (top) topDropByMtype[mt] = top;
     }
     return {
@@ -15965,7 +15954,6 @@ ${fightHoverTip(src)}`
     return stats.topDropByMtype[mtype];
   }
   function seedFarmPreviewDemo() {
-    var _a;
     const w = window;
     if (!w.__ecuOverlayPreview) return;
     clearFarm();
@@ -15973,8 +15961,9 @@ ${fightHoverTip(src)}`
     const now = Date.now();
     lootStartedAt = now - 11 * 6e4;
     goldGained = 32840;
-    lastGoldSample = typeof ((_a = w.observing) == null ? void 0 : _a.gold) === "number" ? w.observing.gold : 1e5;
-    lastGoldAt = now;
+    purses = {
+      preview: { at: now, gold: 0, counts: {}, measuredMs: 12 * 6e4, rate: 0 }
+    };
     goldSeries = [
       1200,
       1450,
@@ -16006,8 +15995,6 @@ ${fightHoverTip(src)}`
       const mt = kills.byMtype[i].mtype;
       noteRecentKillMtypeForPreview(mt, now - 3e4 - i * 1e3);
       ingestFarmLoot({
-        gold: 0,
-        party: true,
         at: now - 9e4 + i * 1e3,
         fromMtype: mt,
         items: [dropPairs[i]]
@@ -16015,8 +16002,6 @@ ${fightHoverTip(src)}`
     }
     if (kills.byMtype.length < dropPairs.length) {
       ingestFarmLoot({
-        gold: 0,
-        party: true,
         at: now - 8e4,
         items: dropPairs.slice(kills.byMtype.length)
       });
@@ -41066,7 +41051,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.1" : "unknown";
-    const builtAt = true ? "2026-12-29T06:09:11.794Z" : "unknown";
+    const builtAt = true ? "2026-12-29T06:42:41.912Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -84578,6 +84563,87 @@ ${ESTIMATE_HINT}`,
     );
   }
 
+  // src/host/purseSampler.ts
+  var EVERY_MS = 2e4;
+  var RETRY_MS = 6e4;
+  var TIMEOUT_MS2 = 1e4;
+  var nextAt = /* @__PURE__ */ new Map();
+  function purseTargets() {
+    var _a;
+    const observing = getObserving();
+    const own = ((_a = window.X) == null ? void 0 : _a.characters) || [];
+    const watched = own.find((ch) => ch.name === (observing == null ? void 0 : observing.name) && ch.secret);
+    if (!observing || !watched) return [];
+    const entities = getEntitiesRecord();
+    const party = observing.party;
+    const fighters = own.filter(
+      (ch) => {
+        var _a2;
+        return ch.secret && ch.type !== "merchant" && ch.server === watched.server && (ch === watched || !!party && ((_a2 = entities[ch.name]) == null ? void 0 : _a2.party) === party);
+      }
+    );
+    return fighters.length ? fighters : [watched];
+  }
+  function readPurse(target, done) {
+    const w = window;
+    const socket = w.io(w.server_address, {
+      path: w.server_path,
+      secure: location.protocol === "https:",
+      transports: ["websocket"],
+      query: `map_protocol=1&entity_delta=1&no_graphics=1&desktop=&secret=${target.secret}`,
+      forceNew: true,
+      reconnection: false
+    });
+    let open = true;
+    const close = (snapshot) => {
+      if (!open) return;
+      open = false;
+      window.clearTimeout(timer);
+      socket.disconnect();
+      done(snapshot);
+    };
+    const timer = window.setTimeout(() => close(null), TIMEOUT_MS2);
+    socket.on("connect_error", () => close(null));
+    socket.on("disconnect", () => close(null));
+    socket.on("welcome", (data) => {
+      const ch = data == null ? void 0 : data.character;
+      close(
+        ch && ch.name === target.name && typeof ch.gold === "number" ? {
+          name: ch.name,
+          gold: ch.gold,
+          items: ch.items || [],
+          slots: ch.slots || {},
+          at: Date.now()
+        } : null
+      );
+    });
+    return () => close(null);
+  }
+  function startPurseSampler(onSnapshot) {
+    let cancel = null;
+    let stopped = false;
+    const tick3 = () => {
+      if (cancel || typeof window.io !== "function") return;
+      const now = Date.now();
+      const target = purseTargets().filter((ch) => (nextAt.get(ch.name) || 0) <= now).sort((a, b) => (nextAt.get(a.name) || 0) - (nextAt.get(b.name) || 0))[0];
+      if (!target) return;
+      nextAt.set(target.name, now + RETRY_MS);
+      cancel = readPurse(target, (snapshot) => {
+        cancel = null;
+        if (!snapshot || stopped) return;
+        nextAt.set(snapshot.name, now + EVERY_MS);
+        onSnapshot(snapshot);
+      });
+    };
+    const timer = window.setInterval(tick3, 1e3);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      cancel == null ? void 0 : cancel();
+      nextAt.clear();
+    };
+  }
+
   // src/ui/frames/farmPanelCss.ts
   var STYLE_ID11 = "ecu-farm-panel-css";
   var FARM_PANEL_CSS = `
@@ -85033,7 +85099,7 @@ ${ESTIMATE_HINT}`,
 
   // src/ui/frames/FarmPanel.ts
   function fmtCompact(n) {
-    if (n >= 999500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}m`;
+    if (n >= 999500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
     if (n >= 1e3) {
       const k = n / 1e3;
       const fixed = k >= 100 ? k.toFixed(0) : k.toFixed(1);
@@ -85137,6 +85203,7 @@ ${ESTIMATE_HINT}`,
       const id = window.setInterval(() => bump((n) => n + 1), 1e3);
       return () => window.clearInterval(id);
     }, []);
+    React.useEffect(() => startPurseSampler(recordPurse), []);
     const settings = loadSettings();
     const grow = settings.farmGlanceGrow || "right";
     const cols = settings.farmGlanceCols || 2;
@@ -85146,7 +85213,7 @@ ${ESTIMATE_HINT}`,
     const cap = chipCap(cols, rows);
     const shown = nearby.slice(0, cap);
     const overflow = nearby.length - shown.length;
-    const goldLabel = stats.goldGained > 0 ? fmtCompact(stats.goldGained) : stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "0";
+    const goldLabel = `${fmtCompact(stats.goldGained)} g`;
     const goldRate = stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "\u2014";
     const detailsTitle = e(
       "div",
@@ -85231,7 +85298,7 @@ ${ESTIMATE_HINT}`,
       e(
         "span",
         { className: "ecu-farm__gold-v" },
-        `${goldLabel}g `,
+        `${goldLabel} `,
         e("span", { className: "u" }, `${goldRate}/m`)
       ),
       sparkSvg(stats.goldSeries)
@@ -85367,7 +85434,7 @@ ${ESTIMATE_HINT}`,
             stats.killsPerMinute != null ? `kills \xB7 ${fmtRate3(stats.killsPerMinute)}/min` : "kills"
           ),
           kpi(
-            `${fmtCompact(stats.goldGained)}g`,
+            goldLabel,
             stats.goldPerMinute != null ? `gold \xB7 ${fmtCompact(stats.goldPerMinute)}/min` : "gold",
             "gold"
           ),
@@ -85376,7 +85443,7 @@ ${ESTIMATE_HINT}`,
             "loot /min"
           ),
           kpi(
-            stats.goldPerKill != null ? stats.goldPerKill.toFixed(1) : "\u2014",
+            stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "\u2014",
             "gold / kill"
           )
         ),
@@ -85504,7 +85571,7 @@ ${ESTIMATE_HINT}`,
         e(
           "div",
           { className: "ecu-farm__kpi-row" },
-          kpi(`${fmtCompact(stats.goldGained)}g`, "session", "gold"),
+          kpi(goldLabel, "session", "gold"),
           kpi(
             stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "\u2014",
             "/min",
@@ -85516,7 +85583,7 @@ ${ESTIMATE_HINT}`,
             "mute"
           ),
           kpi(
-            stats.goldPerKill != null ? stats.goldPerKill.toFixed(1) : "\u2014",
+            stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "\u2014",
             "g/kill"
           )
         ),
@@ -85528,7 +85595,7 @@ ${ESTIMATE_HINT}`,
         ) : e(
           "div",
           { className: "ecu-farm__sub", style: PIXEL_TEXT },
-          "Gold spark fills as the watched purse moves."
+          "Needs two looks at your fighters' purses, 20 seconds apart."
         )
       );
     } else {
@@ -85570,11 +85637,8 @@ ${ESTIMATE_HINT}`,
                   e(
                     "span",
                     { className: "ecu-farm__loot-meta" },
-                    e(
-                      "span",
-                      null,
-                      `${itemDisplayName(row3.name) || row3.name} \xB7 \xD7${row3.q}`
-                    )
+                    e("span", null, itemDisplayName(row3.name) || row3.name),
+                    e("span", { className: "u" }, `\xD7${row3.q}`)
                   )
                 )
               ),

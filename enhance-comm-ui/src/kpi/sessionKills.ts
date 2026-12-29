@@ -74,6 +74,8 @@ let killTimes: number[] = [];
 let totalKills = 0;
 let sessionStartedAt = 0;
 let firstKillAt = 0;
+/** Last damage dealt by a party we count kills for. */
+let lastHitAt = 0;
 let sessionId = 0;
 let trackingId: string | undefined;
 let trackingName = "";
@@ -217,6 +219,7 @@ function recordDamage(ev: DamageEvent): void {
   if (!ev.target || !ev.actor) return;
   if (ev.kill || (ev.damage && ev.damage > 0)) {
     noteHit(ev.target, ev.actor, ev.at, !!ev.kill);
+    if (creditedPartyKey(ev.actor)) lastHitAt = ev.at;
   }
   // Damage return: the monster hit us and was hurt by it, without a hit of ours.
   if (ev.dreturn) noteHit(ev.actor, ev.target, ev.at, false);
@@ -381,6 +384,10 @@ export function resetKillSession(): void {
 }
 
 /** Changes when another character is observed and the counts start over. */
+export function getLastHitAt(): number {
+  return lastHitAt;
+}
+
 export function getKillSessionId(): number {
   return sessionId;
 }

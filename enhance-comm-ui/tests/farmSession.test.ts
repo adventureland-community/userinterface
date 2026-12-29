@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   getFarmStats,
   ingestFarmLoot,
+  recordPurse,
   resetFarmSession,
   startFarmSession,
-  updateFarmContext,
 } from "../src/kpi/farmSession";
 
 type Win = typeof globalThis & {
@@ -35,11 +35,9 @@ afterEach(() => {
 });
 
 describe("farmSession", () => {
-  it("tracks chest loot items without double-counting loot gold", () => {
+  it("tracks loot items", () => {
     const stop = startFarmSession();
     ingestFarmLoot({
-      gold: 250,
-      party: true,
       items: [
         { name: "hpots", q: 3 },
         { name: "shadowstone", q: 1, level: 0 },
@@ -57,35 +55,69 @@ describe("farmSession", () => {
     stop();
   });
 
-  it("samples observing gold into session gold + series", () => {
-    const stop = startFarmSession();
-    const realNow = Date.now;
-    let t = 1_000_000;
-    Date.now = () => t;
-    try {
-      updateFarmContext({});
-      t += 6_000;
-      (globalThis as Win).window.observing = {
-        id: "p1",
-        name: "Farmer",
-        gold: 1600,
-      };
-      updateFarmContext({});
-      const stats = getFarmStats();
-      assert.equal(stats.goldGained, 600);
-      assert.ok(stats.goldSeries.length >= 1);
-      assert.ok((stats.goldPerMinute || 0) > 0);
-    } finally {
-      Date.now = realNow;
-    }
-    stop();
+  const purse = (name: string, at: number, gold: number, items: unknown[] = [], slots = {}) =>
+    recordPurse({ name, at, gold, items, slots });
+
+  it("adds up what the party's purses gain, over the time measured", () => {
+    purse("Farmer", 0, 5_000_000);
+    purse("Healer", 5_000, 900);
+    assert.equal(getFarmStats().goldPerMinute, null);
+    purse("Farmer", 20_000, 5_000_600);
+    purse("Healer", 25_000, 1_500);
+    const stats = getFarmStats();
+    assert.equal(stats.goldGained, 1_200);
+    assert.equal(stats.goldPerMinute, 3_600);
+    assert.equal(stats.goldPerHour, 216_000);
+  });
+
+  it("rates a rare drop over the whole time measured", () => {
+    purse("Farmer", 0, 0);
+    purse("Farmer", 60_000, 0);
+    purse("Farmer", 120_000, 0, [{ name: "ring" }]);
+    const stats = getFarmStats();
+    assert.equal(stats.loot[0].perMin, 0.5);
+    assert.equal(stats.lootPerMinute, 0.5);
+  });
+
+  it("starts the gold trend once every fighter was measured", () => {
+    purse("Farmer", 100_000, 0);
+    purse("Healer", 101_000, 0);
+    purse("Farmer", 120_000, 1_000);
+    assert.deepEqual(getFarmStats().goldSeries, []);
+    purse("Healer", 121_000, 1_000);
+    assert.deepEqual(getFarmStats().goldSeries, [6_000]);
+  });
+
+  it("leaves out an interval in which gold was sent away", () => {
+    purse("Farmer", 0, 45_000_000);
+    purse("Farmer", 20_000, 45_000_300);
+    purse("Farmer", 40_000, 200);
+    purse("Farmer", 60_000, 500);
+    const stats = getFarmStats();
+    assert.equal(stats.goldGained, 600);
+    assert.equal(stats.goldPerMinute, 900);
+  });
+
+  it("does not book a long gap between snapshots", () => {
+    purse("Farmer", 0, 0);
+    purse("Farmer", 10 * 60_000, 9_000);
+    assert.equal(getFarmStats().goldGained, 0);
+  });
+
+  it("finds loot in the bag, not in gear swaps or potions", () => {
+    (globalThis as Win).window.G = { items: { hpot0: { type: "pot" } } };
+    const sword = { name: "blade", level: 7 };
+    purse("Farmer", 0, 0, [{ name: "candycane", q: 3 }, null], { mainhand: sword });
+    purse("Farmer", 20_000, 10, [{ name: "candycane", q: 5 }, sword, { name: "hpot0", q: 200 }, { name: "ornament" }]);
+    assert.deepEqual(
+      getFarmStats().loot.map(({ name, q }) => [name, q]),
+      [["candycane", 2], ["ornament", 1]],
+    );
   });
 
   it("reset clears loot and gold", () => {
     startFarmSession();
     ingestFarmLoot({
-      gold: 0,
-      party: false,
       items: [{ name: "gem0", q: 2 }],
       at: Date.now(),
     });
@@ -98,8 +130,6 @@ describe("farmSession", () => {
   it("attributes loot to fromMtype for glance top drops", () => {
     startFarmSession();
     ingestFarmLoot({
-      gold: 0,
-      party: true,
       at: Date.now(),
       fromMtype: "crab",
       items: [

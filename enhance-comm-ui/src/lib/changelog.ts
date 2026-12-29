@@ -139,9 +139,20 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
     items: [
       {
+        label: "Farm gold and loot work",
+        detail:
+          "They stayed empty, because viewers are never told about opened chests. Farm now compares your own fighters' purses and bags every 20 seconds.",
+        kind: "fix",
+      },
+      {
         label: "Rates from the session start",
         detail:
           "Rates run from when you start observing or press Reset, so the first kills no longer show a huge rate.",
+        kind: "fix",
+      },
+      {
+        label: "Downtime only when idle",
+        detail: "A long fight no longer counts as downtime just because nothing died yet.",
         kind: "fix",
       },
       {
