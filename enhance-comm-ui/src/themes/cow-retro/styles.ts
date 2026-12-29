@@ -125,6 +125,7 @@ ${THEME} .BankPanel,
 ${THEME} .ecu-settings-modal,
 ${THEME} .ecu-meter-body,
 ${THEME} .ecu-farm__chip,
+${THEME} .ecu-farm__kills,
 ${THEME} .ecu-farm__gold-band,
 ${THEME} .ecu-server-dd-menu,
 ${THEME} .ecu-cooltip {

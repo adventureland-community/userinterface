@@ -9,6 +9,7 @@ import {
   type LootEvent,
 } from "../sockets/hub";
 import {
+  getKillSessionId,
   getNearbyMtypes,
   getRecentKillMtype,
   getStats as getKillStats,
@@ -76,6 +77,7 @@ let combatAt = 0;
 let idleMs = 0;
 let lastTickAt = 0;
 let lastKillTotal = 0;
+let killSessionId = 0;
 
 function clearFarm(): void {
   goldGained = 0;
@@ -189,6 +191,11 @@ export function updateFarmContext(
 ): void {
   const now = Date.now();
   updateKillContext(entities);
+  if (getKillSessionId() !== killSessionId) {
+    // Another character: its purse and loot are not this session's.
+    killSessionId = getKillSessionId();
+    clearFarm();
+  }
   sampleGold(now);
   const kills = getKillStats().total;
   if (kills > lastKillTotal) {
@@ -265,8 +272,10 @@ export function getFarmStats(): FarmStats {
     kills.total > 0 && goldGained > 0 ? goldGained / kills.total : null;
 
   let downtimePct: number | null = null;
-  if (started && lastTickAt) {
-    const span = Math.max(lastTickAt - started, 1);
+  // Idle time only accrues once fighting has begun, so measure from there too.
+  const fighting = kills.firstKillAt || lootStartedAt;
+  if (fighting && lastTickAt) {
+    const span = Math.max(lastTickAt - fighting, 1);
     downtimePct = Math.max(0, Math.min(100, Math.round((idleMs / span) * 100)));
   }
 

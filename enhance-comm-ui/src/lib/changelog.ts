@@ -118,6 +118,46 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.22.1",
+    title: "0.22.1",
+    date: "2026-12-29",
+    summary:
+      "Farm counts only the kills your party gets credit for, and shows kills per minute, hour, and day.",
+    highlights: [
+      {
+        label: "Kill counts you can trust",
+        detail:
+          "Farm no longer counts strangers' kills and despawns near you, and no longer misses monsters that die right after they appear.",
+        kind: "fix",
+      },
+      {
+        label: "Kill rates at a glance",
+        detail:
+          "The Farm panel now leads with total kills and kills per minute, hour, and day. Click it for the per-monster table.",
+        kind: "improve",
+      },
+    ],
+    items: [
+      {
+        label: "Rates from the session start",
+        detail:
+          "Rates run from when you start observing or press Reset, so the first kills no longer show a huge rate.",
+        kind: "fix",
+      },
+      {
+        label: "Real Kills / min chart",
+        detail: "The chart in Farm details now draws the kills that were counted.",
+        kind: "fix",
+      },
+      {
+        label: "New character, new session",
+        detail:
+          "Observing another character also resets Farm gold and loot, so the difference between two purses is not booked as income.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
     id: "0.22.0",
     title: "0.22.0",
     date: "2026-12-22",

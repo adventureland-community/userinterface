@@ -379,6 +379,8 @@ ${THEME} .ecu-abil-icon--imminent {
 /** Farm, instance run, threat */
 const SMALL_PANELS = `
 ${THEME} .ecu-farm.is-details { background: var(--cow-panel); border-color: transparent; }
+/* the wider font cut the kill counts off */
+${THEME} .ecu-farm.is-details { max-width: min(300px, 92vw); }
 ${THEME} .ecu-farm__portrait,
 ${THEME} .ecu-farm__chip-drop.ecu-item-instance-host,
 ${THEME} .ecu-farm__kpi-row,
@@ -464,6 +466,7 @@ ${THEME} .comm-minimap .comm-minimap-legend {
 const CHIPS = [
   '.ecu-server-info > *',
   '.ecu-map-info',
+  '.ecu-farm__kills',
   '.ecu-farm__gold-band',
   '.ecu-farm__chip',
   '.ecu-farm__empty',
@@ -483,6 +486,7 @@ ${THEME} .ecu-farm__gold-band { padding: 0 10px !important; }
 /* a live event keeps its colour as the capsule's ring */
 ${THEME} .ecu-server-info > * { border-width: 2px !important; border-style: solid !important; }
 ${THEME} button.ecu-farm__chip:hover,
+${THEME} .ecu-farm__kills:hover,
 ${THEME} .ecu-server-info > button:hover { background: #33363d !important; }
 `;
 

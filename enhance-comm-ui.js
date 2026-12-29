@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Adventure.land Hub UI Enhancement
 // @namespace    http://tampermonkey.net/
-// @version      0.22.0
+// @version      0.22.1
 // @description  enhance https://adventure.land/hub/ (formerly /comm)
 // @author       kevinsandow
 // @contributors vett0, thmsn
@@ -1190,7 +1190,7 @@ var EnhanceCommUI = (() => {
   var gameResponseCh = createChannel();
   var lootCh = createChannel();
   var uiCh = createChannel();
-  var monstersCh = createChannel();
+  var entitiesCh = createChannel();
   var lastSocket = null;
   var hubStarted = false;
   var pollTimer = null;
@@ -1199,6 +1199,7 @@ var EnhanceCommUI = (() => {
     killCh.emit({
       id: String(data.id),
       luckm: data.luckm,
+      points: data.points && typeof data.points === "object" ? data.points : void 0,
       at: Date.now()
     });
   }
@@ -1319,7 +1320,11 @@ var EnhanceCommUI = (() => {
     });
   }
   function onEntities(data) {
-    if (Array.isArray(data == null ? void 0 : data.monsters)) monstersCh.emit(data.monsters);
+    if (!data) return;
+    entitiesCh.emit({
+      players: Array.isArray(data.players) ? data.players : [],
+      monsters: Array.isArray(data.monsters) ? data.monsters : []
+    });
   }
   function onChatLog(data) {
     if (!data) return;
@@ -1389,7 +1394,7 @@ var EnhanceCommUI = (() => {
   var onGameResponseSubscribe = gameResponseCh.subscribe;
   var onLootSubscribe = lootCh.subscribe;
   var onUiSubscribe = uiCh.subscribe;
-  var onMonsters = monstersCh.subscribe;
+  var onEntitiesSubscribe = entitiesCh.subscribe;
   function startSocketHub() {
     if (hubStarted) {
       return () => {
@@ -2459,14 +2464,14 @@ var EnhanceCommUI = (() => {
   }
   function resolveMonsterMtype(id, opts) {
     const G = getG();
-    const monsters = G == null ? void 0 : G.monsters;
+    const monsters2 = G == null ? void 0 : G.monsters;
     if (opts == null ? void 0 : opts.mtype) {
-      if (!monsters || monsters[opts.mtype]) return opts.mtype;
+      if (!monsters2 || monsters2[opts.mtype]) return opts.mtype;
     }
-    if (monsters == null ? void 0 : monsters[id]) return id;
+    if (monsters2 == null ? void 0 : monsters2[id]) return id;
     const ent = findEntityById(id);
     if (ent == null ? void 0 : ent.mtype) return ent.mtype;
-    if ((opts == null ? void 0 : opts.name) && (monsters == null ? void 0 : monsters[opts.name])) return opts.name;
+    if ((opts == null ? void 0 : opts.name) && (monsters2 == null ? void 0 : monsters2[opts.name])) return opts.name;
     return (opts == null ? void 0 : opts.mtype) || void 0;
   }
   function resolveGameIcon(id, kind = "auto", opts) {
@@ -3812,9 +3817,10 @@ var EnhanceCommUI = (() => {
       frameH: 248,
       autoSize: true
     },
+    // Below the minimap (bottom at 70%), tall enough for kills, gold and 2 chip rows.
     kills: {
       x: 1.2,
-      y: 78,
+      y: 87,
       anchor: "bl",
       frameW: 200,
       frameH: 140,
@@ -5799,7 +5805,7 @@ var EnhanceCommUI = (() => {
   }
 
   // src/lib/settingsFocus.ts
-  function resolvePartyFocus(focus, watchedPartyKey3) {
+  function resolvePartyFocus(focus, watchedPartyKey2) {
     if (focus === "all") {
       return { scope: "all", partyFilter: null, historyKey: null };
     }
@@ -5810,7 +5816,7 @@ var EnhanceCommUI = (() => {
       return { scope: "watched", partyFilter: null, historyKey: null };
     }
     if (focus === "watched") {
-      const key = watchedPartyKey3 || null;
+      const key = watchedPartyKey2 || null;
       return { scope: "watched", partyFilter: key, historyKey: key };
     }
     return { scope: "all", partyFilter: focus, historyKey: focus };
@@ -6612,10 +6618,10 @@ var EnhanceCommUI = (() => {
   }
   function mapHostsEventMonster(map, eventName) {
     var _a, _b, _c, _d;
-    const monsters = (_c = (_b = (_a = getG()) == null ? void 0 : _a.maps) == null ? void 0 : _b[map]) == null ? void 0 : _c.monsters;
-    if (!monsters) return false;
-    for (let i = 0; i < monsters.length; i++) {
-      if (((_d = monsters[i]) == null ? void 0 : _d.type) === eventName) return true;
+    const monsters2 = (_c = (_b = (_a = getG()) == null ? void 0 : _a.maps) == null ? void 0 : _b[map]) == null ? void 0 : _c.monsters;
+    if (!monsters2) return false;
+    for (let i = 0; i < monsters2.length; i++) {
+      if (((_d = monsters2[i]) == null ? void 0 : _d.type) === eventName) return true;
     }
     return false;
   }
@@ -9738,6 +9744,41 @@ ${fightHoverTip(src)}`
     }
   ];
   var CHANGELOG = [
+    {
+      id: "0.22.1",
+      title: "0.22.1",
+      date: "2026-12-29",
+      summary: "Farm counts only the kills your party gets credit for, and shows kills per minute, hour, and day.",
+      highlights: [
+        {
+          label: "Kill counts you can trust",
+          detail: "Farm no longer counts strangers' kills and despawns near you, and no longer misses monsters that die right after they appear.",
+          kind: "fix"
+        },
+        {
+          label: "Kill rates at a glance",
+          detail: "The Farm panel now leads with total kills and kills per minute, hour, and day. Click it for the per-monster table.",
+          kind: "improve"
+        }
+      ],
+      items: [
+        {
+          label: "Rates from the session start",
+          detail: "Rates run from when you start observing or press Reset, so the first kills no longer show a huge rate.",
+          kind: "fix"
+        },
+        {
+          label: "Real Kills / min chart",
+          detail: "The chart in Farm details now draws the kills that were counted.",
+          kind: "fix"
+        },
+        {
+          label: "New character, new session",
+          detail: "Observing another character also resets Farm gold and loot, so the difference between two purses is not booked as income.",
+          kind: "fix"
+        }
+      ]
+    },
     {
       id: "0.22.0",
       title: "0.22.0",
@@ -15269,25 +15310,29 @@ ${fightHoverTip(src)}`
   }
 
   // src/kpi/sessionKills.ts
-  var ATTRIBUTION_MS = 8e3;
+  var HIT_MS = 6e4;
   var NEAR_RANGE = 400;
+  var NEAR_MS = 8e3;
   var SEEN_MAX = 2e3;
+  var SAME_DEATH_MS = 5e3;
+  var RATE_WINDOW_MS = 6e4;
+  var RATE_STEP_MS = 5e3;
+  var RATE_POINTS = 24;
   var mtypeCounts = {};
   var partyKillCounts = {};
   var mtypeTiming = {};
-  var partyTiming = {};
-  var lastSeen = /* @__PURE__ */ new Map();
-  var blameByTarget = /* @__PURE__ */ new Map();
+  var monsters = /* @__PURE__ */ new Map();
+  var hitsByMonster = /* @__PURE__ */ new Map();
+  var playerParty = /* @__PURE__ */ new Map();
+  var countedDeaths = /* @__PURE__ */ new Map();
+  var killTimes = [];
   var totalKills = 0;
   var sessionStartedAt = 0;
+  var firstKillAt = 0;
+  var sessionId = 0;
   var trackingId;
   var trackingName = "";
-  var watchedPartyIds2 = /* @__PURE__ */ new Set();
-  var watchedPartyKey2 = "";
-  var playerParty = /* @__PURE__ */ new Map();
-  var unsubKill2 = null;
-  var unsubDmg = null;
-  var unsubMonsters = null;
+  var unsubs = [];
   function soloKey2(id, name) {
     return `solo:${name || id}`;
   }
@@ -15301,9 +15346,10 @@ ${fightHoverTip(src)}`
     clearRecord(mtypeCounts);
     clearRecord(partyKillCounts);
     clearRecord(mtypeTiming);
-    clearRecord(partyTiming);
+    killTimes = [];
     totalKills = 0;
     sessionStartedAt = 0;
+    firstKillAt = 0;
     recentKillMtypes.length = 0;
   }
   function getRecentKillMtype(withinMs = 45e3) {
@@ -15342,7 +15388,10 @@ ${fightHoverTip(src)}`
       trackingId = observingId;
       trackingName = name || observingId;
       const preview = window.__ecuOverlayPreview;
-      if (!preview) clearCounts();
+      if (!preview) {
+        clearCounts();
+        sessionId += 1;
+      }
     } else if (name) {
       trackingName = name;
     }
@@ -15353,112 +15402,114 @@ ${fightHoverTip(src)}`
     const hasObserver = observingId != null && observingId !== "";
     return effectiveKillScope(stored, hasObserver);
   }
-  function isWatchedActor(actorId) {
-    if (!actorId || !trackingId) return false;
-    if (actorId === trackingId) return true;
-    return watchedPartyIds2.has(actorId);
+  function partyKeyOf(id) {
+    return playerParty.get(id) || soloKey2(id);
   }
-  function creditedPartyKey(actorId) {
-    if (killScope() === "watched") {
-      if (!isWatchedActor(actorId)) return void 0;
-      return watchedPartyKey2 || soloKey2(actorId);
+  function creditedPartyKey(id) {
+    if (killScope() !== "watched") {
+      return playerParty.has(id) ? partyKeyOf(id) : void 0;
     }
-    return playerParty.get(actorId);
+    if (!trackingId) return void 0;
+    const ours = partyKeyOf(trackingId);
+    return id === trackingId || partyKeyOf(id) === ours ? ours : void 0;
   }
-  function pruneBlame(now) {
-    const cutoff = now - ATTRIBUTION_MS;
-    const ids = Array.from(blameByTarget.keys());
-    for (let i = 0; i < ids.length; i++) {
-      const id = ids[i];
-      const row3 = blameByTarget.get(id);
-      if (!row3 || row3.at < cutoff) blameByTarget.delete(id);
+  function noteHit(monsterId, actor, at, kill) {
+    let row3 = hitsByMonster.get(monsterId);
+    if (!row3 || at - row3.at > HIT_MS) row3 = { at, actors: /* @__PURE__ */ new Set() };
+    row3.at = at;
+    row3.actors.add(actor);
+    if (kill) row3.killer = actor;
+    hitsByMonster.delete(monsterId);
+    hitsByMonster.set(monsterId, row3);
+    for (const [id, old] of hitsByMonster) {
+      if (at - old.at <= HIT_MS) break;
+      hitsByMonster.delete(id);
     }
   }
   function recordDamage(ev) {
-    if (!ev.target || !ev.damage || ev.damage <= 0) return;
-    if (!ev.actor) return;
-    const now = ev.at;
-    pruneBlame(now);
-    let row3 = blameByTarget.get(ev.target);
-    if (!row3) {
-      row3 = { at: now, actors: /* @__PURE__ */ new Set() };
-      blameByTarget.set(ev.target, row3);
+    if (!ev.target || !ev.actor) return;
+    if (ev.kill || ev.damage && ev.damage > 0) {
+      noteHit(ev.target, ev.actor, ev.at, !!ev.kill);
     }
-    row3.at = now;
-    row3.actors.add(ev.actor);
-    const seen = lastSeen.get(ev.target);
-    if (seen == null ? void 0 : seen.mtype) row3.mtype = seen.mtype;
+    if (ev.dreturn) noteHit(ev.actor, ev.target, ev.at, false);
   }
-  function attributionPartyKey(monsterId, now) {
-    const observing = getObserving();
-    if ((observing == null ? void 0 : observing.target) && String(observing.target) === monsterId) {
-      return watchedPartyKey2 || (trackingId ? soloKey2(trackingId) : void 0);
+  function noteMonster(id, row3) {
+    monsters.delete(id);
+    monsters.set(id, row3);
+    if (monsters.size <= SEEN_MAX) return;
+    for (const oldest of monsters.keys()) {
+      monsters.delete(oldest);
+      break;
     }
-    pruneBlame(now);
-    const blame = blameByTarget.get(monsterId);
-    if (blame && blame.at >= now - ATTRIBUTION_MS) {
-      const actors = Array.from(blame.actors);
-      for (let i = 0; i < actors.length; i++) {
-        const key = creditedPartyKey(actors[i]);
+  }
+  function recordEntities(ev) {
+    var _a;
+    for (let i = 0; i < ev.players.length; i++) {
+      const p = ev.players[i];
+      if ((p == null ? void 0 : p.id) != null) playerParty.set(String(p.id), p.party ? String(p.party) : "");
+    }
+    for (let i = 0; i < ev.monsters.length; i++) {
+      const m = ev.monsters[i];
+      if ((m == null ? void 0 : m.id) == null || typeof m.type !== "string") continue;
+      const id = String(m.id);
+      noteMonster(id, {
+        mtype: m.type,
+        target: m.target ? String(m.target) : void 0,
+        fromPacket: true,
+        nearAt: (_a = monsters.get(id)) == null ? void 0 : _a.nearAt
+      });
+    }
+  }
+  function killedBy(ev, target) {
+    if (ev.points) {
+      const names = Object.keys(ev.points).filter((name) => Number(ev.points[name]) > 0).sort((a, b) => ev.points[b] - ev.points[a]);
+      for (let i = 0; i < names.length; i++) {
+        const key = creditedPartyKey(names[i]);
         if (key) return key;
       }
+      return void 0;
     }
-    const seen = lastSeen.get(monsterId);
-    if ((seen == null ? void 0 : seen.nearAt) != null && now - seen.nearAt <= ATTRIBUTION_MS) {
-      if (killScope() === "all" && seen.nearPartyKey) return seen.nearPartyKey;
-      if (killScope() === "watched" && trackingId) {
-        return watchedPartyKey2 || soloKey2(trackingId);
-      }
+    if (target) return creditedPartyKey(target);
+    const hits = hitsByMonster.get(ev.id);
+    if (!hits || ev.at - hits.at > HIT_MS) return void 0;
+    if (hits.killer) return creditedPartyKey(hits.killer);
+    for (const actor of hits.actors) {
+      const key = creditedPartyKey(actor);
+      if (key) return key;
     }
     return void 0;
   }
-  function noteMonsters(monsters) {
-    const now = Date.now();
-    for (const { id, type, target } of monsters) {
-      if (id == null || typeof type !== "string") continue;
-      const key = String(id);
-      const seen = lastSeen.get(key) || { mtype: type };
-      const party = target ? creditedPartyKey(String(target)) : void 0;
-      if (party) {
-        seen.nearAt = now;
-        seen.nearPartyKey = party;
-      }
-      lastSeen.set(key, seen);
-    }
-    for (const key of lastSeen.keys()) {
-      if (lastSeen.size <= SEEN_MAX) break;
-      lastSeen.delete(key);
-    }
-  }
   function handleKill2(ev) {
-    creditKill(ev);
-    blameByTarget.delete(ev.id);
-    lastSeen.delete(ev.id);
-  }
-  function creditKill(ev) {
-    var _a, _b, _c;
-    const scope = killScope();
-    const observingId = getObservingId();
-    if (scope === "watched") {
-      if (!observingId) return;
-      const observing = getObserving();
-      ensureSession(observingId, (observing == null ? void 0 : observing.name) || observingId);
-    } else if (observingId) {
-      const observing = getObserving();
-      ensureSession(observingId, (observing == null ? void 0 : observing.name) || observingId);
-    } else if (!sessionStartedAt) {
-      sessionStartedAt = ev.at;
+    var _a;
+    for (const [id, at] of countedDeaths) {
+      if (ev.at - at <= SAME_DEATH_MS) break;
+      countedDeaths.delete(id);
     }
-    const partyKey = attributionPartyKey(ev.id, ev.at);
+    if (countedDeaths.has(ev.id)) return;
+    countedDeaths.set(ev.id, ev.at);
+    const observingId = getObservingId();
+    if (observingId) {
+      ensureSession(observingId, ((_a = getObserving()) == null ? void 0 : _a.name) || observingId);
+    }
+    const seen = monsters.get(ev.id);
+    const ent = findEntityById(ev.id);
+    const isPlayer = !!ent && ent.type !== "monster";
+    const target = seen ? seen.target : (ent == null ? void 0 : ent.target) ? String(ent.target) : void 0;
+    const partyKey = isPlayer ? void 0 : killedBy(ev, target);
+    hitsByMonster.delete(ev.id);
+    monsters.delete(ev.id);
     if (!partyKey) return;
-    const mtype = ((_a = lastSeen.get(ev.id)) == null ? void 0 : _a.mtype) || ((_b = blameByTarget.get(ev.id)) == null ? void 0 : _b.mtype) || ((_c = getEntitiesRecord()[ev.id]) == null ? void 0 : _c.mtype);
+    if (!sessionStartedAt) sessionStartedAt = ev.at;
+    if (!firstKillAt) firstKillAt = ev.at;
+    totalKills += 1;
+    partyKillCounts[partyKey] = (partyKillCounts[partyKey] || 0) + 1;
+    killTimes.push(ev.at);
+    const oldest = ev.at - RATE_WINDOW_MS - RATE_POINTS * RATE_STEP_MS;
+    while (killTimes.length && killTimes[0] < oldest) killTimes.shift();
+    const mtype = (seen == null ? void 0 : seen.mtype) || (ent == null ? void 0 : ent.mtype);
     if (!mtype) return;
     mtypeCounts[mtype] = (mtypeCounts[mtype] || 0) + 1;
-    partyKillCounts[partyKey] = (partyKillCounts[partyKey] || 0) + 1;
     noteTiming(mtypeTiming, mtype, ev.at);
-    noteTiming(partyTiming, partyKey, ev.at);
-    totalKills += 1;
-    if (!sessionStartedAt) sessionStartedAt = ev.at;
     recentKillMtypes.push({ mtype, at: ev.at });
     while (recentKillMtypes.length > RECENT_KILL_MAX) recentKillMtypes.shift();
   }
@@ -15466,100 +15517,75 @@ ${fightHoverTip(src)}`
     const observingId = getObservingId();
     const observing = getObserving();
     const now = Date.now();
-    const nextParty = /* @__PURE__ */ new Map();
-    const nextWatched = /* @__PURE__ */ new Set();
+    const scope = killScope();
     if (observingId && observing) {
       ensureSession(observingId, observing.name || observingId);
-      nextWatched.add(observingId);
-      watchedPartyKey2 = observing.party || soloKey2(observingId, observing.name);
-      if (observing.party) {
-        for (let i = 0; i < entities.length; i++) {
-          const ent = entities[i];
-          if (ent.player && ent.party === observing.party && ent.id) {
-            nextWatched.add(String(ent.id));
-          }
-        }
-      }
-    } else {
-      watchedPartyKey2 = "";
+      playerParty.set(observingId, observing.party || "");
     }
-    watchedPartyIds2 = nextWatched;
+    if (!sessionStartedAt && (scope !== "watched" || observingId)) {
+      sessionStartedAt = now;
+    }
+    const players = [];
     for (let i = 0; i < entities.length; i++) {
       const ent = entities[i];
-      if (ent.player && ent.id) {
-        nextParty.set(
-          String(ent.id),
-          ent.party || soloKey2(String(ent.id), ent.name)
-        );
-      }
+      if (!ent.player || !ent.id) continue;
+      players.push(ent);
+      playerParty.set(String(ent.id), ent.party || "");
     }
-    playerParty = nextParty;
+    const viewers = scope === "watched" ? observing ? [observing] : [] : players;
     for (let i = 0; i < entities.length; i++) {
       const ent = entities[i];
-      if (ent.type !== "monster" || !ent.mtype || ent.id == null) continue;
+      if (ent.type !== "monster" || !ent.mtype || ent.id == null || ent.dead) continue;
       const id = String(ent.id);
-      const prev = lastSeen.get(id);
-      const row3 = {
-        mtype: ent.mtype,
-        nearAt: prev == null ? void 0 : prev.nearAt,
-        nearPartyKey: prev == null ? void 0 : prev.nearPartyKey
-      };
-      if (observing) {
-        const dist = simpleDistance(observing, ent);
-        if (Number.isFinite(dist) && dist <= NEAR_RANGE) {
-          row3.nearAt = now;
-          row3.nearPartyKey = watchedPartyKey2 || soloKey2(observing.id, observing.name);
-        }
+      let row3 = monsters.get(id);
+      if (!row3) {
+        row3 = { mtype: ent.mtype };
+        noteMonster(id, row3);
       }
-      if (ent.target) {
-        const tid = String(ent.target);
-        if (killScope() === "watched" && watchedPartyIds2.has(tid)) {
-          row3.nearAt = now;
-          row3.nearPartyKey = watchedPartyKey2;
-        } else if (killScope() === "all" && playerParty.has(tid)) {
-          row3.nearAt = now;
-          row3.nearPartyKey = playerParty.get(tid);
-        }
+      if (!row3.fromPacket) row3.target = ent.target ? String(ent.target) : void 0;
+      let near = !!row3.target && !!creditedPartyKey(row3.target);
+      for (let v = 0; v < viewers.length && !near; v++) {
+        near = simpleDistance(viewers[v], ent) <= NEAR_RANGE;
       }
-      if (killScope() === "all") {
-        for (let p = 0; p < entities.length; p++) {
-          const pl = entities[p];
-          if (!pl.player) continue;
-          const dist = simpleDistance(pl, ent);
-          if (Number.isFinite(dist) && dist <= NEAR_RANGE) {
-            row3.nearAt = now;
-            row3.nearPartyKey = pl.party || soloKey2(String(pl.id), pl.name);
-            break;
-          }
-        }
-      }
-      lastSeen.set(id, row3);
-      const blame = blameByTarget.get(id);
-      if (blame) blame.mtype = ent.mtype;
+      if (near) row3.nearAt = now;
     }
   }
   function startSessionKills() {
-    if (!unsubKill2) unsubKill2 = onKill(handleKill2);
-    if (!unsubDmg) unsubDmg = onDamage(recordDamage);
-    if (!unsubMonsters) unsubMonsters = onMonsters(noteMonsters);
+    if (!unsubs.length) {
+      unsubs = [
+        onKill(handleKill2),
+        onDamage(recordDamage),
+        onEntitiesSubscribe(recordEntities)
+      ];
+    }
     return () => {
-      if (unsubKill2) {
-        unsubKill2();
-        unsubKill2 = null;
-      }
-      if (unsubDmg) {
-        unsubDmg();
-        unsubDmg = null;
-      }
-      if (unsubMonsters) {
-        unsubMonsters();
-        unsubMonsters = null;
-      }
+      for (let i = 0; i < unsubs.length; i++) unsubs[i]();
+      unsubs = [];
     };
   }
   function resetKillSession() {
     clearCounts();
-    blameByTarget.clear();
+    hitsByMonster.clear();
+    countedDeaths.clear();
+  }
+  function getKillSessionId() {
+    return sessionId;
+  }
+  function getKillRateSeries() {
+    if (!sessionStartedAt) return [];
+    const now = Date.now();
+    const out = [];
+    let from = 0;
+    let to = 0;
+    for (let i = RATE_POINTS - 1; i >= 0; i--) {
+      const at = now - i * RATE_STEP_MS;
+      const span = Math.min(RATE_WINDOW_MS, at - sessionStartedAt);
+      if (span < RATE_STEP_MS) continue;
+      while (to < killTimes.length && killTimes[to] <= at) to++;
+      while (from < to && killTimes[from] <= at - RATE_WINDOW_MS) from++;
+      out.push((to - from) / span * 6e4);
+    }
+    return out;
   }
   function seedSessionKillsForPreview(opts) {
     var _a;
@@ -15568,18 +15594,17 @@ ${fightHoverTip(src)}`
     const now = Date.now();
     const startedAgo = (_a = opts == null ? void 0 : opts.startedAgoMs) != null ? _a : 12 * 6e4;
     clearCounts();
-    blameByTarget.clear();
-    lastSeen.clear();
+    hitsByMonster.clear();
+    monsters.clear();
     sessionStartedAt = now - startedAgo;
+    firstKillAt = sessionStartedAt;
     const obs = getObserving();
     const obsId = getObservingId();
     if (obsId) {
       trackingId = obsId;
       trackingName = (obs == null ? void 0 : obs.name) || obsId;
-      watchedPartyKey2 = (obs == null ? void 0 : obs.party) || soloKey2(obsId, obs == null ? void 0 : obs.name);
-      watchedPartyIds2 = /* @__PURE__ */ new Set([obsId]);
     }
-    const partyKey = watchedPartyKey2 || (obsId ? soloKey2(obsId) : "solo:preview");
+    const partyKey = obsId ? partyKeyOf(obsId) : "solo:preview";
     const liveMtypes = [];
     const seenLive = /* @__PURE__ */ new Set();
     const ents = Object.values(getEntitiesRecord());
@@ -15619,29 +15644,24 @@ ${fightHoverTip(src)}`
     }
     totalKills = total;
     partyKillCounts[partyKey] = total;
-    partyTiming[partyKey] = {
-      firstAt: sessionStartedAt,
-      lastAt: now - 4e3
-    };
+    for (let t = now - 18e4; t < now; t += 2400 + t / 1e3 % 7 * 220) {
+      killTimes.push(t);
+    }
     const nearby = (opts == null ? void 0 : opts.nearby) || rows.slice(0, Math.min(5, rows.length)).map((r) => r.mtype);
     for (let i = 0; i < nearby.length; i++) {
       const mtype = nearby[i];
-      lastSeen.set(`ecu-farm-near-${mtype}`, {
-        mtype,
-        nearAt: now - i * 400,
-        nearPartyKey: partyKey
-      });
+      monsters.set(`ecu-farm-near-${mtype}`, { mtype, nearAt: now - i * 400 });
     }
   }
   function getNearbyMtypes(max = 12) {
     const now = Date.now();
     const scored = [];
     const seen = /* @__PURE__ */ new Set();
-    const entries = Array.from(lastSeen.entries());
+    const entries = Array.from(monsters.entries());
     for (let i = 0; i < entries.length; i++) {
       const row3 = entries[i][1];
       if (!row3.mtype || row3.nearAt == null) continue;
-      if (now - row3.nearAt > ATTRIBUTION_MS) continue;
+      if (now - row3.nearAt > NEAR_MS) continue;
       if (seen.has(row3.mtype)) continue;
       seen.add(row3.mtype);
       scored.push({ mtype: row3.mtype, nearAt: row3.nearAt });
@@ -15683,11 +15703,11 @@ ${fightHoverTip(src)}`
     const scope = killScope();
     const observingId = getObservingId();
     const hasObserver = observingId != null && observingId !== "";
-    const active = scope === "all" || hasObserver;
+    const active = scope !== "watched" || hasObserver;
     let killsPerMinute = null;
     let killsPerHour = null;
     let killsPerDay = null;
-    if (sessionStartedAt && totalKills > 0) {
+    if (sessionStartedAt) {
       const elapsedSec = Math.max(now - sessionStartedAt, 1e3) / 1e3;
       const perSec = totalKills / elapsedSec;
       killsPerMinute = perSec * 60;
@@ -15701,6 +15721,7 @@ ${fightHoverTip(src)}`
       trackingId: observingId || trackingId,
       trackingName: ((_a = getObserving()) == null ? void 0 : _a.name) || trackingName,
       sessionStartedAt,
+      firstKillAt,
       killsPerMinute,
       killsPerHour,
       killsPerDay,
@@ -15724,6 +15745,7 @@ ${fightHoverTip(src)}`
   var idleMs = 0;
   var lastTickAt = 0;
   var lastKillTotal = 0;
+  var killSessionId = 0;
   function clearFarm() {
     goldGained = 0;
     lastGoldSample = null;
@@ -15811,6 +15833,10 @@ ${fightHoverTip(src)}`
   function updateFarmContext(entities) {
     const now = Date.now();
     updateKillContext(entities);
+    if (getKillSessionId() !== killSessionId) {
+      killSessionId = getKillSessionId();
+      clearFarm();
+    }
     sampleGold(now);
     const kills = getStats().total;
     if (kills > lastKillTotal) {
@@ -15879,8 +15905,9 @@ ${fightHoverTip(src)}`
     }
     const goldPerKill = kills.total > 0 && goldGained > 0 ? goldGained / kills.total : null;
     let downtimePct = null;
-    if (started2 && lastTickAt) {
-      const span = Math.max(lastTickAt - started2, 1);
+    const fighting = kills.firstKillAt || lootStartedAt;
+    if (fighting && lastTickAt) {
+      const span = Math.max(lastTickAt - fighting, 1);
       downtimePct = Math.max(0, Math.min(100, Math.round(idleMs / span * 100)));
     }
     const nearby = getNearbyMtypes(12);
@@ -34785,6 +34812,8 @@ ${THEME} .ecu-abil-icon--imminent {
 `;
   var SMALL_PANELS = `
 ${THEME} .ecu-farm.is-details { background: var(--cow-panel); border-color: transparent; }
+/* the wider font cut the kill counts off */
+${THEME} .ecu-farm.is-details { max-width: min(300px, 92vw); }
 ${THEME} .ecu-farm__portrait,
 ${THEME} .ecu-farm__chip-drop.ecu-item-instance-host,
 ${THEME} .ecu-farm__kpi-row,
@@ -34867,6 +34896,7 @@ ${THEME} .comm-minimap .comm-minimap-legend {
   var CHIPS = [
     ".ecu-server-info > *",
     ".ecu-map-info",
+    ".ecu-farm__kills",
     ".ecu-farm__gold-band",
     ".ecu-farm__chip",
     ".ecu-farm__empty"
@@ -34884,6 +34914,7 @@ ${THEME} .ecu-farm__gold-band { padding: 0 10px !important; }
 /* a live event keeps its colour as the capsule's ring */
 ${THEME} .ecu-server-info > * { border-width: 2px !important; border-style: solid !important; }
 ${THEME} button.ecu-farm__chip:hover,
+${THEME} .ecu-farm__kills:hover,
 ${THEME} .ecu-server-info > button:hover { background: #33363d !important; }
 `;
   var ITEM_BADGES = `
@@ -35564,6 +35595,7 @@ ${THEME3} .BankPanel,
 ${THEME3} .ecu-settings-modal,
 ${THEME3} .ecu-meter-body,
 ${THEME3} .ecu-farm__chip,
+${THEME3} .ecu-farm__kills,
 ${THEME3} .ecu-farm__gold-band,
 ${THEME3} .ecu-server-dd-menu,
 ${THEME3} .ecu-cooltip {
@@ -41033,8 +41065,8 @@ button.comm-mail__stack-u {
 
   // src/buildMeta.ts
   function getEcuBuildInfo() {
-    const version = true ? "0.22.0" : "unknown";
-    const builtAt = true ? "2026-12-22T23:42:21.433Z" : "unknown";
+    const version = true ? "0.22.1" : "unknown";
+    const builtAt = true ? "2026-12-29T06:09:11.794Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -47556,17 +47588,17 @@ button.comm-mail__stack-u {
   }
   function listAbilityPreviewCasters() {
     var _a;
-    let monsters;
+    let monsters2;
     try {
-      monsters = (_a = getG()) == null ? void 0 : _a.monsters;
+      monsters2 = (_a = getG()) == null ? void 0 : _a.monsters;
     } catch (e2) {
-      monsters = void 0;
+      monsters2 = void 0;
     }
-    if (!monsters) return [];
+    if (!monsters2) return [];
     const out = [];
-    const mtypes = Object.keys(monsters);
+    const mtypes = Object.keys(monsters2);
     for (let i = 0; i < mtypes.length; i++) {
-      const caster = trackableFromDef(mtypes[i], monsters[mtypes[i]]);
+      const caster = trackableFromDef(mtypes[i], monsters2[mtypes[i]]);
       if (caster) out.push(caster);
     }
     out.sort((a, b) => a.name.localeCompare(b.name));
@@ -79639,7 +79671,7 @@ html.ecu-phone-dock-on body {
       return { kind: "events_window" };
     }
     const events = eventsTable2(G);
-    const monsters = monstersTable2(G);
+    const monsters2 = monstersTable2(G);
     const def = events[id];
     if (def && typeof def.modal === "string" && def.modal) {
       return {
@@ -79649,7 +79681,7 @@ html.ecu-phone-dock-on body {
         docsUrl: "/docs/ref/" + def.modal
       };
     }
-    if (monsters[id]) {
+    if (monsters2[id]) {
       return { kind: "emonster", id };
     }
     if (def) {
@@ -84624,6 +84656,30 @@ ${ESTIMATE_HINT}`,
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(0, 0, 0, 0.82);
 }
+.ecu-farm__kills {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.82);
+  color: #c8c8c8;
+  font-size: 13px;
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  white-space: nowrap;
+  cursor: grab;
+}
+.ecu-farm__kills:hover { border-color: rgba(255, 255, 255, 0.4); }
+.ecu-farm__kills-v {
+  font-size: 15px;
+  color: #eee;
+}
+.ecu-farm__kills .u {
+  font-size: 11px;
+  color: #b0b0b0;
+}
 .ecu-farm__open {
   border: none;
   border-left: 1px solid rgba(255, 255, 255, 0.18);
@@ -84977,6 +85033,7 @@ ${ESTIMATE_HINT}`,
 
   // src/ui/frames/FarmPanel.ts
   function fmtCompact(n) {
+    if (n >= 999500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}m`;
     if (n >= 1e3) {
       const k = n / 1e3;
       const fixed = k >= 100 ? k.toFixed(0) : k.toFixed(1);
@@ -85076,6 +85133,10 @@ ${ESTIMATE_HINT}`,
     const [details, setDetails] = React.useState(false);
     const [tab, setTab] = React.useState("overview");
     const [, bump] = React.useState(0);
+    React.useEffect(() => {
+      const id = window.setInterval(() => bump((n) => n + 1), 1e3);
+      return () => window.clearInterval(id);
+    }, []);
     const settings = loadSettings();
     const grow = settings.farmGlanceGrow || "right";
     const cols = settings.farmGlanceCols || 2;
@@ -85125,6 +85186,35 @@ ${ESTIMATE_HINT}`,
         )
       );
     }
+    const rate = (n, unit) => e(
+      "span",
+      { className: "ecu-farm__kills-r" },
+      n != null ? n < 100 ? fmtRate3(n) : fmtCompact(n) : "\u2014",
+      e("span", { className: "u" }, unit)
+    );
+    const killsBar = e(
+      "button",
+      {
+        type: "button",
+        className: "ecu-farm__kills",
+        style: PIXEL_TEXT,
+        "data-comm-drag-handle": "true",
+        "aria-label": "Farm kills \u2014 drag to move",
+        onClick: () => {
+          setTab("kills");
+          setDetails(true);
+        }
+      },
+      e(
+        "span",
+        { className: "ecu-farm__kills-v" },
+        stats.total.toLocaleString("en-US"),
+        e("span", { className: "u" }, stats.total === 1 ? " kill" : " kills")
+      ),
+      rate(stats.killsPerMinute, "/m"),
+      rate(stats.killsPerHour, "/h"),
+      rate(stats.killsPerDay, "/d")
+    );
     const goldBar = e(
       "button",
       {
@@ -85155,7 +85245,7 @@ ${ESTIMATE_HINT}`,
       ...shown.map((mtype) => {
         const row3 = farmMtypeRow(stats, mtype);
         const drop = farmTopDrop(stats, mtype);
-        const rate = row3 == null ? void 0 : row3.killsPerMinute;
+        const rate2 = row3 == null ? void 0 : row3.killsPerMinute;
         const tipKey = `farm-mob-${mtype}`;
         const handlers = cooltipHandlers(
           tipKey,
@@ -85182,10 +85272,10 @@ ${ESTIMATE_HINT}`,
             { className: "ecu-farm__portrait" },
             wrapIconHtml(monsterSprite(mtype, { size: 18 }))
           ),
-          rate != null ? e(
+          rate2 != null ? e(
             "span",
             { className: "ecu-farm__rate" },
-            fmtRate3(rate),
+            fmtRate3(rate2),
             e("span", { className: "u" }, "/m")
           ) : null,
           drop ? e(ItemInstance, {
@@ -85205,6 +85295,7 @@ ${ESTIMATE_HINT}`,
       return e(
         "div",
         { className: "ecu-farm ecu-farm--glance", style: PIXEL_TEXT },
+        killsBar,
         e(
           "div",
           { className: "ecu-farm__glance-head" },
@@ -85263,10 +85354,6 @@ ${ESTIMATE_HINT}`,
       ),
       e("div", { className: "ecu-farm__kpi-l", style: PIXEL_TEXT }, l)
     );
-    const killSeries = stats.byMtype.length ? stats.byMtype[0].killsPerMinute != null ? stats.goldSeries.length ? stats.goldSeries.map((_, i) => {
-      const base = stats.killsPerMinute || 0;
-      return Math.max(0, base * (0.85 + i % 5 * 0.04));
-    }) : [stats.killsPerMinute || 0] : [0] : [0];
     let body = null;
     if (tab === "overview") {
       body = e(
@@ -85326,7 +85413,7 @@ ${ESTIMATE_HINT}`,
             "div",
             { className: "ecu-farm__chart" },
             e("h3", null, "Kills / min"),
-            chartSvg(killSeries, "#c8c8c8")
+            chartSvg(getKillRateSeries(), "#c8c8c8")
           ),
           e(
             "div",
@@ -85340,7 +85427,11 @@ ${ESTIMATE_HINT}`,
         ) : null
       );
     } else if (tab === "kills") {
-      body = e(
+      let typed = 0;
+      for (let i = 0; i < stats.byMtype.length; i++) {
+        typed += stats.byMtype[i].count;
+      }
+      const table = e(
         "table",
         { className: "ecu-farm__table" },
         e(
@@ -85383,6 +85474,28 @@ ${ESTIMATE_HINT}`,
             )
           )
         )
+      );
+      const perKpi = (n) => n != null ? fmtCompact(n) : "\u2014";
+      body = e(
+        React.Fragment,
+        null,
+        e(
+          "div",
+          { className: "ecu-farm__kpi-row" },
+          kpi(stats.total.toLocaleString("en-US"), "kills"),
+          kpi(
+            stats.killsPerMinute != null ? fmtRate3(stats.killsPerMinute) : "\u2014",
+            "/min"
+          ),
+          kpi(perKpi(stats.killsPerHour), "/h", "mute"),
+          kpi(perKpi(stats.killsPerDay), "/day", "mute")
+        ),
+        stats.byMtype.length ? table : null,
+        stats.total > typed ? e(
+          "div",
+          { className: "ecu-farm__sub", style: PIXEL_TEXT },
+          `+${stats.total - typed} killed before their type was sent`
+        ) : null
       );
     } else if (tab === "gold") {
       body = e(
@@ -85954,7 +86067,7 @@ ${ESTIMATE_HINT}`,
     const targetId = opts.targetId != null ? String(opts.targetId) : "";
     const selectedId2 = opts.selectedId != null ? String(opts.selectedId) : "";
     const partyKey = opts.partyKey || "";
-    const monsters = [];
+    const monsters2 = [];
     const players = [];
     let selfDot = null;
     let targetDot = null;
@@ -85973,7 +86086,7 @@ ${ESTIMATE_HINT}`,
       if (isAliveMonster(ent)) {
         const kind2 = ent.cooperative === true ? "boss" : "monster";
         const dot2 = { sx: p.sx, sy: p.sy, kind: kind2, id };
-        monsters.push(dot2);
+        monsters2.push(dot2);
         if (id && id === targetId) targetDot = dot2;
         if (id && id === selectedId2) selectedDot = dot2;
         continue;
@@ -85988,8 +86101,8 @@ ${ESTIMATE_HINT}`,
       if (id && id === targetId) targetDot = dot;
       if (id && id === selectedId2) selectedDot = dot;
     }
-    for (let i = 0; i < monsters.length; i++) {
-      const d = monsters[i];
+    for (let i = 0; i < monsters2.length; i++) {
+      const d = monsters2[i];
       drawDot(
         ctx,
         d.sx,
@@ -86927,20 +87040,20 @@ ${ESTIMATE_HINT}`,
     const g = G || getG() || null;
     const skills = (g == null ? void 0 : g.skills) || null;
     const items = (g == null ? void 0 : g.items) || null;
-    const monsters = (g == null ? void 0 : g.monsters) || null;
+    const monsters2 = (g == null ? void 0 : g.monsters) || null;
     const npcs = (g == null ? void 0 : g.npcs) || null;
     const maps = (g == null ? void 0 : g.maps) || null;
     const events = (g == null ? void 0 : g.events) || null;
     return {
       skills: catalogKeys(skills),
       items: catalogKeys(items),
-      monsters: catalogKeys(monsters),
+      monsters: catalogKeys(monsters2),
       npcs: catalogKeys(npcs),
       maps: catalogKeys(maps),
       events: catalogKeys(events),
       skillDetail: (k) => detailOf(skills, k),
       itemDetail: (k) => detailOf(items, k),
-      monsterDetail: (k) => detailOf(monsters, k),
+      monsterDetail: (k) => detailOf(monsters2, k),
       npcDetail: (k) => detailOf(npcs, k),
       mapDetail: (k) => detailOf(maps, k),
       eventDetail: (k) => detailOf(events, k)

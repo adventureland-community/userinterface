@@ -78,6 +78,30 @@ export const FARM_PANEL_CSS = `
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(0, 0, 0, 0.82);
 }
+.ecu-farm__kills {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.82);
+  color: #c8c8c8;
+  font-size: 13px;
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  white-space: nowrap;
+  cursor: grab;
+}
+.ecu-farm__kills:hover { border-color: rgba(255, 255, 255, 0.4); }
+.ecu-farm__kills-v {
+  font-size: 15px;
+  color: #eee;
+}
+.ecu-farm__kills .u {
+  font-size: 11px;
+  color: #b0b0b0;
+}
 .ecu-farm__open {
   border: none;
   border-left: 1px solid rgba(255, 255, 255, 0.18);

@@ -10,6 +10,8 @@ import {
 export type KillEvent = {
   id: string;
   luckm?: number;
+  /** Co-op contribution per player name — sent when a cooperative monster dies. */
+  points?: Record<string, number>;
   at: number;
 };
 
@@ -99,8 +101,11 @@ export type UiEvent = {
   raw?: any;
 };
 
-/** Mobs of an `entities` packet, raw. A hidden tab gets these while its `entities` go stale. */
-export type MonsterRow = { id?: unknown; type?: unknown; target?: unknown };
+/** `entities` packet, raw. A hidden tab gets these while its `window.entities` go stale. */
+export type EntitiesEvent = {
+  players: Array<{ id?: unknown; party?: unknown }>;
+  monsters: Array<{ id?: unknown; type?: unknown; target?: unknown }>;
+};
 
 function createChannel<T>(): {
   emit: (ev: T) => void;
@@ -128,7 +133,7 @@ const evalCh = createChannel<EvalEvent>();
 const gameResponseCh = createChannel<GameResponseEvent>();
 const lootCh = createChannel<LootEvent>();
 const uiCh = createChannel<UiEvent>();
-const monstersCh = createChannel<MonsterRow[]>();
+const entitiesCh = createChannel<EntitiesEvent>();
 
 let lastSocket: unknown = null;
 let hubStarted = false;
@@ -139,6 +144,8 @@ function onDeath(data: any): void {
   killCh.emit({
     id: String(data.id),
     luckm: data.luckm,
+    points:
+      data.points && typeof data.points === "object" ? data.points : undefined,
     at: Date.now(),
   });
 }
@@ -299,7 +306,11 @@ function onUi(data: any): void {
 }
 
 function onEntities(data: any): void {
-  if (Array.isArray(data?.monsters)) monstersCh.emit(data.monsters);
+  if (!data) return;
+  entitiesCh.emit({
+    players: Array.isArray(data.players) ? data.players : [],
+    monsters: Array.isArray(data.monsters) ? data.monsters : [],
+  });
 }
 
 function onChatLog(data: any): void {
@@ -384,7 +395,7 @@ export const onEvalSubscribe = evalCh.subscribe;
 export const onGameResponseSubscribe = gameResponseCh.subscribe;
 export const onLootSubscribe = lootCh.subscribe;
 export const onUiSubscribe = uiCh.subscribe;
-export const onMonsters = monstersCh.subscribe;
+export const onEntitiesSubscribe = entitiesCh.subscribe;
 
 /** Boot once; tracks socket.id reconnect and fans out typed events. */
 export function startSocketHub(): () => void {
