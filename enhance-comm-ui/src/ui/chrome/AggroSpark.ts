@@ -1,6 +1,8 @@
 import { getReact, e } from "../../host/react";
 import type { EntityLike } from "../../host/globals";
+import type { ControlState } from "../../lib/controlState";
 import { AGGRO_BADGE, PIXEL_TEXT } from "../../lib/typeScale";
+import { ControlBadge } from "./ControlBadge";
 import {
   aggroCooltipHandlers,
   aggroCooltipHtml,
@@ -18,12 +20,15 @@ export type AggroSparkProps = {
   /** Framed entity id (cooltip key) + display name. */
   ownerId?: string;
   ownerName?: string;
+  /** Drawn as an icon next to the count. */
+  states?: ControlState[];
 };
 
 /** Corner count of mobs targeting the framed entity. */
 export function AggroSpark(props: AggroSparkProps): any {
   const React = getReact();
-  const { count, className, mobs = [], owner, ownerId, ownerName } = props;
+  const { count, className, mobs = [], owner, ownerId, ownerName, states = [] } =
+    props;
   if (!(count > 0)) return null;
 
   const tipKey = aggroCooltipKey(ownerId != null ? String(ownerId) : "anon");
@@ -63,6 +68,7 @@ export function AggroSpark(props: AggroSparkProps): any {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        gap: "3px",
         background: "#8a1e1e",
         border: "1px solid #e05555",
         color: "#ffd0d0",
@@ -74,5 +80,14 @@ export function AggroSpark(props: AggroSparkProps): any {
       },
     },
     String(count),
+    states.length
+      ? e(ControlBadge, {
+          states,
+          compact: true,
+          bare: true,
+          entity: owner,
+          aggroMobs: mobs,
+        })
+      : null,
   );
 }

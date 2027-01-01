@@ -27,6 +27,13 @@ export function canonicalAbilityId(source: string): string {
   return mapped || source;
 }
 
+/** Attack itself, or a skill on its cooldown (`share: "attack"`: 3shot, 5shot, heal). */
+export function sharesAttackCooldown(source: string): boolean {
+  const id = canonicalAbilityId(source || "attack");
+  if (id === "attack") return true;
+  return getG()?.skills?.[id]?.share === "attack";
+}
+
 /** Server `player.attack_ms = round(1000.0 / player.frequency)`. */
 export function attackMsFromFrequency(
   frequency: number | null | undefined,

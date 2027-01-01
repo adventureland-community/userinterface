@@ -30,28 +30,21 @@ export const METER_VIEWS_CSS = `
   min-height: 0;
   min-width: 0;
 }
+/* sized to the pie by its view; faces are placed over it */
 .ecu-meter-pie-canvas-wrap {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative;
+  flex: none;
+}
+/* the mouse passes through to the canvas, which shows the slice's tooltip */
+.ecu-meter-pie-face {
+  position: absolute;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px #000);
 }
 .ecu-meter-pie canvas {
   display: block;
   max-width: 100%;
   max-height: 100%;
-}
-.ecu-meter-pie-legend {
-  flex: 0 1 42%;
-  min-width: 96px;
-  max-width: 48%;
-  max-height: 100%;
-  overflow: auto;
-  font-size: var(--meter-fs-body);
-  scrollbar-width: thin;
 }
 .ecu-meter-graph-canvas-wrap {
   flex: 1 1 auto;

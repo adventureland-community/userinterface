@@ -64,9 +64,10 @@ export const DEFAULT_LAYOUT_DESKTOP: Record<PanelId, PanelPos> = {
     frameH: 248,
     autoSize: true,
   },
+  // Below the minimap (bottom at 70%), tall enough for kills, gold and 2 chip rows.
   kills: {
     x: 1.2,
-    y: 78,
+    y: 87,
     anchor: "bl",
     frameW: 200,
     frameH: 140,

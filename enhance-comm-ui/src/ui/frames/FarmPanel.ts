@@ -1,5 +1,5 @@
 /**
- * Farm HUD — compact glance (nearby chips + gold spark) and details tabs.
+ * Farm HUD — compact glance (kills, gold, nearby chips) and details tabs.
  * Replaces KillKpiPanel. Panel id remains `kills` for layout persistence.
  */
 
@@ -19,14 +19,18 @@ import {
   farmMtypeRow,
   farmTopDrop,
   getFarmStats,
+  recordPurse,
   resetFarmSession,
   type FarmStats,
 } from "../../kpi/farmSession";
+import { startPurseSampler } from "../../host/purseSampler";
+import { getKillRateSeries } from "../../kpi/sessionKills";
 import { ensureFarmPanelCss } from "./farmPanelCss";
 
 type FarmTab = "overview" | "kills" | "gold" | "loot";
 
 function fmtCompact(n: number): string {
+  if (n >= 999_500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
   if (n >= 1000) {
     const k = n / 1000;
     const fixed = k >= 100 ? k.toFixed(0) : k.toFixed(1);
@@ -154,7 +158,19 @@ export function FarmPanel(): any {
   const [details, setDetails] = React.useState(false);
   const [tab, setTab] = React.useState("overview" as FarmTab);
   const [, bump] = React.useState(0);
+  // Rates fall while nothing dies, and then nothing else re-renders the panel.
+  React.useEffect(() => {
+    const id = window.setInterval(() => bump((n: number) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
   const settings = loadSettings();
+  const sampling = settings.farmPurseSampling;
+  const intervalSec = settings.farmPurseIntervalSec;
+  React.useEffect(
+    () =>
+      sampling ? startPurseSampler(recordPurse, intervalSec * 1000) : undefined,
+    [sampling, intervalSec],
+  );
   const grow = (settings.farmGlanceGrow || "right") as FarmGlanceGrow;
   const cols = settings.farmGlanceCols || 2;
   const rows =
@@ -166,12 +182,9 @@ export function FarmPanel(): any {
   const shown = nearby.slice(0, cap);
   const overflow = nearby.length - shown.length;
 
-  const goldLabel =
-    stats.goldGained > 0
-      ? fmtCompact(stats.goldGained)
-      : stats.goldPerMinute != null
-        ? fmtCompact(stats.goldPerMinute)
-        : "0";
+  // Without readings a 0 would be wrong, so leave gold and loot out.
+  const showGold = sampling || stats.goldGained > 0 || stats.loot.length > 0;
+  const goldLabel = `${fmtCompact(stats.goldGained)} g`;
   const goldRate =
     stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "—";
 
@@ -215,6 +228,37 @@ export function FarmPanel(): any {
     );
   }
 
+  const rate = (n: number | null, unit: string) =>
+    e(
+      "span",
+      { className: "ecu-farm__kills-r" },
+      n != null ? (n < 100 ? fmtRate(n) : fmtCompact(n)) : "—",
+      e("span", { className: "u" }, unit),
+    );
+  const killsBar = e(
+    "button",
+    {
+      type: "button",
+      className: "ecu-farm__kills",
+      style: PIXEL_TEXT,
+      "data-comm-drag-handle": "true",
+      "aria-label": "Farm kills — drag to move",
+      onClick: () => {
+        setTab("kills");
+        setDetails(true);
+      },
+    },
+    e(
+      "span",
+      { className: "ecu-farm__kills-v" },
+      stats.total.toLocaleString("en-US"),
+      e("span", { className: "u" }, stats.total === 1 ? " kill" : " kills"),
+    ),
+    rate(stats.killsPerMinute, "/m"),
+    rate(stats.killsPerHour, "/h"),
+    rate(stats.killsPerDay, "/d"),
+  );
+
   const goldBar = e(
     "button",
     {
@@ -231,7 +275,7 @@ export function FarmPanel(): any {
     e(
       "span",
       { className: "ecu-farm__gold-v" },
-      `${goldLabel}g `,
+      `${goldLabel} `,
       e("span", { className: "u" }, `${goldRate}/m`),
     ),
     sparkSvg(stats.goldSeries),
@@ -300,13 +344,14 @@ export function FarmPanel(): any {
     return e(
       "div",
       { className: "ecu-farm ecu-farm--glance", style: PIXEL_TEXT },
+      killsBar,
       e(
         "div",
         { className: "ecu-farm__glance-head" },
         e(
           "div",
           { className: "ecu-farm__gold-band" },
-          goldBar,
+          showGold ? goldBar : null,
           e(
             "button",
             {
@@ -372,17 +417,25 @@ export function FarmPanel(): any {
       e("div", { className: "ecu-farm__kpi-l", style: PIXEL_TEXT }, l),
     );
 
-  const killSeries = stats.byMtype.length
-    ? stats.byMtype[0].killsPerMinute != null
-      ? stats.goldSeries.length
-        ? stats.goldSeries.map((_, i) => {
-            // Approximate pace series from total rate when we lack per-tick kills.
-            const base = stats.killsPerMinute || 0;
-            return Math.max(0, base * (0.85 + (i % 5) * 0.04));
-          })
-        : [stats.killsPerMinute || 0]
-      : [0]
-    : [0];
+  // Gold and loot are off until the viewer accepts the extra connection.
+  const samplingOffer = e(
+    "div",
+    { className: "ecu-farm__sub", style: PIXEL_TEXT },
+    "Gold and loot are off. Reading them opens a short extra connection per fighter, every minute unless changed in Settings. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected. ",
+    e(
+      "button",
+      {
+        type: "button",
+        className: "ecu-farm__btn",
+        style: PIXEL_TEXT,
+        onClick: () => {
+          saveSettings({ farmPurseSampling: true });
+          bump((n: number) => n + 1);
+        },
+      },
+      "Turn on",
+    ),
+  );
 
   let body: any = null;
   if (tab === "overview") {
@@ -398,21 +451,27 @@ export function FarmPanel(): any {
             ? `kills · ${fmtRate(stats.killsPerMinute)}/min`
             : "kills",
         ),
-        kpi(
-          `${fmtCompact(stats.goldGained)}g`,
-          stats.goldPerMinute != null
-            ? `gold · ${fmtCompact(stats.goldPerMinute)}/min`
-            : "gold",
-          "gold",
-        ),
-        kpi(
-          stats.lootPerMinute != null ? fmtLootRate(stats.lootPerMinute) : "—",
-          "loot /min",
-        ),
-        kpi(
-          stats.goldPerKill != null ? stats.goldPerKill.toFixed(1) : "—",
-          "gold / kill",
-        ),
+        ...(showGold
+          ? [
+              kpi(
+                goldLabel,
+                stats.goldPerMinute != null
+                  ? `gold · ${fmtCompact(stats.goldPerMinute)}/min`
+                  : "gold",
+                "gold",
+              ),
+              kpi(
+                stats.lootPerMinute != null
+                  ? fmtLootRate(stats.lootPerMinute)
+                  : "—",
+                "loot /min",
+              ),
+              kpi(
+                stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "—",
+                "gold / kill",
+              ),
+            ]
+          : []),
       ),
       e(
         "div",
@@ -454,22 +513,28 @@ export function FarmPanel(): any {
               "div",
               { className: "ecu-farm__chart" },
               e("h3", null, "Kills / min"),
-              chartSvg(killSeries, "#c8c8c8"),
+              chartSvg(getKillRateSeries(), "#c8c8c8"),
             ),
-            e(
-              "div",
-              { className: "ecu-farm__chart" },
-              e("h3", null, "Gold / min"),
-              chartSvg(
-                stats.goldSeries.length ? stats.goldSeries : [0],
-                "#e8c96a",
-              ),
-            ),
+            showGold
+              ? e(
+                  "div",
+                  { className: "ecu-farm__chart" },
+                  e("h3", null, "Gold / min"),
+                  chartSvg(
+                    stats.goldSeries.length ? stats.goldSeries : [0],
+                    "#e8c96a",
+                  ),
+                )
+              : null,
           )
         : null,
     );
   } else if (tab === "kills") {
-    body = e(
+    let typed = 0;
+    for (let i = 0; i < stats.byMtype.length; i++) {
+      typed += stats.byMtype[i].count;
+    }
+    const table = e(
       "table",
       { className: "ecu-farm__table" },
       e(
@@ -515,6 +580,30 @@ export function FarmPanel(): any {
         ),
       ),
     );
+    const perKpi = (n: number | null) => (n != null ? fmtCompact(n) : "—");
+    body = e(
+      React.Fragment,
+      null,
+      e(
+        "div",
+        { className: "ecu-farm__kpi-row" },
+        kpi(stats.total.toLocaleString("en-US"), "kills"),
+        kpi(
+          stats.killsPerMinute != null ? fmtRate(stats.killsPerMinute) : "—",
+          "/min",
+        ),
+        kpi(perKpi(stats.killsPerHour), "/h", "mute"),
+        kpi(perKpi(stats.killsPerDay), "/day", "mute"),
+      ),
+      stats.byMtype.length ? table : null,
+      stats.total > typed
+        ? e(
+            "div",
+            { className: "ecu-farm__sub", style: PIXEL_TEXT },
+            `+${stats.total - typed} killed before their type was sent`,
+          )
+        : null,
+    );
   } else if (tab === "gold") {
     body = e(
       React.Fragment,
@@ -522,7 +611,7 @@ export function FarmPanel(): any {
       e(
         "div",
         { className: "ecu-farm__kpi-row" },
-        kpi(`${fmtCompact(stats.goldGained)}g`, "session", "gold"),
+        kpi(goldLabel, "session", "gold"),
         kpi(
           stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "—",
           "/min",
@@ -534,7 +623,7 @@ export function FarmPanel(): any {
           "mute",
         ),
         kpi(
-          stats.goldPerKill != null ? stats.goldPerKill.toFixed(1) : "—",
+          stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "—",
           "g/kill",
         ),
       ),
@@ -545,15 +634,19 @@ export function FarmPanel(): any {
             e("h3", null, "Gold / min trend"),
             chartSvg(stats.goldSeries, "#e8c96a"),
           )
-        : e(
-            "div",
-            { className: "ecu-farm__sub", style: PIXEL_TEXT },
-            "Gold spark fills as the watched purse moves.",
-          ),
+        : !sampling
+          ? samplingOffer
+          : e(
+              "div",
+              { className: "ecu-farm__sub", style: PIXEL_TEXT },
+              "Needs two looks at your fighters' purses. Gold spent, sent away or banked in between is skipped.",
+            ),
     );
   } else {
     body =
-      stats.loot.length === 0
+      stats.loot.length === 0 && !sampling
+        ? samplingOffer
+        : stats.loot.length === 0
         ? e(
             "div",
             { className: "ecu-farm__sub", style: PIXEL_TEXT },
@@ -593,11 +686,8 @@ export function FarmPanel(): any {
                       e(
                         "span",
                         { className: "ecu-farm__loot-meta" },
-                        e(
-                          "span",
-                          null,
-                          `${itemDisplayName(row.name) || row.name} · ×${row.q}`,
-                        ),
+                        e("span", null, itemDisplayName(row.name) || row.name),
+                        e("span", { className: "u" }, `×${row.q}`),
                       ),
                     ),
                   ),

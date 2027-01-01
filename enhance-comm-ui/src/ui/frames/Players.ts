@@ -14,7 +14,10 @@ import {
   unitCooltipKey,
 } from "../chrome/unitCooltip";
 import { controlBorderTint, getControlStates } from "../../lib/controlState";
-import { chipOutline } from "../../lib/chipOutline";
+import { chipOutline, chipOutlineColor } from "../../lib/chipOutline";
+import { activeTheme } from "../../themes";
+import { UnitPortrait } from "../chrome/UnitPortrait";
+import { VitalsColumn } from "../chrome/VitalsColumn";
 import {
   getSettings,
   patchSettings,
@@ -122,8 +125,7 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
   const pid = String(player.id);
   const selected =
     ctx.selectedEntity != null && String(ctx.selectedEntity) === pid;
-  const observed =
-    ctx.observingId != null && String(ctx.observingId) === pid;
+  const observed = ctx.observingId != null && String(ctx.observingId) === pid;
   const aggroMobs = aggroOn(ctx.byTarget, pid);
   const hasAggro = aggroMobs.length > 0;
   const color = classColors[player.ctype || ""] || "#888";
@@ -131,19 +133,52 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
   const controlStates = getControlStates(player, aggroMobs);
   const controlTint = controlBorderTint(controlStates);
 
-  const outline = chipOutline({
-    hasAggro,
-    controlTint,
-    observed,
-    selected,
-  });
+  const outlineState = { hasAggro, controlTint, observed, selected };
+  const outline = chipOutline(outlineState);
+  const theme = activeTheme();
+  const layout = theme.layout ?? {};
+  const hasThemedVitals = !!theme.UnitVitals;
+  const showPortrait = getSettings().unitFramePortraits.players;
+  // Fear sits on the aggro count in themes that own control badges (even when portraits are off).
+  const fearOnAggro = !!layout.ownsControlBadges;
+  // Whenever a portrait is shown, it visualizes hard CC with a hover tooltip — skip the duplicate bar pill.
+  const hardCcOnPortrait = showPortrait;
+  const aggroStates = fearOnAggro
+    ? controlStates.filter((state) => state.kind === "fear")
+    : [];
+  const nameStates = controlStates.filter(
+    (state) =>
+      !(fearOnAggro && state.kind === "fear") &&
+      !(hardCcOnPortrait && state.kind === "hardcc"),
+  );
+  const nameCluster = [
+    e(InspectButton, { key: "inspect", entity: player, compact: true }),
+    e(NameWithControl, {
+      key: "name",
+      className: "ecu-chip-namecluster",
+      name: layout.ownsLevelBadge
+        ? String(player.id)
+        : `${player.level ?? ""} ${player.id}`,
+      states: nameStates,
+      compact: true,
+      iconSize: 16,
+      entity: player,
+      aggroMobs,
+    }),
+  ];
 
   const showBuffs = showUnderChipBuffs(
     ctx.buffMode,
     ctx.visibleChipCount,
     observed,
   );
-  const maxVisible = underChipBuffMaxVisible(ctx.buffMode);
+  // As many as fit beside the +N.
+  const maxVisible = underChipBuffMaxVisible(
+    ctx.buffMode,
+    layout.effectIconPitch
+      ? Math.floor(ctx.chipWidth / layout.effectIconPitch) - 1
+      : undefined,
+  );
 
   // Cooltip on HP/MP only — never on the chip root (that stole buff hover).
   const tipKey = unitCooltipKey(pid);
@@ -200,65 +235,108 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
           pointerEvents: "auto",
         },
       },
-      e(
-        "div",
-        {
-          style: {
-            position: "relative",
-            minHeight: "26px",
-            height: "26px",
-            overflow: "visible",
-            background: "rgba(0,0,0,0.45)",
-            outline,
-            boxShadow: hasAggro
-              ? "inset 0 0 0 1px rgba(224,85,85,0.55)"
-              : observed
-                ? "inset 0 -2px 0 #e13758"
-                : undefined,
-          },
-        },
-        e("div", {
-          style: {
-            display: "block",
-            height: "100%",
-            width: `${hpPct(player)}%`,
-            background: color,
-          },
-        }),
-        e(
-          "div",
-          {
-            style: {
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: 0,
-              bottom: 0,
-              display: "flex",
-              alignItems: "center",
-              padding: "0 7px",
-              minWidth: 0,
-              overflow: "visible",
-              fontSize: TYPE.name,
-              letterSpacing: "0.04em",
-              lineHeight: 1,
-              color: "#fff",
-              pointerEvents: "none",
-              ...PIXEL_TEXT,
+      hasThemedVitals
+        ? e(
+            VitalsColumn,
+            {
+              entity: player,
+              entityId: player.id,
+              hp: player.hp || 0,
+              maxHp: player.max_hp || 1,
+              mp: player.mp,
+              maxMp: player.max_mp,
+              isCompact: true,
+              isFocused: observed,
+              showPortrait,
+              frameColor: observed ? undefined : chipOutlineColor(outlineState),
+              portraitSize: ctx.chipWidth < 160 ? 40 : undefined,
             },
-          },
-          e(InspectButton, { entity: player, compact: true }),
-          e(NameWithControl, {
-            className: "ecu-chip-namecluster",
-            name: `${player.level ?? ""} ${player.id}`,
-            states: controlStates,
-            compact: true,
-            iconSize: 16,
-            entity: player,
-            aggroMobs,
-          }),
-        ),
-      ),
+            ...nameCluster,
+          )
+        : e(
+            "div",
+            {
+              style: {
+                display: "flex",
+                alignItems: "stretch",
+                gap: showPortrait ? "3px" : undefined,
+              },
+            },
+            showPortrait ? e(UnitPortrait, { entity: player, size: 33 }) : null,
+            e(
+              "div",
+              { style: { flex: "1 1 auto", minWidth: 0 } },
+              e(
+                "div",
+                {
+                  style: {
+                    position: "relative",
+                    minHeight: "26px",
+                    height: "26px",
+                    overflow: "visible",
+                    background: "rgba(0,0,0,0.45)",
+                    outline,
+                    boxShadow: hasAggro
+                      ? "inset 0 0 0 1px rgba(224,85,85,0.55)"
+                      : observed
+                        ? "inset 0 -2px 0 #e13758"
+                        : undefined,
+                  },
+                },
+                e("div", {
+                  style: {
+                    display: "block",
+                    height: "100%",
+                    width: `${hpPct(player)}%`,
+                    background: color,
+                  },
+                }),
+                e(
+                  "div",
+                  {
+                    style: {
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      padding: "0 7px",
+                      minWidth: 0,
+                      overflow: "visible",
+                      fontSize: TYPE.name,
+                      letterSpacing: "0.04em",
+                      lineHeight: 1,
+                      color: "#fff",
+                      pointerEvents: "none",
+                      ...PIXEL_TEXT,
+                    },
+                  },
+                  ...nameCluster,
+                ),
+              ),
+              e(
+                "div",
+                {
+                  style: {
+                    marginTop: "2px",
+                    height: "5px",
+                    overflow: "hidden",
+                    background: "rgba(0,0,0,0.45)",
+                  },
+                },
+                e("div", {
+                  style: {
+                    display: "block",
+                    height: "100%",
+                    width: `${mpPct(player)}%`,
+                    background: "#3a6fd8",
+                  },
+                }),
+              ),
+            ),
+          ),
       e(AggroSpark, {
         count: aggroMobs.length,
         className: "ecu-chip-aggro",
@@ -266,26 +344,8 @@ function renderPlayerChip(player: EntityLike, ctx: ChipCtx): any {
         owner: player,
         ownerId: pid,
         ownerName: String(player.name || player.id),
+        states: aggroStates,
       }),
-      e(
-        "div",
-        {
-          style: {
-            marginTop: "2px",
-            height: "5px",
-            overflow: "hidden",
-            background: "rgba(0,0,0,0.45)",
-          },
-        },
-        e("div", {
-          style: {
-            display: "block",
-            height: "100%",
-            width: `${mpPct(player)}%`,
-            background: "#3a6fd8",
-          },
-        }),
-      ),
     ),
     showBuffs
       ? e(EffectsRow, {
@@ -332,7 +392,7 @@ function renderPartyBlock(opts: {
       e(
         "div",
         {
-          className: "ecu-roster-party-name",
+          className: "ecu-roster-party-name is-party",
           style: {
             fontSize: TYPE.secondary,
             color: "#ccc",
@@ -410,8 +470,15 @@ export function Players(props: PlayersProps): any {
   );
 
   const phone = detectViewportProfile() === "phone";
-  const chipWidth = phone ? PHONE_CHIP_WIDTH : PARTY_CHIP_WIDTH;
-  const maxCols = phone ? PHONE_MAX_COLS : PARTY_MAX_COLS;
+  const layout = activeTheme().layout ?? {};
+  const showPortrait = getSettings().unitFramePortraits.players;
+  const desktopChipWidth = showPortrait
+    ? (layout.rosterChipWidthWithPortrait ?? PARTY_CHIP_WIDTH + 36)
+    : (layout.rosterChipWidth ?? PARTY_CHIP_WIDTH);
+  const chipWidth = phone ? PHONE_CHIP_WIDTH : desktopChipWidth;
+  const maxCols = phone
+    ? PHONE_MAX_COLS
+    : (layout.rosterMaxCols ?? PARTY_MAX_COLS);
   const observing = findObserving(props.entities, props.observingId);
   const allParties = partyGroups(props.entities);
   const parties = filterPartiesForShow({

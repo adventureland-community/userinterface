@@ -1,14 +1,13 @@
 /**
  * Farm session — gold + loot on top of session kills.
- * Kill attribution stays in sessionKills; this owns chest gold/items + gold rate series.
+ * Kill attribution stays in sessionKills. Gold and loot are what our fighters' purses and bags gain
+ * between two snapshots (host/purseSampler): viewers get no message when a chest is opened.
  */
 
-import { getObserving } from "../host/al";
+import type { PurseSnapshot } from "../host/purseSampler";
 import {
-  onLootSubscribe,
-  type LootEvent,
-} from "../sockets/hub";
-import {
+  getKillSessionId,
+  getLastHitAt,
   getNearbyMtypes,
   getRecentKillMtype,
   getStats as getKillStats,
@@ -21,7 +20,33 @@ import {
 } from "./sessionKills";
 
 const GOLD_SERIES_MAX = 24;
-const GOLD_SAMPLE_MS = 5_000;
+const GOLD_SERIES_MS = 20_000;
+/** Older snapshots only set a new starting point. Grows with the read interval. */
+const PURSE_GAP_MS = 180_000;
+/** One fighter's loss and another's gain this close together can be one transfer. Grows too. */
+const TRANSFER_MS = 60_000;
+
+type FarmLoot = {
+  items: Array<{ name: string; q: number; level?: number }>;
+  at: number;
+  /** Pins attribution (preview seed); else the most recent kill. */
+  fromMtype?: string;
+};
+
+type Purse = {
+  at: number;
+  gold: number;
+  counts: Record<string, number>;
+  /** Time this character's gains were measured over. */
+  measuredMs: number;
+  /** Gold/min in the last interval. */
+  rate: number;
+  banked?: boolean;
+  /** Last booked interval, taken back if it turns out to be a transfer. */
+  booked?: { at: number; gold: number; ms: number };
+  /** Last time gold left this purse. */
+  lost?: { at: number; gold: number };
+};
 
 export type FarmLootRow = {
   name: string;
@@ -63,24 +88,24 @@ type LootBucket = {
 };
 
 let goldGained = 0;
-let lastGoldSample: number | null = null;
-let lastGoldAt = 0;
+let purses: Record<string, Purse> = {};
+let goldSeriesAt = 0;
 /** Rolling gold/min samples for sparkline. */
 let goldSeries: number[] = [];
 let lootByName: Record<string, LootBucket> = {};
 /** Chest items attributed to a kill mtype (glance portrait+item). */
 let lootByMtype: Record<string, Record<string, LootBucket>> = {};
 let lootStartedAt = 0;
-let unsubLoot: (() => void) | null = null;
 let combatAt = 0;
 let idleMs = 0;
 let lastTickAt = 0;
 let lastKillTotal = 0;
+let killSessionId = 0;
 
 function clearFarm(): void {
   goldGained = 0;
-  lastGoldSample = null;
-  lastGoldAt = 0;
+  purses = {};
+  goldSeriesAt = 0;
   goldSeries = [];
   lootByName = {};
   lootByMtype = {};
@@ -108,39 +133,123 @@ function bumpLootBucket(
   if (level != null) prev.level = level;
 }
 
-function sampleGold(now: number): void {
-  const obs = getObserving();
-  if (!obs || typeof obs.gold !== "number") return;
-  const g = obs.gold;
-  if (lastGoldSample == null) {
-    lastGoldSample = g;
-    lastGoldAt = now;
-    return;
+/** Bag and worn items by name, so a gear swap changes nothing. Potions are supplies, not loot. */
+function countItems(snapshot: PurseSnapshot): Record<string, number> {
+  const defs = (window as any).G?.items || {};
+  const counts: Record<string, number> = {};
+  const all = [...snapshot.items, ...Object.values(snapshot.slots)] as any[];
+  for (const it of all) {
+    if (!it?.name || defs[it.name]?.type === "pot") continue;
+    counts[it.name] = (counts[it.name] || 0) + (it.q || 1);
   }
-  if (now - lastGoldAt < GOLD_SAMPLE_MS) return;
-  const delta = g - lastGoldSample;
-  lastGoldSample = g;
-  const elapsedMin = Math.max(now - lastGoldAt, GOLD_SAMPLE_MS) / 60_000;
-  lastGoldAt = now;
-  if (delta > 0) {
-    goldGained += delta;
-    const rate = delta / elapsedMin;
-    goldSeries = goldSeries.concat([rate]);
-    while (goldSeries.length > GOLD_SERIES_MAX) goldSeries.shift();
-  } else if (goldSeries.length) {
-    // Flat sample keeps spark alive when gold is quiet.
-    goldSeries = goldSeries.concat([goldSeries[goldSeries.length - 1] * 0.85]);
-    while (goldSeries.length > GOLD_SERIES_MAX) goldSeries.shift();
-  }
+  return counts;
 }
 
 /**
- * Chest loot items only. Session gold comes from observing.gold samples so
- * party chest gold is not double-counted against the watched purse.
- * Optional `fromMtype` pins attribution (preview seed); else recent kill.
+ * A gain close to what the other fighter lost, with slack for what both farmed or spent meanwhile.
+ * A far larger gain is farming next to someone who bought potions.
  */
+function looksLikeTransfer(
+  lost: { at: number; gold: number },
+  gain: { at: number; gold: number },
+  everyMs: number,
+): boolean {
+  return (
+    Math.abs(gain.at - lost.at) <= Math.max(TRANSFER_MS, 1.5 * everyMs) &&
+    gain.gold >= lost.gold * 0.9 &&
+    gain.gold <= lost.gold * 2
+  );
+}
+
+/** The sender can be read after the receiver, whose gain is then already booked. */
+function takeBackTransfer(
+  sender: string,
+  lost: { at: number; gold: number },
+  everyMs: number,
+): boolean {
+  for (const name in purses) {
+    const purse = purses[name];
+    if (name === sender || !purse.booked) continue;
+    if (!looksLikeTransfer(lost, purse.booked, everyMs)) continue;
+    goldGained -= purse.booked.gold;
+    purse.measuredMs -= purse.booked.ms;
+    purse.rate = 0;
+    if (goldSeriesAt >= purse.booked.at) goldSeries = goldSeries.slice(0, -1);
+    purse.booked = undefined;
+    return true;
+  }
+  return false;
+}
+
+/** True when another own fighter just lost what this one gained. */
+function receivedTransfer(
+  receiver: string,
+  gain: { at: number; gold: number },
+  everyMs: number,
+): boolean {
+  for (const name in purses) {
+    const purse = purses[name];
+    if (name === receiver || !purse.lost) continue;
+    if (!looksLikeTransfer(purse.lost, gain, everyMs)) continue;
+    purse.lost = undefined;
+    return true;
+  }
+  return false;
+}
+
+/** Book what a fighter gained since its previous snapshot. */
+export function recordPurse(snapshot: PurseSnapshot): void {
+  const { name, gold, at, everyMs = GOLD_SERIES_MS } = snapshot;
+  const counts = countItems(snapshot);
+  const prev = purses[name];
+  const next: Purse = {
+    at,
+    gold,
+    counts,
+    measuredMs: prev?.measuredMs || 0,
+    rate: prev?.rate || 0,
+    banked: snapshot.banked,
+    lost: prev?.lost,
+  };
+  purses[name] = next;
+  // Gold sent away or spent hides what came in, so that interval counts for nothing, time included.
+  if (!prev || at <= prev.at || at - prev.at > Math.max(PURSE_GAP_MS, 2.5 * everyMs)) return;
+  // The same goes for the bank: a withdrawal is not income.
+  if (snapshot.banked || prev.banked) return;
+  if (gold < prev.gold) {
+    const lost = { at, gold: prev.gold - gold };
+    if (!takeBackTransfer(name, lost, everyMs)) next.lost = lost;
+    return;
+  }
+  const ms = at - prev.at;
+  const gain = { at, gold: gold - prev.gold, ms };
+  if (receivedTransfer(name, gain, everyMs)) return;
+  next.booked = gain;
+  goldGained += gain.gold;
+  next.measuredMs += ms;
+  next.rate = ((gold - prev.gold) / ms) * 60_000;
+
+  const items: FarmLoot["items"] = [];
+  for (const item in counts) {
+    const q = counts[item] - (prev.counts[item] || 0);
+    if (q > 0) items.push({ name: item, q });
+  }
+  if (items.length) ingestFarmLoot({ items, at });
+
+  if (at - goldSeriesAt < GOLD_SERIES_MS) return;
+  let rate = 0;
+  for (const other in purses) {
+    if (at - purses[other].at > 3 * Math.max(GOLD_SERIES_MS, everyMs)) continue;
+    if (!purses[other].measuredMs) return; // A sum without this fighter would start too low.
+    rate += purses[other].rate;
+  }
+  goldSeriesAt = at;
+  goldSeries = goldSeries.concat([rate]).slice(-GOLD_SERIES_MAX);
+}
+
+/** Items gained, with the monster they most likely came from. */
 export function ingestFarmLoot(
-  ev: LootEvent & { fromMtype?: string },
+  ev: FarmLoot,
 ): void {
   if (!lootStartedAt) lootStartedAt = ev.at;
   const mtype = ev.fromMtype || getRecentKillMtype();
@@ -152,15 +261,11 @@ export function ingestFarmLoot(
       bumpLootBucket(lootByMtype[mtype], it.name, it.q, it.level, ev.at);
     }
   }
-  if (ev.gold > 0 || ev.items.length) {
-    combatAt = ev.at;
-  }
 }
 
 function topDropFromBag(
   bag: Record<string, LootBucket> | undefined,
-  started: number,
-  now: number,
+  measuredMs: number,
 ): FarmMtypeDrop | undefined {
   if (!bag) return undefined;
   const names = Object.keys(bag);
@@ -175,12 +280,11 @@ function topDropFromBag(
       best = row;
     }
   }
-  const span = Math.max(now - (best.firstAt || started || now), 1_000) / 1000;
   return {
     name: bestName,
     q: best.q,
     level: best.level,
-    perMin: best.q > 0 ? (best.q / span) * 60 : null,
+    perMin: measuredMs ? (best.q / measuredMs) * 60_000 : null,
   };
 }
 
@@ -189,7 +293,13 @@ export function updateFarmContext(
 ): void {
   const now = Date.now();
   updateKillContext(entities);
-  sampleGold(now);
+  if (getKillSessionId() !== killSessionId) {
+    // Another character: its purse and loot are not this session's.
+    killSessionId = getKillSessionId();
+    clearFarm();
+  }
+  // Hits count too: a pack can take longer than the idle limit to die.
+  combatAt = Math.max(combatAt, getLastHitAt());
   const kills = getKillStats().total;
   if (kills > lastKillTotal) {
     combatAt = now;
@@ -205,15 +315,7 @@ export function updateFarmContext(
 }
 
 export function startFarmSession(): () => void {
-  const stopKills = startSessionKills();
-  if (!unsubLoot) unsubLoot = onLootSubscribe(ingestFarmLoot);
-  return () => {
-    stopKills();
-    if (unsubLoot) {
-      unsubLoot();
-      unsubLoot = null;
-    }
-  };
+  return startSessionKills();
 }
 
 export function resetFarmSession(): void {
@@ -225,16 +327,12 @@ export function getFarmStats(): FarmStats {
   const kills = getKillStats();
   const now = Date.now();
   const started = kills.sessionStartedAt || lootStartedAt;
-  let goldPerMinute: number | null = null;
-  let goldPerHour: number | null = null;
-  if (started && goldGained > 0) {
-    const elapsedSec = Math.max(now - started, 1_000) / 1000;
-    goldPerMinute = (goldGained / elapsedSec) * 60;
-    goldPerHour = goldPerMinute * 60;
-  } else if (goldSeries.length) {
-    goldPerMinute = goldSeries[goldSeries.length - 1];
-    goldPerHour = goldPerMinute * 60;
+  let measuredMs = 0;
+  for (const name in purses) {
+    measuredMs = Math.max(measuredMs, purses[name].measuredMs);
   }
+  const goldPerMinute = measuredMs ? (goldGained / measuredMs) * 60_000 : null;
+  const goldPerHour = goldPerMinute != null ? goldPerMinute * 60 : null;
 
   const loot: FarmLootRow[] = [];
   const names = Object.keys(lootByName);
@@ -243,30 +341,29 @@ export function getFarmStats(): FarmStats {
     const name = names[i];
     const row = lootByName[name];
     lootTotal += row.q;
-    const span = Math.max(now - (row.firstAt || started || now), 1_000) / 1000;
     loot.push({
       name,
       q: row.q,
       level: row.level,
-      perMin: row.q > 0 ? (row.q / span) * 60 : null,
+      perMin: measuredMs ? (row.q / measuredMs) * 60_000 : null,
       firstAt: row.firstAt,
       lastAt: row.lastAt,
     });
   }
   loot.sort((a, b) => b.q - a.q);
 
-  let lootPerMinute: number | null = null;
-  if (started && lootTotal > 0) {
-    const elapsedSec = Math.max(now - started, 1_000) / 1000;
-    lootPerMinute = (lootTotal / elapsedSec) * 60;
-  }
+  const lootPerMinute = measuredMs ? (lootTotal / measuredMs) * 60_000 : null;
 
   const goldPerKill =
-    kills.total > 0 && goldGained > 0 ? goldGained / kills.total : null;
+    goldPerMinute && kills.killsPerMinute
+      ? goldPerMinute / kills.killsPerMinute
+      : null;
 
   let downtimePct: number | null = null;
-  if (started && lastTickAt) {
-    const span = Math.max(lastTickAt - started, 1);
+  // Idle time only accrues once fighting has begun, so measure from there too.
+  const fighting = kills.firstKillAt || lootStartedAt;
+  if (fighting && lastTickAt) {
+    const span = Math.max(lastTickAt - fighting, 1);
     downtimePct = Math.max(0, Math.min(100, Math.round((idleMs / span) * 100)));
   }
 
@@ -300,7 +397,7 @@ export function getFarmStats(): FarmStats {
   const mtypes = Object.keys(lootByMtype);
   for (let i = 0; i < mtypes.length; i++) {
     const mt = mtypes[i];
-    const top = topDropFromBag(lootByMtype[mt], started, now);
+    const top = topDropFromBag(lootByMtype[mt], measuredMs);
     if (top) topDropByMtype[mt] = top;
   }
 
@@ -342,19 +439,16 @@ export function farmTopDrop(
  * No-op unless `window.__ecuOverlayPreview`.
  */
 export function seedFarmPreviewDemo(): void {
-  const w = window as Window & {
-    __ecuOverlayPreview?: boolean;
-    observing?: { gold?: number } | null;
-  };
+  const w = window as Window & { __ecuOverlayPreview?: boolean };
   if (!w.__ecuOverlayPreview) return;
   clearFarm();
   seedSessionKillsForPreview();
   const now = Date.now();
   lootStartedAt = now - 11 * 60_000;
   goldGained = 32_840;
-  lastGoldSample =
-    typeof w.observing?.gold === "number" ? w.observing.gold : 100_000;
-  lastGoldAt = now;
+  purses = {
+    preview: { at: now, gold: 0, counts: {}, measuredMs: 12 * 60_000, rate: 0 },
+  };
   goldSeries = [
     1200, 1450, 1380, 1620, 1710, 1550, 1680, 1820, 1740, 1900, 1860, 2010,
   ];
@@ -376,8 +470,6 @@ export function seedFarmPreviewDemo(): void {
     const mt = kills.byMtype[i].mtype;
     noteRecentKillMtypeForPreview(mt, now - 30_000 - i * 1000);
     ingestFarmLoot({
-      gold: 0,
-      party: true,
       at: now - 90_000 + i * 1000,
       fromMtype: mt,
       items: [dropPairs[i]],
@@ -386,8 +478,6 @@ export function seedFarmPreviewDemo(): void {
   // Extra unattributed session loot still shows on Details · Loot.
   if (kills.byMtype.length < dropPairs.length) {
     ingestFarmLoot({
-      gold: 0,
-      party: true,
       at: now - 80_000,
       items: dropPairs.slice(kills.byMtype.length),
     });

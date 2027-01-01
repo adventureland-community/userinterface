@@ -634,6 +634,19 @@ export function CommUI(props: CommUIProps): any {
     };
   }, [viewportProfile, layoutEdit]);
 
+  // Panels read the theme while rendering, so a change only needs a render.
+  const [, themeBump] = React.useState(0);
+  React.useEffect(() => {
+    const onSettings = (ev: Event) => {
+      const patch = (ev as CustomEvent).detail || {};
+      if (patch.theme != null || patch.unitFramePortraits != null) {
+        themeBump((n: number) => n + 1);
+      }
+    };
+    window.addEventListener("ecu:settings", onSettings);
+    return () => window.removeEventListener("ecu:settings", onSettings);
+  }, []);
+
   const [layoutGuideActive, setLayoutGuideActive] = React.useState(() =>
     isLayoutGuideActive(),
   );

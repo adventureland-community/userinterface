@@ -3,6 +3,8 @@
  * ECU loads after this and wraps real add_name_tag / FOV / camera like live.
  */
 
+import { createOverlaySocket } from "./overlaySocket";
+
 type StockWindow = Window & {
   __ecuOverlayPreview?: boolean;
   __ecuStockHost?: boolean;
@@ -69,10 +71,7 @@ function prepareMapGeometry(w: StockWindow, mapName: string): boolean {
 
 function installOverlaySocketStub(w: StockWindow): void {
   w.init_socket = function ecuOverlayInitSocket() {
-    w.socket = {
-      emit: function () {},
-      on: function () {},
-    };
+    w.socket = createOverlaySocket("ecu-overlay-stock");
     w.socket_ready = true;
     if (w.resources_loaded && typeof w.launch_game === "function") {
       try {

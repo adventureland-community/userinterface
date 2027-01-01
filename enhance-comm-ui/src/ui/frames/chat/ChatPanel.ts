@@ -687,6 +687,12 @@ export function ChatPanel(props: ChatPanelProps = {}): any {
       }
 
       shell.classList.remove("ecu-chat-shell-expanded");
+      // on a desktop, expand makes the window large over the game; the frame keeps its saved size
+      shell.classList.toggle("ecu-chat-shell-wide", expanded);
+      if (expanded) {
+        shell.setAttribute("data-ecu-suspend-frame-resize", "1");
+        return;
+      }
       shell.removeAttribute("data-ecu-suspend-frame-resize");
       syncPhoneSheetOpenClass();
       const saved = preExpandSizeRef.current;
@@ -710,7 +716,7 @@ export function ChatPanel(props: ChatPanelProps = {}): any {
       if (timer) window.clearTimeout(timer);
       const shell = findPanelShell(rootRef.current, "chat");
       if (shell) {
-        shell.classList.remove("ecu-chat-shell-expanded");
+        shell.classList.remove("ecu-chat-shell-expanded", "ecu-chat-shell-wide");
         shell.removeAttribute("data-ecu-suspend-frame-resize");
       }
       syncPhoneSheetOpenClass();

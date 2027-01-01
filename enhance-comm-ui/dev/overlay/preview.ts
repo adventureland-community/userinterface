@@ -9,11 +9,20 @@ import {
   subscribeInstanceSim,
 } from "../../src/debug/instanceSim";
 import { bootStockHost } from "./bootStockHost";
-import { installPreviewHost } from "./hostStub";
+import { applyChromeFocusClass } from "./chromeFocus";
+import { installPreviewHost, seedPreviewSettings } from "./hostStub";
 import { mountSimDock, pinHudBelowToolbar } from "./simDock";
 import { syncSimToHost } from "./simHost";
 
 const SIM_TICK_MS = 250;
+
+// ECU's script tag runs after this file — seed chrome focus before getSettings().
+// Inline index.html also seeds; this keeps TS as the source of truth when it loads.
+try {
+  seedPreviewSettings();
+} catch (err) {
+  console.warn("[ecu] chrome focus seed failed", err);
+}
 
 function startSimLoop(
   player: ReturnType<typeof installPreviewHost>["player"],
@@ -96,6 +105,15 @@ async function bootPreview(): Promise<void> {
   (window as { __ecuOverlayPreview?: boolean }).__ecuOverlayPreview = true;
   if (typeof (window as { __ecuAssetOrigin?: string }).__ecuAssetOrigin !== "string") {
     (window as { __ecuAssetOrigin?: string }).__ecuAssetOrigin = "";
+  }
+  // Body class for World/Combat CSS hide — also re-applied when the dock mounts.
+  if (document.body) applyChromeFocusClass(document);
+  else {
+    document.addEventListener(
+      "DOMContentLoaded",
+      () => applyChromeFocusClass(document),
+      { once: true },
+    );
   }
 
   const stockOk = await bootStockHost();

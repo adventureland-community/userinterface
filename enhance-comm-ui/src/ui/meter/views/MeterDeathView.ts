@@ -7,6 +7,7 @@ import { PIXEL_TEXT, TYPE } from "../../../lib/typeScale";
 import { getMeterAppearance } from "../../../meters/meterAppearance";
 import type { DeathSnapshot, MeterResult } from "../../../meters/meterTypes";
 import { injectMeterChromeCss } from "../meterChromeCss";
+import { fmtWall } from "./timeline/timelineFormat";
 
 const pad = {
   padding: "8px",
@@ -225,7 +226,7 @@ export function MeterDeathView(props: { result: MeterResult }): any {
           e(
             "span",
             { className: "ecu-meter-death-side-time" },
-            new Date(row.at).toLocaleTimeString(),
+            fmtWall(row.at),
           ),
         ),
       ),
@@ -240,7 +241,7 @@ export function MeterDeathView(props: { result: MeterResult }): any {
         e(
           "div",
           { className: "ecu-meter-death-meta" },
-          `#${idx + 1} · ${new Date(d.at).toLocaleTimeString()}`,
+          `#${idx + 1} · ${fmtWall(d.at)}`,
         ),
         killerLabel
           ? e(

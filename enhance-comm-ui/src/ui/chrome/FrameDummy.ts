@@ -1,5 +1,7 @@
 import { e } from "../../host/react";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { activeTheme } from "../../themes";
+import { VitalsColumn } from "./VitalsColumn";
 
 export type FrameDummyProps = {
   /** Short role label (e.g. "Target", "Player"). */
@@ -88,6 +90,18 @@ export function FrameDummy(props: FrameDummyProps): any {
   const name = props.sampleName || props.label;
   const hpColor = props.hpColor || "#555";
   const inBarMeta = !!props.showEffectsPlaceholder && props.showMp === false;
+
+  if (activeTheme().UnitVitals) {
+    return e(
+      "div",
+      { className: "comm-unit comm-unit-dummy", style: { opacity: 0.72 } },
+      e(
+        VitalsColumn,
+        { hp: 62, maxHp: 100, mp: 40, maxMp: 100, showMp: props.showMp },
+        name,
+      ),
+    );
+  }
 
   return e(
     "div",

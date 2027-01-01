@@ -4,7 +4,6 @@
  */
 
 import { getReact, e } from "../../host/react";
-import { getG } from "../../host/al";
 import { setXTarget } from "../../host/icons";
 import { isPlayerClass, resolveClassColor } from "../../lib/colors";
 import { formatCompactNumber, getPercent } from "../../lib/format";
@@ -29,6 +28,8 @@ import {
 import { Stat } from "../paperdoll/Stat";
 import { VitalsBar } from "../paperdoll/VitalsBar";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
+import { activeTheme } from "../../themes";
+import { resolveMaxXp } from "../../lib/maxXp";
 
 export type EntityInfoProps = {
   entities: EntityLike[];
@@ -46,15 +47,6 @@ function snapshotEntity(ent: EntityLike): EntityLike {
   if (ent.slots) copy.slots = Object.assign({}, ent.slots);
   if (ent.s) copy.s = Object.assign({}, ent.s);
   return copy;
-}
-
-/** Soft sync omits max_xp; G.levels[level] is the same table the server uses. */
-function resolveMaxXp(entity: EntityLike): number | undefined {
-  if (entity.max_xp != null && entity.max_xp > 0) return entity.max_xp;
-  const level = entity.level;
-  if (level == null) return undefined;
-  const cap = getG()?.levels?.[String(level)];
-  return typeof cap === "number" && cap > 0 ? cap : undefined;
 }
 
 export function EntityInfo(props: EntityInfoProps): any {
@@ -90,10 +82,11 @@ export function EntityInfo(props: EntityInfoProps): any {
       ? "#c44"
       : "#888";
   const isPlayer = !!(entity.player || entity.type === "character");
+  const { PaperdollTitle, PaperdollBars, PaperdollFigure } = activeTheme();
+  const name =
+    `${entity.name || entity.id}` + (entity.mtype ? ` (${entity.mtype})` : "");
   const title =
-    `${entity.name || entity.id}` +
-    (entity.mtype ? ` (${entity.mtype})` : "") +
-    ` · ${entity.level ?? 1}` +
+    `${name} · ${entity.level ?? 1}` +
     (entity.type === "monster" ? ` #${entity.id}` : "");
   const watching = props.observing;
   const compare =
@@ -140,6 +133,7 @@ export function EntityInfo(props: EntityInfoProps): any {
       "div",
       {
         "data-comm-drag-handle": "true",
+        className: "comm-paperdoll-hd",
         style: {
           display: "flex",
           alignItems: "center",
@@ -156,6 +150,7 @@ export function EntityInfo(props: EntityInfoProps): any {
         },
       },
       e("div", {
+        className: "comm-paperdoll-dot",
         style: {
           width: "7px",
           height: "7px",
@@ -177,7 +172,7 @@ export function EntityInfo(props: EntityInfoProps): any {
           },
           title,
         },
-        title,
+        PaperdollTitle ? e(PaperdollTitle, { entity, name }) : title,
       ),
       e(InspectButton, { entity, title: "Inspect entity JSON" }),
     ),
@@ -204,6 +199,7 @@ export function EntityInfo(props: EntityInfoProps): any {
       e(
         "div",
         {
+          className: "comm-paperdoll-meta",
           style: {
             display: "flex",
             flexWrap: "wrap",
@@ -220,26 +216,29 @@ export function EntityInfo(props: EntityInfoProps): any {
         entity.age != null ? e("span", {}, `age ${entity.age}`) : null,
         !isPlayer && entity.mtype ? e("span", {}, entity.mtype) : null,
       ),
+      PaperdollBars
+        ? // Keyed, or another unit's HP would slide in as damage.
+          e(PaperdollBars, { key: "bars-" + entity.id, entity, maxXp })
+        : e(
+            "div",
+            { style: PAPERDOLL_VITALS },
+            e(VitalsBar, {
+              label: "HP",
+              current: entity.hp || 0,
+              max: entity.max_hp || 1,
+              color: "#c33",
+            }),
+            e(VitalsBar, {
+              label: "MP",
+              current: entity.mp || 0,
+              max: entity.max_mp || 1,
+              color: "#3a5fd4",
+            }),
+            xpBar,
+          ),
       e(
         "div",
-        { style: PAPERDOLL_VITALS },
-        e(VitalsBar, {
-          label: "HP",
-          current: entity.hp || 0,
-          max: entity.max_hp || 1,
-          color: "#c33",
-        }),
-        e(VitalsBar, {
-          label: "MP",
-          current: entity.mp || 0,
-          max: entity.max_mp || 1,
-          color: "#3a5fd4",
-        }),
-        xpBar,
-      ),
-      e(
-        "div",
-        { style: PAPERDOLL_STATS_GRID },
+        { className: "comm-paperdoll-stats", style: PAPERDOLL_STATS_GRID },
         entity.attack
           ? e(Stat, {
               label: "ATK",
@@ -299,6 +298,7 @@ export function EntityInfo(props: EntityInfoProps): any {
         ? e(
             "div",
             {
+              className: "comm-paperdoll-gear",
               style: {
                 borderTop: "1px solid #2a2a2a",
                 paddingTop: "6px",
@@ -307,6 +307,7 @@ export function EntityInfo(props: EntityInfoProps): any {
             e(
               "div",
               {
+                className: "comm-paperdoll-gear-title",
                 style: {
                   fontSize: TYPE.micro,
                   color: "#888",
@@ -317,11 +318,16 @@ export function EntityInfo(props: EntityInfoProps): any {
               },
               compare ? "GEAR · Δ vs watched" : "GEAR",
             ),
-            e(GearGrid, {
-              entity,
-              compareTo: compare ? watching : null,
-              gearEditable: canEditObservedGear(entity, stale),
-            }),
+            e(
+              "div",
+              { className: "comm-paperdoll-gear-row" },
+              PaperdollFigure && isPlayer ? e(PaperdollFigure, { entity }) : null,
+              e(GearGrid, {
+                entity,
+                compareTo: compare ? watching : null,
+                gearEditable: canEditObservedGear(entity, stale),
+              }),
+            ),
           )
         : null,
     ),

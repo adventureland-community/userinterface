@@ -6,6 +6,7 @@ import { e } from "../../../host/react";
 import type { GameSnapshot } from "../../../tick";
 import { resolveTarget } from "../../../tick";
 import {
+  activeBosses,
   findEntity,
   findLocalSelf,
   aggroMobsForFramedEntity,
@@ -45,6 +46,7 @@ import {
   UNIT_FRAME_STYLE_PHONE,
 } from "../PlayerRow";
 import { TargetFrame } from "../TargetFrame";
+import { activeTheme } from "../../../themes";
 import { BossBarPanel } from "../BossBarPanel";
 import { AbilityTimelinePanel } from "../AbilityTimelinePanel";
 import { AbilityTimelineBigIconPanel } from "../AbilityTimelineBigIconPanel";
@@ -332,6 +334,16 @@ export function renderCommPanels(deps: CommPanelLayoutDeps): any[] {
     frameTarget = resolveTarget(framePlayer);
   }
   const byTarget = deps.combat.byTarget;
+  // A boss already has its bar; a theme may drop the second copy while that bar is open.
+  const targetId = frameTarget ? String(frameTarget.id) : "";
+  if (
+    targetId &&
+    activeTheme().hideBossTarget &&
+    deps.visible("bossBar") &&
+    activeBosses(snap.entities).some((boss) => String(boss.id) === targetId)
+  ) {
+    frameTarget = undefined;
+  }
 
   // Context empty-hide (panelIsContextEmpty): keep panelVisible default-on so
   // instance / combat panels auto-appear, but do not mount opaque shells when

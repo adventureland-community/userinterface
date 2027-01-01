@@ -10,6 +10,7 @@ import {
   timelineHorizonSec,
 } from "../src/ui/meter/views/timeline/timelineLanes";
 import {
+  blockCat,
   visualDurationSec,
   type TimelineBlock,
 } from "../src/ui/meter/views/timeline/timelineModel";
@@ -175,5 +176,29 @@ describe("timeline open aura duration", () => {
       condKind: "buff",
     };
     assert.equal(visualDurationSec(block), 7.5);
+  });
+
+  it("long buffs get their own aura sub-lane, short ones stay on buff", () => {
+    installG();
+    const short: ConditionInterval = { ...cond(start + 8_000), startedAt: start };
+    const long = cond(undefined, start + 3_600_000);
+    const lanes = buildLanes(
+      [],
+      [short, long],
+      [],
+      [],
+      start,
+      "buffs",
+      { p1: "Ada" },
+      { p1: "mage" },
+      null,
+      undefined,
+      start + 12_000,
+    );
+    assert.deepEqual(lanes[0].cats, ["buff", "aura"]);
+    assert.deepEqual(
+      lanes[0].blocks.map((b) => blockCat(b)),
+      ["buff", "aura"],
+    );
   });
 });

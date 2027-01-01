@@ -11,6 +11,15 @@ import {
   subscribeInstanceSim,
 } from "../../src/debug/instanceSim";
 import type { InstanceSimScenarioId } from "../../src/debug/instanceSimScenarios";
+import {
+  CHROME_FOCUS_IDS,
+  CHROME_FOCUS_LABELS,
+  WORLD_HIDE_CSS,
+  applyChromeFocusClass,
+  readChromeFocusFromUrl,
+  setChromeFocusAndReload,
+  type ChromeFocus,
+} from "./chromeFocus";
 import type { GameDataSource } from "./spriteApis";
 
 const DOCK_ID = "ecu-overlay-dock";
@@ -81,13 +90,18 @@ const CSS = `
   font-size: 11px;
   white-space: nowrap;
 }
+#${DOCK_ID} .ecu-dock-chrome-label {
+  color: #999;
+  font-size: 11px;
+  white-space: nowrap;
+}
 `;
 
 function injectCss(): void {
   if (document.getElementById("ecu-overlay-dock-css")) return;
   const style = document.createElement("style");
   style.id = "ecu-overlay-dock-css";
-  style.textContent = CSS;
+  style.textContent = CSS + WORLD_HIDE_CSS;
   document.head.append(style);
 }
 
@@ -100,6 +114,7 @@ export function pinHudBelowToolbar(): void {
 
 export function mountSimDock(gSource: GameDataSource): void {
   injectCss();
+  applyChromeFocusClass(document);
   let dock = document.getElementById(DOCK_ID);
   if (!dock) {
     dock = document.createElement("div");
@@ -113,11 +128,18 @@ export function mountSimDock(gSource: GameDataSource): void {
     const active = isInstanceSimActive();
     const scenarioId = getInstanceSimScenarioId();
     const scenarios = listInstanceSimScenarios();
+    const chrome = readChromeFocusFromUrl();
     let options = "";
     for (let i = 0; i < scenarios.length; i++) {
       const sc = scenarios[i];
       const sel = sc.id === scenarioId ? " selected" : "";
       options += `<option value="${sc.id}"${sel}>${sc.label}</option>`;
+    }
+    let chromeOpts = "";
+    for (let i = 0; i < CHROME_FOCUS_IDS.length; i++) {
+      const id = CHROME_FOCUS_IDS[i];
+      const sel = id === chrome ? " selected" : "";
+      chromeOpts += `<option value="${id}"${sel}>${CHROME_FOCUS_LABELS[id]}</option>`;
     }
     const gClass = gSource === "live" ? "is-live" : "is-stub";
     const gLabel = gSource === "live" ? "G: live" : "G: stub";
@@ -129,6 +151,8 @@ export function mountSimDock(gSource: GameDataSource): void {
       (active ? "Sim ON" : "Sim OFF") +
       `</button>` +
       `<select data-ecu-sim-scenario ${active ? "" : "disabled"}>${options}</select>` +
+      `<span class="ecu-dock-chrome-label">Chrome</span>` +
+      `<select data-ecu-chrome-focus title="Hide HUD chrome while probing">${chromeOpts}</select>` +
       `<span class="ecu-overlay-hint">Rebuild auto-reloads · cached client kit</span>`;
 
     const toggle = el.querySelector(
@@ -145,6 +169,14 @@ export function mountSimDock(gSource: GameDataSource): void {
     if (select) {
       select.addEventListener("change", () => {
         setInstanceSimScenario(select.value as InstanceSimScenarioId);
+      });
+    }
+    const chromeSelect = el.querySelector(
+      "[data-ecu-chrome-focus]",
+    ) as HTMLSelectElement | null;
+    if (chromeSelect) {
+      chromeSelect.addEventListener("change", () => {
+        setChromeFocusAndReload(chromeSelect.value as ChromeFocus);
       });
     }
   };

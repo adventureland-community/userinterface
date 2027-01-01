@@ -348,8 +348,9 @@ export function playerBarTooltipHtml(
     ? `<div class="line"><span>Value</span><b>${(row.value * 100).toFixed(1)}%</b></div>`
     : `<div class="line"><span>Total</span><b>${formatCompactNumber(row.value)}</b></div>${rate}`;
 
+  // "__total__" and party headers ("__party__…") are sums, not players
   const isPlayerRow =
-    row.id !== "__total__" &&
+    !row.id.startsWith("__") &&
     row.kind !== "channel" &&
     row.kind !== "ability" &&
     row.kind !== "target";
@@ -373,7 +374,7 @@ export function playerBarTooltipHtml(
   }
 
   if (
-    row.id === "__total__" ||
+    row.id.startsWith("__") ||
     row.kind === "channel" ||
     row.kind === "ability"
   ) {

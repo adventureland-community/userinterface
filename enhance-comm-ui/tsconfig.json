@@ -10,6 +10,8 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
+    "jsx": "react",
+    "jsxFactory": "e",
     "declaration": false,
     "outDir": "dist",
     "rootDir": "."

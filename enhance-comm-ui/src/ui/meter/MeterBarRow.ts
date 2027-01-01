@@ -167,9 +167,11 @@ export function MeterBarsView(props: MeterBarsViewProps): any {
         p.query.kind === "channel";
       const rankedAmt = (r: RankedRow) =>
         r.barValue != null ? r.barValue : r.value;
-      const sorted = result.rows
-        .slice()
-        .sort((a, b) => rankedAmt(b) - rankedAmt(a));
+      // rows grouped by party come in their order, each party with its own header
+      const isGrouped = result.rows.some((r) => r.party != null);
+      const sorted = isGrouped
+        ? result.rows.slice()
+        : result.rows.slice().sort((a, b) => rankedAmt(b) - rankedAmt(a));
       let totalVal = 0;
       let totalRate = 0;
       let ratePrimary = false;
@@ -178,7 +180,7 @@ export function MeterBarsView(props: MeterBarsViewProps): any {
         if (sorted[i].rate != null) totalRate += sorted[i].rate!;
         if (sorted[i].primary === "rate") ratePrimary = true;
       }
-      const wantTotal = app.showTotalBar && isPlayerRoot;
+      const wantTotal = app.showTotalBar && isPlayerRoot && !isGrouped;
       const rows = toPoolRows(sorted, pinId, p.selectedRowId, youId);
       if (wantTotal && rows.length) {
         const topBarMax =

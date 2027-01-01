@@ -9,6 +9,8 @@ export type BuiltEffect = {
   id: string;
   skin: string;
   ms?: number;
+  /** Full length in ms, where the game data has one. */
+  duration?: number;
   /** Stack count (`entity.s[id].s`) — woven, stack, … */
   stacks?: number;
   /**
@@ -40,6 +42,7 @@ export function buildEntityEffects(entity: EntityLike): BuiltEffect[] {
           id: condition,
           skin: def.skin,
           ms: actual.ms,
+          duration: def.duration,
           stacks: typeof actual.s === "number" ? actual.s : undefined,
           intensity:
             typeof actual.intensity === "number" ? actual.intensity : undefined,
@@ -71,6 +74,7 @@ export function buildEntityEffects(entity: EntityLike): BuiltEffect[] {
       id: condition,
       skin,
       ms: actual.ms,
+      duration: prop?.duration,
       stacks: typeof actual.s === "number" ? actual.s : undefined,
       intensity:
         typeof actual.intensity === "number" ? actual.intensity : undefined,

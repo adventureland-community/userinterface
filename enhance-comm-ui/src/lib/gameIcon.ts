@@ -117,7 +117,7 @@ function imagesetFileSrc(file: string): string {
   return file;
 }
 
-function positionsForSkin(
+export function positionsForSkin(
   G: any,
   skin: string,
 ): { pos: any; pack: Imageset } | null {
@@ -210,6 +210,13 @@ export function isConditionDebuff(key: string): boolean {
   const G = getG();
   const def = G?.conditions?.[gid] || G?.conditions?.[key];
   return !!(def && def.debuff);
+}
+
+/** Whether the game client lists it: it skips a penalty cooldown, for one. */
+export function isConditionShownByClient(key: string): boolean {
+  const G = getG();
+  const def = G?.conditions?.[canonicalAbilityId(key)] || G?.conditions?.[key];
+  return !!def?.ui;
 }
 
 export function conditionKind(key: string): "buff" | "debuff" {

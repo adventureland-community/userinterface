@@ -13,6 +13,7 @@ export function Stat(props: StatProps): any {
   return e(
     "div",
     {
+      className: "comm-stat",
       title: props.title,
       style: {
         display: "flex",
@@ -20,6 +21,7 @@ export function Stat(props: StatProps): any {
         gap: "6px",
         fontSize: TYPE.secondary,
         lineHeight: "16px",
+        ...(props.accent ? { "--stat-accent": props.accent } : {}),
         ...PIXEL_TEXT,
       },
     },

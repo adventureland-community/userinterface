@@ -39,6 +39,21 @@ function isTotalRow(row: BarPoolRow): boolean {
   return row.id === TOTAL_ROW_ID;
 }
 
+/** Total, or a party's header: a sum of the rows under it */
+function isSumRow(row: BarPoolRow): boolean {
+  return isTotalRow(row) || row.id.startsWith("__party__");
+}
+
+/** What a row's share is of: its party's sum when grouped, else everyone's */
+function shareBase(row: BarPoolRow, rows: BarPoolRow[], total: number): number {
+  if (row.party == null) return total;
+  let sum = 0;
+  for (let i = 0; i < rows.length; i++) {
+    if (!isSumRow(rows[i]) && rows[i].party === row.party) sum += rows[i].value;
+  }
+  return sum || 1;
+}
+
 function splashSuffix(row: BarPoolRow): string {
   if (!(row.splashDamage != null && row.splashDamage > 0)) return "";
   return ` <span class="ecu-meter-splash-hint" title="Explosion splash damage">+${formatCompactNumber(row.splashDamage)}</span>`;
@@ -111,7 +126,7 @@ export function scaleMax(rows: BarPoolRow[]): number {
   let fromVisible = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (isTotalRow(r)) continue;
+    if (isSumRow(r)) continue;
     fromVisible = Math.max(fromVisible, barAmount(r));
     if (r.barMax > 0) fromMeta = Math.max(fromMeta, r.barMax);
   }
@@ -122,7 +137,7 @@ export function scaleMax(rows: BarPoolRow[]): number {
 function groupSum(rows: BarPoolRow[]): number {
   let sum = 0;
   for (let i = 0; i < rows.length; i++) {
-    if (isTotalRow(rows[i])) continue;
+    if (isSumRow(rows[i])) continue;
     sum += rows[i].value;
   }
   return sum || 1;
@@ -134,19 +149,21 @@ function rankText(
   paintIndex: number,
   painted: BarPoolRow[],
 ): string {
-  if (isTotalRow(r)) return "";
+  if (isSumRow(r)) return "";
   if (r.rank != null) return `${r.rank}.`;
   let actorsBefore = 0;
   for (let j = 0; j < paintIndex; j++) {
-    if (!isTotalRow(painted[j])) actorsBefore++;
+    if (!isSumRow(painted[j])) actorsBefore++;
   }
   return `${actorsBefore + 1}.`;
 }
 
 function barWidthPct(row: BarPoolRow, max: number): number {
   // Details total_bar is always full width; actors are relative to top.
-  if (isTotalRow(row)) return 100;
-  return max ? (barAmount(row) / max) * 100 : 0;
+  if (isSumRow(row)) return 100;
+  // within a party, bars are relative to its top player
+  const scale = row.party != null ? row.barMax : max;
+  return scale ? (barAmount(row) / scale) * 100 : 0;
 }
 
 function isSkillOrTargetRow(row: BarPoolRow): boolean {
@@ -161,7 +178,7 @@ function isSkillOrTargetRow(row: BarPoolRow): boolean {
  * Optional class chips require the appearance toggle *and* a known ctype.
  */
 function barRowIconHtml(r: BarPoolRow, opts: BarPoolOpts): string {
-  if (isTotalRow(r)) return "";
+  if (isSumRow(r)) return "";
   if (isSkillOrTargetRow(r)) {
     return rowIconHtml(
       { id: r.id, name: r.name, ctype: r.ctype, mtype: r.mtype, kind: r.kind },
@@ -173,7 +190,7 @@ function barRowIconHtml(r: BarPoolRow, opts: BarPoolOpts): string {
 }
 
 function iconCacheKey(r: BarPoolRow, opts: BarPoolOpts): string {
-  if (isTotalRow(r)) return "";
+  if (isSumRow(r)) return "";
   if (isSkillOrTargetRow(r)) return `${r.kind}:${r.id}`;
   if (!opts.classIcons || !r.ctype) return "";
   return `class:${r.ctype}`;
@@ -216,12 +233,12 @@ function makeRowEl(
     "ecu-meter-row" +
     (r.you ? " you" : "") +
     (r.selected ? " is-selected" : "") +
-    (isTotalRow(r) ? " is-total" : "") +
+    (isSumRow(r) ? " is-total" : "") +
     (isAbility ? " has-skill" : "") +
     (opts.onClick || opts.onContextMenu ? " clickable" : "");
   el.dataset.id = r.id || String(i);
   const pct = barWidthPct(r, max);
-  const share = total ? (r.value / total) * 100 : 0;
+  const share = (r.value / shareBase(r, painted, total)) * 100;
   const icon = barRowIconHtml(r, opts);
   const anim = opts.animate !== false ? " ecu-meter-fill-anim" : "";
   const rankLabel = opts.rank !== false ? rankText(r, i, painted) : "";
@@ -350,7 +367,7 @@ export function patchRankedRows(
       "ecu-meter-row" +
       (r.you ? " you" : "") +
       (r.selected ? " is-selected" : "") +
-      (isTotalRow(r) ? " is-total" : "") +
+      (isSumRow(r) ? " is-total" : "") +
       (r.kind === "ability" || r.kind === "channel" ? " has-skill" : "") +
       (merged.onClick || merged.onContextMenu ? " clickable" : "");
     if (el.className !== nextClass) el.className = nextClass;
@@ -372,7 +389,7 @@ export function patchRankedRows(
     const nameHost = el.querySelector(".ecu-meter-who") as HTMLElement | null;
     if (nameHost) syncRowIcon(nameHost, r, merged);
     const vals = el.querySelector(".ecu-meter-vals");
-    const share = total ? (r.value / total) * 100 : 0;
+    const share = (r.value / shareBase(r, sorted, total)) * 100;
     const nextVals = formatRowValue(r, share, merged);
     if (vals && vals.innerHTML !== nextVals) vals.innerHTML = nextVals;
     bindRow(el, r, merged);

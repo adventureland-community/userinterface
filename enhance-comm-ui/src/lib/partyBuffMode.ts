@@ -120,14 +120,17 @@ export function showUnderChipBuffs(
 }
 
 /** maxVisible for under-chip EffectsRow; 0 = unlimited (not used for party chips). */
-export function underChipBuffMaxVisible(mode: PartyBuffMode): number {
+export function underChipBuffMaxVisible(
+  mode: PartyBuffMode,
+  fullMax: number = PARTY_BUFF_DEFAULT_MAX,
+): number {
   switch (mode) {
     case "compact":
       return PARTY_BUFF_COMPACT_MAX;
     case "all":
     case "auto":
     case "observed":
-      return PARTY_BUFF_DEFAULT_MAX;
+      return fullMax;
     case "shared":
     case "off":
       return 0;

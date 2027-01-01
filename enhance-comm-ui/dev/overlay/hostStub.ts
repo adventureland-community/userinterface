@@ -5,8 +5,15 @@
 import { latestChangelogId } from "../../src/lib/changelog";
 import type { EntityLike } from "../../src/host/globals";
 import { isStockHostReady } from "./bootStockHost";
+import {
+  metersHiddenForChrome,
+  panelVisibleForChrome,
+  readChromeFocusFromUrl,
+  toursCompletedForOverlay,
+} from "./chromeFocus";
 import { buildPreviewG } from "./gStub";
 import { setHostMapName } from "./fakePixi";
+import { createOverlaySocket } from "./overlaySocket";
 import {
   adoptLiveGameData,
   ensureSpriteApis,
@@ -33,7 +40,8 @@ export type PreviewPlayer = EntityLike & {
   dead: false;
 };
 
-function seedPreviewSettings(): void {
+/** Sync — must run before ECU's first getSettings() (preview.js loads before comm). */
+export function seedPreviewSettings(): void {
   let parsed: Record<string, unknown> = {};
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
@@ -46,18 +54,17 @@ function seedPreviewSettings(): void {
   if (typeof parsed.changelogSeenId !== "string" || !parsed.changelogSeenId) {
     parsed.changelogSeenId = latestChangelogId();
   }
-  const visible =
-    parsed.panelVisible && typeof parsed.panelVisible === "object"
-      ? (parsed.panelVisible as Record<string, boolean>)
-      : {};
-  parsed.panelVisible = {
-    ...visible,
-    instance: true,
-    instanceRun: true,
-    abilityTimeline: true,
-    abilityTimelineBigIcon: true,
-    abilityTimelineHighlight: true,
-    bossBar: true,
+  const focus = readChromeFocusFromUrl();
+  // Chrome focus owns panelVisible for this boot — don't merge stale Full HUD
+  // flags back in when switching to World / Combat via ?chrome=.
+  parsed.panelVisible = panelVisibleForChrome(focus);
+  parsed.metersHidden = metersHiddenForChrome(focus);
+  parsed.toursCompleted = {
+    ...((parsed.toursCompleted &&
+    typeof parsed.toursCompleted === "object"
+      ? parsed.toursCompleted
+      : {}) as Record<string, boolean>),
+    ...toursCompletedForOverlay(),
   };
   window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(parsed));
 }
@@ -378,11 +385,7 @@ export function installPreviewHost(): {
     if (key === "US_I") return "US I";
     return key || "";
   };
-  window.socket = {
-    id: "ecu-overlay-preview",
-    on: function () {},
-    emit: function () {},
-  };
+  window.socket = createOverlaySocket("ecu-overlay-preview");
   (window as any).pings = [38, 42, 40, 45, 41];
   if (typeof window.simple_distance !== "function") {
     window.simple_distance = function (a: any, b: any) {

@@ -1,4 +1,14 @@
+/**
+ * Session kills — who gets a kill follows the server's own rule:
+ * a co-op monster belongs to everyone with points on it, any other monster to
+ * the player it targets, or to whoever killed it when it targets nobody.
+ *
+ * Everything is read from packets. The HUD tick and `window.entities` only fill
+ * gaps, because both fall behind on fast kills and in hidden tabs.
+ */
+
 import {
+  findEntityById,
   getEntitiesRecord,
   getObserving,
   getObservingId,
@@ -6,23 +16,43 @@ import {
 } from "../host/al";
 import type { EntityLike } from "../host/globals";
 import { loadSettings, effectiveKillScope, type PartyScope } from "../lib/settings";
-import { onDamage, onKill, type DamageEvent, type KillEvent } from "../sockets/hub";
+import {
+  onDamage,
+  onEntitiesSubscribe,
+  onKill,
+  type DamageEvent,
+  type EntitiesEvent,
+  type KillEvent,
+} from "../sockets/hub";
 
-/** How long a hit/target link still counts toward kill credit. */
-const ATTRIBUTION_MS = 8_000;
-/** Soft range credit when monster was near a credited player. */
+/** How long a hit still counts toward kill credit. */
+const HIT_MS = 60_000;
+/** A monster seen this close, this recently, gets a Farm glance chip. */
 const NEAR_RANGE = 400;
+const NEAR_MS = 8_000;
+/** Bound on remembered monsters: those that leave our sight send no death. */
+const SEEN_MAX = 2_000;
+/** A repeated death packet must not count again. Ids restart per server. */
+const SAME_DEATH_MS = 5_000;
 
-type TargetBlame = {
+/** Kill chart: trailing kills/min, one point per step. */
+const RATE_WINDOW_MS = 60_000;
+const RATE_STEP_MS = 5_000;
+const RATE_POINTS = 24;
+
+type MonsterHits = {
   at: number;
   actors: Set<string>;
-  mtype?: string;
+  /** Who landed the lethal hit. */
+  killer?: string;
 };
 
 type SeenMonster = {
   mtype: string;
+  target?: string;
+  /** Packets are newer than the drawn entity, so a tick must not overwrite them. */
+  fromPacket?: boolean;
   nearAt?: number;
-  nearPartyKey?: string;
 };
 
 type KillTiming = {
@@ -33,20 +63,23 @@ type KillTiming = {
 const mtypeCounts: Record<string, number> = {};
 const partyKillCounts: Record<string, number> = {};
 const mtypeTiming: Record<string, KillTiming> = {};
-const partyTiming: Record<string, KillTiming> = {};
-const lastSeen = new Map<string, SeenMonster>();
-const blameByTarget = new Map<string, TargetBlame>();
+const monsters = new Map<string, SeenMonster>();
+const hitsByMonster = new Map<string, MonsterHits>();
+/** playerId -> party, kept after the player leaves our sight. "" = no party. */
+const playerParty = new Map<string, string>();
+const countedDeaths = new Map<string, number>();
+/** Kill times still inside the chart. */
+let killTimes: number[] = [];
 
 let totalKills = 0;
 let sessionStartedAt = 0;
+let firstKillAt = 0;
+/** Last damage dealt by a party we count kills for. */
+let lastHitAt = 0;
+let sessionId = 0;
 let trackingId: string | undefined;
 let trackingName = "";
-let watchedPartyIds = new Set<string>();
-let watchedPartyKey = "";
-/** playerId -> partyKey for all visible players (all-parties mode). */
-let playerParty = new Map<string, string>();
-let unsubKill: (() => void) | null = null;
-let unsubDmg: (() => void) | null = null;
+let unsubs: Array<() => void> = [];
 
 export type MtypeKillRow = {
   mtype: string;
@@ -83,9 +116,12 @@ function clearCounts(): void {
   clearRecord(mtypeCounts);
   clearRecord(partyKillCounts);
   clearRecord(mtypeTiming);
-  clearRecord(partyTiming);
+  killTimes = [];
   totalKills = 0;
   sessionStartedAt = 0;
+  firstKillAt = 0;
+  // An old hit would count the wait before the next fight as downtime.
+  lastHitAt = 0;
   recentKillMtypes.length = 0;
 }
 
@@ -135,7 +171,10 @@ function ensureSession(observingId: string, name: string): void {
     // Overlay Farm council seed must survive late observing swaps.
     const preview = (window as { __ecuOverlayPreview?: boolean })
       .__ecuOverlayPreview;
-    if (!preview) clearCounts();
+    if (!preview) {
+      clearCounts();
+      sessionId += 1;
+    }
   } else if (name) {
     trackingName = name;
   }
@@ -148,229 +187,231 @@ function killScope(): PartyScope {
   return effectiveKillScope(stored, hasObserver);
 }
 
-function isWatchedActor(actorId: string | undefined): boolean {
-  if (!actorId || !trackingId) return false;
-  if (actorId === trackingId) return true;
-  return watchedPartyIds.has(actorId);
+function partyKeyOf(id: string): string {
+  // Characters use their name as id, so the id is enough for a solo key.
+  return playerParty.get(id) || soloKey(id);
 }
 
-function creditedPartyKey(actorId: string): string | undefined {
-  if (killScope() === "watched") {
-    if (!isWatchedActor(actorId)) return undefined;
-    return watchedPartyKey || soloKey(actorId);
+/** Party that gets the credit when `id` earned a kill; undefined = not counted. */
+function creditedPartyKey(id: string): string | undefined {
+  if (killScope() !== "watched") {
+    return playerParty.has(id) ? partyKeyOf(id) : undefined;
   }
-  return playerParty.get(actorId);
+  if (!trackingId) return undefined;
+  const ours = partyKeyOf(trackingId);
+  return id === trackingId || partyKeyOf(id) === ours ? ours : undefined;
 }
 
-function pruneBlame(now: number): void {
-  const cutoff = now - ATTRIBUTION_MS;
-  const ids = Array.from(blameByTarget.keys());
-  for (let i = 0; i < ids.length; i++) {
-    const id = ids[i];
-    const row = blameByTarget.get(id);
-    if (!row || row.at < cutoff) blameByTarget.delete(id);
+function noteHit(monsterId: string, actor: string, at: number, kill: boolean): void {
+  let row = hitsByMonster.get(monsterId);
+  if (!row || at - row.at > HIT_MS) row = { at, actors: new Set() };
+  row.at = at;
+  row.actors.add(actor);
+  if (kill) row.killer = actor;
+  // Re-insert so the map stays ordered by last hit and pruning can stop early.
+  hitsByMonster.delete(monsterId);
+  hitsByMonster.set(monsterId, row);
+  for (const [id, old] of hitsByMonster) {
+    if (at - old.at <= HIT_MS) break;
+    hitsByMonster.delete(id);
   }
 }
 
 function recordDamage(ev: DamageEvent): void {
-  if (!ev.target || !ev.damage || ev.damage <= 0) return;
-  if (!ev.actor) return;
-  const now = ev.at;
-  pruneBlame(now);
-  let row = blameByTarget.get(ev.target);
-  if (!row) {
-    row = { at: now, actors: new Set() };
-    blameByTarget.set(ev.target, row);
+  if (!ev.target || !ev.actor) return;
+  if (ev.kill || (ev.damage && ev.damage > 0)) {
+    noteHit(ev.target, ev.actor, ev.at, !!ev.kill);
+    if (creditedPartyKey(ev.actor)) lastHitAt = ev.at;
   }
-  row.at = now;
-  row.actors.add(ev.actor);
-  const seen = lastSeen.get(ev.target);
-  if (seen?.mtype) row.mtype = seen.mtype;
+  // Damage return: the monster hit us and was hurt by it, without a hit of ours.
+  if (ev.dreturn) noteHit(ev.actor, ev.target, ev.at, false);
 }
 
-function attributionPartyKey(monsterId: string, now: number): string | undefined {
-  const observing = getObserving();
-  if (observing?.target && String(observing.target) === monsterId) {
-    return watchedPartyKey || (trackingId ? soloKey(trackingId) : undefined);
+function noteMonster(id: string, row: SeenMonster): void {
+  monsters.delete(id);
+  monsters.set(id, row);
+  if (monsters.size <= SEEN_MAX) return;
+  for (const oldest of monsters.keys()) {
+    monsters.delete(oldest);
+    break;
   }
+}
 
-  pruneBlame(now);
-  const blame = blameByTarget.get(monsterId);
-  if (blame && blame.at >= now - ATTRIBUTION_MS) {
-    const actors = Array.from(blame.actors);
-    for (let i = 0; i < actors.length; i++) {
-      const key = creditedPartyKey(actors[i]);
+function recordEntities(ev: EntitiesEvent): void {
+  for (let i = 0; i < ev.players.length; i++) {
+    const p = ev.players[i];
+    if (p?.id != null) playerParty.set(String(p.id), p.party ? String(p.party) : "");
+  }
+  for (let i = 0; i < ev.monsters.length; i++) {
+    const m = ev.monsters[i];
+    if (m?.id == null || typeof m.type !== "string") continue;
+    const id = String(m.id);
+    noteMonster(id, {
+      mtype: m.type,
+      target: m.target ? String(m.target) : undefined,
+      fromPacket: true,
+      nearAt: monsters.get(id)?.nearAt,
+    });
+  }
+}
+
+function killedBy(ev: KillEvent, target: string | undefined): string | undefined {
+  if (ev.points) {
+    const names = Object.keys(ev.points)
+      .filter((name) => Number(ev.points![name]) > 0)
+      .sort((a, b) => ev.points![b] - ev.points![a]);
+    for (let i = 0; i < names.length; i++) {
+      const key = creditedPartyKey(names[i]);
       if (key) return key;
     }
+    return undefined;
   }
+  if (target) return creditedPartyKey(target);
 
-  const seen = lastSeen.get(monsterId);
-  if (seen?.nearAt != null && now - seen.nearAt <= ATTRIBUTION_MS) {
-    if (killScope() === "all" && seen.nearPartyKey) return seen.nearPartyKey;
-    if (killScope() === "watched" && trackingId) {
-      return watchedPartyKey || soloKey(trackingId);
-    }
+  const hits = hitsByMonster.get(ev.id);
+  if (!hits || ev.at - hits.at > HIT_MS) return undefined;
+  if (hits.killer) return creditedPartyKey(hits.killer);
+  for (const actor of hits.actors) {
+    const key = creditedPartyKey(actor);
+    if (key) return key;
   }
-
   return undefined;
 }
 
 function handleKill(ev: KillEvent): void {
-  const scope = killScope();
-  const observingId = getObservingId();
+  for (const [id, at] of countedDeaths) {
+    if (ev.at - at <= SAME_DEATH_MS) break;
+    countedDeaths.delete(id);
+  }
+  if (countedDeaths.has(ev.id)) return;
+  countedDeaths.set(ev.id, ev.at);
 
-  if (scope === "watched") {
-    if (!observingId) return;
-    const observing = getObserving();
-    ensureSession(observingId, observing?.name || observingId);
-  } else if (observingId) {
-    const observing = getObserving();
-    ensureSession(observingId, observing?.name || observingId);
-  } else if (!sessionStartedAt) {
-    sessionStartedAt = ev.at;
+  const observingId = getObservingId();
+  if (observingId) {
+    ensureSession(observingId, getObserving()?.name || observingId);
   }
 
-  const partyKey = attributionPartyKey(ev.id, ev.at);
+  const seen = monsters.get(ev.id);
+  // Stock moves a dead entity to "DEAD" + id; findEntityById still matches it.
+  const ent = findEntityById(ev.id);
+  const isPlayer = !!ent && ent.type !== "monster";
+  const target = seen ? seen.target : ent?.target ? String(ent.target) : undefined;
+  const partyKey = isPlayer ? undefined : killedBy(ev, target);
+  hitsByMonster.delete(ev.id);
+  monsters.delete(ev.id);
   if (!partyKey) return;
 
-  const mtype =
-    lastSeen.get(ev.id)?.mtype ||
-    blameByTarget.get(ev.id)?.mtype ||
-    getEntitiesRecord()[ev.id]?.mtype;
-  if (!mtype) return;
-
-  mtypeCounts[mtype] = (mtypeCounts[mtype] || 0) + 1;
-  partyKillCounts[partyKey] = (partyKillCounts[partyKey] || 0) + 1;
-  noteTiming(mtypeTiming, mtype, ev.at);
-  noteTiming(partyTiming, partyKey, ev.at);
-  totalKills += 1;
   if (!sessionStartedAt) sessionStartedAt = ev.at;
+  if (!firstKillAt) firstKillAt = ev.at;
+  totalKills += 1;
+  partyKillCounts[partyKey] = (partyKillCounts[partyKey] || 0) + 1;
+  killTimes.push(ev.at);
+  const oldest = ev.at - RATE_WINDOW_MS - RATE_POINTS * RATE_STEP_MS;
+  while (killTimes.length && killTimes[0] < oldest) killTimes.shift();
+
+  // Killed before its first packet reached us: a real kill of an unknown type.
+  const mtype = seen?.mtype || ent?.mtype;
+  if (!mtype) return;
+  mtypeCounts[mtype] = (mtypeCounts[mtype] || 0) + 1;
+  noteTiming(mtypeTiming, mtype, ev.at);
   recentKillMtypes.push({ mtype, at: ev.at });
   while (recentKillMtypes.length > RECENT_KILL_MAX) recentKillMtypes.shift();
-  blameByTarget.delete(ev.id);
-  lastSeen.delete(ev.id);
 }
 
 /**
- * Keep mtype + proximity for attribution. Call every tick with live entities.
+ * HUD tick: starts the session, and notes which monsters are near for the
+ * glance chips. Being near never earns a kill.
  */
 export function updateKillContext(entities: EntityLike[]): void {
   const observingId = getObservingId();
   const observing = getObserving();
   const now = Date.now();
-  const nextParty = new Map<string, string>();
-  const nextWatched = new Set<string>();
+  const scope = killScope();
 
   if (observingId && observing) {
     ensureSession(observingId, observing.name || observingId);
-    nextWatched.add(observingId);
-    watchedPartyKey = observing.party || soloKey(observingId, observing.name);
-    if (observing.party) {
-      for (let i = 0; i < entities.length; i++) {
-        const ent = entities[i];
-        if (ent.player && ent.party === observing.party && ent.id) {
-          nextWatched.add(String(ent.id));
-        }
-      }
-    }
-  } else {
-    watchedPartyKey = "";
+    // Off-screen, the observed character is in no entity list.
+    playerParty.set(observingId, observing.party || "");
   }
-  watchedPartyIds = nextWatched;
+  if (!sessionStartedAt && (scope !== "watched" || observingId)) {
+    sessionStartedAt = now;
+  }
+
+  const players: EntityLike[] = [];
+  for (let i = 0; i < entities.length; i++) {
+    const ent = entities[i];
+    if (!ent.player || !ent.id) continue;
+    players.push(ent);
+    playerParty.set(String(ent.id), ent.party || "");
+  }
+  const viewers = scope === "watched" ? (observing ? [observing] : []) : players;
 
   for (let i = 0; i < entities.length; i++) {
     const ent = entities[i];
-    if (ent.player && ent.id) {
-      nextParty.set(
-        String(ent.id),
-        ent.party || soloKey(String(ent.id), ent.name),
-      );
-    }
-  }
-  playerParty = nextParty;
-
-  for (let i = 0; i < entities.length; i++) {
-    const ent = entities[i];
-    if (ent.type !== "monster" || !ent.mtype || ent.id == null) continue;
+    if (ent.type !== "monster" || !ent.mtype || ent.id == null || ent.dead) continue;
     const id = String(ent.id);
-    const prev = lastSeen.get(id);
-    const row: SeenMonster = {
-      mtype: ent.mtype,
-      nearAt: prev?.nearAt,
-      nearPartyKey: prev?.nearPartyKey,
-    };
-
-    if (observing) {
-      const dist = simpleDistance(observing, ent);
-      if (Number.isFinite(dist) && dist <= NEAR_RANGE) {
-        row.nearAt = now;
-        row.nearPartyKey = watchedPartyKey || soloKey(observing.id, observing.name);
-      }
+    let row = monsters.get(id);
+    if (!row) {
+      row = { mtype: ent.mtype };
+      noteMonster(id, row);
     }
+    if (!row.fromPacket) row.target = ent.target ? String(ent.target) : undefined;
 
-    if (ent.target) {
-      const tid = String(ent.target);
-      if (killScope() === "watched" && watchedPartyIds.has(tid)) {
-        row.nearAt = now;
-        row.nearPartyKey = watchedPartyKey;
-      } else if (killScope() === "all" && playerParty.has(tid)) {
-        row.nearAt = now;
-        row.nearPartyKey = playerParty.get(tid);
-      }
+    let near = !!row.target && !!creditedPartyKey(row.target);
+    for (let v = 0; v < viewers.length && !near; v++) {
+      near = simpleDistance(viewers[v], ent) <= NEAR_RANGE;
     }
-
-    // Proximity to any visible player party in all-mode
-    if (killScope() === "all") {
-      for (let p = 0; p < entities.length; p++) {
-        const pl = entities[p];
-        if (!pl.player) continue;
-        const dist = simpleDistance(pl, ent);
-        if (Number.isFinite(dist) && dist <= NEAR_RANGE) {
-          row.nearAt = now;
-          row.nearPartyKey =
-            pl.party || soloKey(String(pl.id), pl.name);
-          break;
-        }
-      }
-    }
-
-    lastSeen.set(id, row);
-    const blame = blameByTarget.get(id);
-    if (blame) blame.mtype = ent.mtype;
+    if (near) row.nearAt = now;
   }
-}
-
-/** @deprecated use updateKillContext */
-export function updateSeenMtypes(
-  entities: Array<{ id: string; mtype?: string; type?: string }>,
-): void {
-  updateKillContext(entities as EntityLike[]);
 }
 
 export function startSessionKills(): () => void {
-  if (!unsubKill) unsubKill = onKill(handleKill);
-  if (!unsubDmg) unsubDmg = onDamage(recordDamage);
+  if (!unsubs.length) {
+    unsubs = [
+      onKill(handleKill),
+      onDamage(recordDamage),
+      onEntitiesSubscribe(recordEntities),
+    ];
+  }
   return () => {
-    if (unsubKill) {
-      unsubKill();
-      unsubKill = null;
-    }
-    if (unsubDmg) {
-      unsubDmg();
-      unsubDmg = null;
-    }
+    for (let i = 0; i < unsubs.length; i++) unsubs[i]();
+    unsubs = [];
   };
 }
 
 export function resetKillSession(): void {
   clearCounts();
-  blameByTarget.clear();
+  hitsByMonster.clear();
+  countedDeaths.clear();
 }
 
-/**
- * Nearby monster types (soft credit range), newest proximity first.
- * Used by Farm glance chips.
- */
+export function getLastHitAt(): number {
+  return lastHitAt;
+}
+
+/** Changes when another character is observed and the counts start over. */
+export function getKillSessionId(): number {
+  return sessionId;
+}
+
+/** Kills/min over the trailing minute, oldest first — only what was counted. */
+export function getKillRateSeries(): number[] {
+  if (!sessionStartedAt) return [];
+  const now = Date.now();
+  const out: number[] = [];
+  let from = 0;
+  let to = 0;
+  for (let i = RATE_POINTS - 1; i >= 0; i--) {
+    const at = now - i * RATE_STEP_MS;
+    const span = Math.min(RATE_WINDOW_MS, at - sessionStartedAt);
+    if (span < RATE_STEP_MS) continue;
+    while (to < killTimes.length && killTimes[to] <= at) to++;
+    while (from < to && killTimes[from] <= at - RATE_WINDOW_MS) from++;
+    out.push(((to - from) / span) * 60_000);
+  }
+  return out;
+}
+
 /**
  * Overlay-only: populate kill rows + nearby proximity for Farm council shots.
  * No-op unless `window.__ecuOverlayPreview`.
@@ -385,18 +426,17 @@ export function seedSessionKillsForPreview(opts?: {
   const now = Date.now();
   const startedAgo = opts?.startedAgoMs ?? 12 * 60_000;
   clearCounts();
-  blameByTarget.clear();
-  lastSeen.clear();
+  hitsByMonster.clear();
+  monsters.clear();
   sessionStartedAt = now - startedAgo;
+  firstKillAt = sessionStartedAt;
   const obs = getObserving();
   const obsId = getObservingId();
   if (obsId) {
     trackingId = obsId;
     trackingName = obs?.name || obsId;
-    watchedPartyKey = obs?.party || soloKey(obsId, obs?.name);
-    watchedPartyIds = new Set([obsId]);
   }
-  const partyKey = watchedPartyKey || (obsId ? soloKey(obsId) : "solo:preview");
+  const partyKey = obsId ? partyKeyOf(obsId) : "solo:preview";
   const liveMtypes: string[] = [];
   const seenLive = new Set<string>();
   const ents = Object.values(getEntitiesRecord());
@@ -443,32 +483,29 @@ export function seedSessionKillsForPreview(opts?: {
   }
   totalKills = total;
   partyKillCounts[partyKey] = total;
-  partyTiming[partyKey] = {
-    firstAt: sessionStartedAt,
-    lastAt: now - 4_000,
-  };
+  // Overlay shots have no packets: lay the demo kills out over the chart.
+  for (let t = now - 180_000; t < now; t += (2_400 + ((t / 1000) % 7) * 220)) {
+    killTimes.push(t);
+  }
   const nearby =
     opts?.nearby ||
     rows.slice(0, Math.min(5, rows.length)).map((r) => r.mtype);
   for (let i = 0; i < nearby.length; i++) {
     const mtype = nearby[i];
-    lastSeen.set(`ecu-farm-near-${mtype}`, {
-      mtype,
-      nearAt: now - i * 400,
-      nearPartyKey: partyKey,
-    });
+    monsters.set(`ecu-farm-near-${mtype}`, { mtype, nearAt: now - i * 400 });
   }
 }
 
+/** Nearby monster types, newest proximity first — Farm glance chips. */
 export function getNearbyMtypes(max = 12): string[] {
   const now = Date.now();
   const scored: Array<{ mtype: string; nearAt: number }> = [];
   const seen = new Set<string>();
-  const entries = Array.from(lastSeen.entries());
+  const entries = Array.from(monsters.entries());
   for (let i = 0; i < entries.length; i++) {
     const row = entries[i][1];
     if (!row.mtype || row.nearAt == null) continue;
-    if (now - row.nearAt > ATTRIBUTION_MS) continue;
+    if (now - row.nearAt > NEAR_MS) continue;
     if (seen.has(row.mtype)) continue;
     seen.add(row.mtype);
     scored.push({ mtype: row.mtype, nearAt: row.nearAt });
@@ -487,6 +524,7 @@ export function getStats(): {
   trackingId?: string;
   trackingName: string;
   sessionStartedAt: number;
+  firstKillAt: number;
   killsPerMinute: number | null;
   killsPerHour: number | null;
   killsPerDay: number | null;
@@ -524,12 +562,12 @@ export function getStats(): {
   const scope = killScope();
   const observingId = getObservingId();
   const hasObserver = observingId != null && observingId !== "";
-  const active = scope === "all" || hasObserver;
+  const active = scope !== "watched" || hasObserver;
 
   let killsPerMinute: number | null = null;
   let killsPerHour: number | null = null;
   let killsPerDay: number | null = null;
-  if (sessionStartedAt && totalKills > 0) {
+  if (sessionStartedAt) {
     const elapsedSec = Math.max(now - sessionStartedAt, 1_000) / 1000;
     const perSec = totalKills / elapsedSec;
     killsPerMinute = perSec * 60;
@@ -544,6 +582,7 @@ export function getStats(): {
     trackingId: observingId || trackingId,
     trackingName: getObserving()?.name || trackingName,
     sessionStartedAt,
+    firstKillAt,
     killsPerMinute,
     killsPerHour,
     killsPerDay,

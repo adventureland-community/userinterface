@@ -26,8 +26,10 @@ import type { EntityLike } from "./globals";
 import {
   beautifyNameTag,
   resolveNameplateFontFamily,
+  type TextNodeLike,
 } from "./nameplateStyle";
 import { installNameplateContrast } from "./nameplateContrast";
+import { activeTheme } from "../themes";
 
 /**
  * Profile size multiplier on top of FOV counter-scale.
@@ -556,14 +558,16 @@ export function sharpenNameTagTextures(
   }
 
   const profile = detectViewportProfile();
-  const phonePixel = profile === "phone";
+  // A theme draws its glyphs for the zoom itself.
+  const themed = activeTheme().nameplate;
+  const phonePixel = profile === "phone" && !themed;
   const curSx =
     root.scale && typeof root.scale.x === "number" ? root.scale.x : NaN;
   // Counter-scale + bottom-pivot. Re-apply when FOV changes, phone stagger
   // needs a refresh, or the live scale no longer matches the formula (e.g.
   // desktop half-cancel dropped FOV 2 from 2×→1× without an FOV bump).
   if (
-    phonePixel ||
+    profile === "phone" ||
     root.__ecuNameplateFov !== appliedFov ||
     !(curSx === screen)
   ) {
@@ -586,7 +590,7 @@ export function sharpenNameTagTextures(
         bt.scaleMode = modes.nearest;
       }
     }
-    if (isText) {
+    if (isText && !themed) {
       if (typeof node.resolution === "number" && node.resolution !== res) {
         node.resolution = res;
       } else if (typeof node.resolution !== "number") {
@@ -609,7 +613,16 @@ export function sharpenNameTagTextures(
     for (let i = 0; i < kids.length; i++) visit(kids[i]);
   };
   visit(root);
-  beautifyNameTag(root, { ctype: root.__ecuNameplateCtype || ctype });
+  const plateCtype = root.__ecuNameplateCtype || ctype;
+  if (themed) {
+    const owner = root.__ecuNameplateOwnerId;
+    themed.dressNameplate(root as TextNodeLike, {
+      ctype: plateCtype || undefined,
+      isOwn: (window.X?.characters || []).some((own) => own.name === owner),
+    });
+  } else {
+    beautifyNameTag(root, { ctype: plateCtype });
+  }
   // beautify resets atlas to LINEAR; phone Pixel must be NEAREST again.
   if (phonePixel && modes.nearest != null) {
     const forceNearest = (node: SpriteLike | null | undefined) => {
@@ -720,7 +733,10 @@ function wrapAddNameTag(): boolean {
     // (comma stacks make PIXI keep stock `pixel` / m5x7).
     const sz = w.SZ;
     const prevFont = sz && sz.font;
-    if (sz) sz.font = resolveNameplateFontFamily();
+    if (sz) {
+      sz.font =
+        activeTheme().nameplate?.fontFamily() ?? resolveNameplateFontFamily();
+    }
     try {
       orig.call(this, element);
     } finally {

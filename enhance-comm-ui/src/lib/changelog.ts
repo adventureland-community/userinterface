@@ -118,6 +118,145 @@ export const FEATURE_OVERVIEW: ChangelogCard[] = [
 /** Newest first. Prepend when releasing. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "0.22.1",
+    title: "0.22.1",
+    date: "2026-12-29",
+    summary:
+      "Farm counts only the kills your party gets credit for, and shows kills per minute, hour, and day.",
+    highlights: [
+      {
+        label: "Kill counts you can trust",
+        detail:
+          "Farm no longer counts strangers' kills and despawns near you, and no longer misses monsters that die right after they appear.",
+        kind: "fix",
+      },
+      {
+        label: "Kill rates at a glance",
+        detail:
+          "The Farm panel now leads with total kills and kills per minute, hour, and day. Click it for the per-monster table.",
+        kind: "improve",
+      },
+    ],
+    items: [
+      {
+        label: "Farm gold and loot work (opt-in)",
+        detail:
+          "They stayed empty, because viewers are never told about opened chests. Turn on Gold and loot in Farm details or Settings, and Farm compares your own fighters' purses and bags over a short extra connection, every minute by default.",
+        kind: "fix",
+      },
+      {
+        label: "Rates from the session start",
+        detail:
+          "Rates run from when you start observing or press Reset, so the first kills no longer show a huge rate.",
+        kind: "fix",
+      },
+      {
+        label: "Downtime only when idle",
+        detail: "A long fight no longer counts as downtime just because nothing died yet.",
+        kind: "fix",
+      },
+      {
+        label: "Real Kills / min chart",
+        detail: "The chart in Farm details now draws the kills that were counted.",
+        kind: "fix",
+      },
+      {
+        label: "New character, new session",
+        detail:
+          "Observing another character also resets Farm gold and loot, so the difference between two purses is not booked as income.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
+    id: "0.22.0",
+    title: "0.22.0",
+    date: "2026-12-22",
+    summary:
+      "Theme architecture starting with Cow Retro, plus configurable portraits on unit frames.",
+    highlights: [
+      {
+        label: "Themes & Cow Retro",
+        detail:
+          "Settings → Comm UI → Theme switches between ECU and Cow Retro at once, backed by a capability- and token-based theme system for adding future themes cleanly.",
+        kind: "feature",
+      },
+      {
+        label: "Unit frame portraits",
+        detail:
+          "Show or hide character and monster portraits per unit frame (Player, Target, Party, Enemies, Bosses) under Settings → Comm UI — works on both ECU and custom themes.",
+        kind: "feature",
+      },
+      {
+        label: "Cow Retro HUD & Paperdoll",
+        detail:
+          "Slanted HP/MP bars, round buff/debuff rings, squad-style character strip, round minimap, custom font picker, and paperdoll character preview with weapon glow.",
+        kind: "feature",
+      },
+    ],
+    items: [
+      {
+        label: "Buff tooltip layering",
+        detail:
+          "Buff and debuff tooltips now stay cleanly above buff icons and overflow popups on all themes.",
+        kind: "fix",
+      },
+      {
+        label: "Kills per minute in the background",
+        detail:
+          "Also counts mobs that come and go while the hub tab is hidden or its drawing is paused.",
+        kind: "fix",
+      },
+      {
+        label: "Open menus stay on top",
+        detail:
+          "The server list, search suggestions, and other open menus no longer hide behind panels.",
+        kind: "fix",
+      },
+      {
+        label: "Watched character highlight",
+        detail:
+          "Switching between characters on the same server moves the highlight in the bottom strip instead of clearing it.",
+        kind: "fix",
+      },
+    ],
+  },
+  {
+    id: "0.21.3",
+    title: "0.21.3",
+    date: "2026-12-22",
+    summary:
+      "Combat text rework — separate AoE skill packs from AoE crowd farming, plus Own spot motion, skill icons, and per-debuff toggles.",
+    highlights: [
+      {
+        label: "AoE skills vs. AoE crowd farming",
+        detail:
+          "Configure true AoE skills (cleave, shadowstrike, explosion/splash, 3-Shot/5-Shot/Fan of Knives volleys) independently from crowd damage grouping (Off, Clump radius, or By mob type).",
+        kind: "feature",
+      },
+      {
+        label: "Class-colored hits & Own spot motion",
+        detail:
+          "Party hits use the attacker's class color while mob hits stay white. Choose between Fountain arc or non-overlapping Own spot motion.",
+        kind: "feature",
+      },
+      {
+        label: "Skill icons, burn accumulator & debuff toggles",
+        detail:
+          "Show game skill icons (and optional skill names), keep burn totals under entity feet until expiry, and pick which debuffs appear in combat text.",
+        kind: "improve",
+      },
+    ],
+    items: [
+      {
+        label: "Heal layering & crit watermark",
+        detail:
+          "Heal floats layer above damage sprays with source icons/sparkles; crits keep a gradient with a configurable 2X backdrop.",
+        kind: "improve",
+      },
+    ],
+  },
+  {
     id: "0.21.2",
     title: "0.21.2",
     date: "2026-12-22",

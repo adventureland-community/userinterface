@@ -21,6 +21,7 @@ export function VitalsBar(props: VitalsBarProps): any {
   return e(
     "div",
     {
+      className: "comm-vitals-bar is-" + props.label.toLowerCase(),
       title: `${props.label} ${value}`,
       style: {
         position: "relative",

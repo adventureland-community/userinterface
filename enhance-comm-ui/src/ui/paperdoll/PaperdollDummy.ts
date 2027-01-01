@@ -1,12 +1,10 @@
 import { e } from "../../host/react";
 import { PAPERDOLL_FRAME_WIDTH } from "../../lib/frameSizes";
+import { GEAR_CELL_SIZE } from "../chrome/gearSlotCell";
 import { LayoutPlaceholder } from "../chrome/LayoutPlaceholder";
 import { Stat } from "./Stat";
 import { VitalsBar } from "./VitalsBar";
 import { PIXEL_TEXT, TYPE } from "../../lib/typeScale";
-
-/** Matches GearGrid SLOT_SIZE + AL item_container border/space (~46 content). */
-const DUMMY_SLOT = 46;
 
 export const PAPERDOLL_SHELL: Record<string, any> = {
   display: "flex",
@@ -55,8 +53,8 @@ export function PaperdollDummy(): any {
         e("div", {
           key: `s${r}-${c}`,
           style: {
-            width: DUMMY_SLOT,
-            height: DUMMY_SLOT,
+            width: GEAR_CELL_SIZE,
+            height: GEAR_CELL_SIZE,
             background: "#0a0a0a",
             border: "2px solid #292929",
             boxSizing: "border-box",

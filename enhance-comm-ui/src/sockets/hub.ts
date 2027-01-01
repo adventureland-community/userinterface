@@ -1,4 +1,5 @@
 import { getSocket } from "../host/al";
+import { noteServerTime } from "../lib/serverClock";
 import {
   pushAmbientChat,
   pushPartyChat,
@@ -9,6 +10,8 @@ import {
 export type KillEvent = {
   id: string;
   luckm?: number;
+  /** Co-op contribution per player name — sent when a cooperative monster dies. */
+  points?: Record<string, number>;
   at: number;
 };
 
@@ -68,22 +71,6 @@ export type GameResponseEvent = {
   raw?: any;
 };
 
-/** Chest open / party loot (`loot` socket). */
-export type LootEvent = {
-  id?: string;
-  opener?: string;
-  gold: number;
-  party: boolean;
-  items: Array<{
-    name: string;
-    q: number;
-    level?: number;
-    looter?: string | null;
-  }>;
-  at: number;
-  raw?: any;
-};
-
 /**
  * Nearby `ui` packet from `xy_emit`. Combat skills that skip `action`
  * (stomp, mluck, warcry, …) show up here; merchants/FX use other `type`s.
@@ -96,6 +83,12 @@ export type UiEvent = {
   id?: string;
   at: number;
   raw?: any;
+};
+
+/** `entities` packet, raw. A hidden tab gets these while its `window.entities` go stale. */
+export type EntitiesEvent = {
+  players: Array<{ id?: unknown; party?: unknown }>;
+  monsters: Array<{ id?: unknown; type?: unknown; target?: unknown }>;
 };
 
 function createChannel<T>(): {
@@ -122,10 +115,10 @@ const damageCh = createChannel<DamageEvent>();
 const actionCh = createChannel<ActionEvent>();
 const evalCh = createChannel<EvalEvent>();
 const gameResponseCh = createChannel<GameResponseEvent>();
-const lootCh = createChannel<LootEvent>();
 const uiCh = createChannel<UiEvent>();
+const entitiesCh = createChannel<EntitiesEvent>();
 
-let lastSocketId: string | null = null;
+let lastSocket: unknown = null;
 let hubStarted = false;
 let pollTimer: number | null = null;
 
@@ -134,6 +127,8 @@ function onDeath(data: any): void {
   killCh.emit({
     id: String(data.id),
     luckm: data.luckm,
+    points:
+      data.points && typeof data.points === "object" ? data.points : undefined,
     at: Date.now(),
   });
 }
@@ -250,31 +245,6 @@ function onGameResponse(data: any): void {
   gameResponseCh.emit({ response, at: Date.now(), raw: data });
 }
 
-function onLoot(data: any): void {
-  if (!data) return;
-  const itemsIn = Array.isArray(data.items) ? data.items : [];
-  const items: LootEvent["items"] = [];
-  for (let i = 0; i < itemsIn.length; i++) {
-    const it = itemsIn[i];
-    if (!it || it.name == null) continue;
-    items.push({
-      name: String(it.name),
-      q: typeof it.q === "number" && it.q > 0 ? it.q : 1,
-      level: typeof it.level === "number" ? it.level : undefined,
-      looter: it.looter != null ? String(it.looter) : null,
-    });
-  }
-  lootCh.emit({
-    id: data.id != null ? String(data.id) : undefined,
-    opener: data.opener != null ? String(data.opener) : undefined,
-    gold: typeof data.gold === "number" ? data.gold : 0,
-    party: !!data.party,
-    items,
-    at: Date.now(),
-    raw: data,
-  });
-}
-
 function hintString(v: unknown): string | undefined {
   if (v == null || v === "") return undefined;
   return String(v);
@@ -290,6 +260,14 @@ function onUi(data: any): void {
     id: hintString(data.id),
     at: Date.now(),
     raw: data,
+  });
+}
+
+function onEntities(data: any): void {
+  if (!data) return;
+  entitiesCh.emit({
+    players: Array.isArray(data.players) ? data.players : [],
+    monsters: Array.isArray(data.monsters) ? data.monsters : [],
   });
 }
 
@@ -342,23 +320,29 @@ function onPartym(data: any): void {
   );
 }
 
+function onServerInfo(data: any): void {
+  noteServerTime(data && data.schedule && data.schedule.server_time);
+}
+
 function maybeResubscribe(): void {
   const socket = getSocket();
   if (!socket || !socket.id) return;
-  if (socket.id === lastSocketId) return;
-  lastSocketId = socket.id;
+  // socket.io reconnect keeps the object (and our listeners) but changes id — key on the object.
+  if (socket === lastSocket) return;
+  lastSocket = socket;
   socket.on("death", onDeath);
   socket.on("hit", onHit);
   socket.on("action", onAction);
   socket.on("eval", onEval);
   socket.on("game_response", onGameResponse);
-  socket.on("loot", onLoot);
   socket.on("ui", onUi);
+  socket.on("entities", onEntities);
   socket.on("chat_log", onChatLog);
   socket.on("game_chat_log", onGameChatLog);
   socket.on("game_chat", onGameChat);
   socket.on("pm", onPm);
   socket.on("partym", onPartym);
+  socket.on("server_info", onServerInfo);
 }
 
 export const onKill = killCh.subscribe;
@@ -366,8 +350,8 @@ export const onDamage = damageCh.subscribe;
 export const onActionSubscribe = actionCh.subscribe;
 export const onEvalSubscribe = evalCh.subscribe;
 export const onGameResponseSubscribe = gameResponseCh.subscribe;
-export const onLootSubscribe = lootCh.subscribe;
 export const onUiSubscribe = uiCh.subscribe;
+export const onEntitiesSubscribe = entitiesCh.subscribe;
 
 /** Boot once; tracks socket.id reconnect and fans out typed events. */
 export function startSocketHub(): () => void {
@@ -383,6 +367,6 @@ export function startSocketHub(): () => void {
       pollTimer = null;
     }
     hubStarted = false;
-    lastSocketId = null;
+    lastSocket = null;
   };
 }

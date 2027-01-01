@@ -35,6 +35,8 @@ const SLOT_SHADE: Record<string, { shade: string; s_op: number }> = {
 };
 
 export const GEAR_SLOT_SIZE = 40;
+/** Stock draws 3px of space and a 2px border around the icon. */
+export const GEAR_CELL_SIZE = GEAR_SLOT_SIZE + 10;
 /** AL empty-slot border when `mode.empty_borders_darker`. */
 const EMPTY_BCOLOR = "#292929";
 
@@ -174,8 +176,8 @@ export function GearSlotCell(props: GearSlotCellProps): any {
     } else {
       content = e("div", {
         style: {
-          width: `${GEAR_SLOT_SIZE + 6}px`,
-          height: `${GEAR_SLOT_SIZE + 6}px`,
+          width: `${GEAR_CELL_SIZE}px`,
+          height: `${GEAR_CELL_SIZE}px`,
           background: "#000",
           border: `2px solid ${EMPTY_BCOLOR}`,
           boxSizing: "border-box",
@@ -248,7 +250,10 @@ export function GearSlotCell(props: GearSlotCellProps): any {
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: "2px",
+        justifyContent: "center",
+        // An item's own box leaves its border out, which let neighbours overlap.
+        width: `${GEAR_CELL_SIZE}px`,
+        height: `${GEAR_CELL_SIZE}px`,
         position: "relative",
         cursor: clickable ? "pointer" : "default",
         pointerEvents: "auto",
