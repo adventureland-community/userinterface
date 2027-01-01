@@ -23,6 +23,8 @@ const GOLD_SERIES_MAX = 24;
 const GOLD_SERIES_MS = 20_000;
 /** Older snapshots only set a new starting point. */
 const PURSE_GAP_MS = 180_000;
+/** One fighter's loss and another's gain this close together can be one transfer. */
+const TRANSFER_MS = 60_000;
 
 type FarmLoot = {
   items: Array<{ name: string; q: number; level?: number }>;
@@ -39,6 +41,11 @@ type Purse = {
   measuredMs: number;
   /** Gold/min in the last interval. */
   rate: number;
+  banked?: boolean;
+  /** Last booked interval, taken back if it turns out to be a transfer. */
+  booked?: { at: number; gold: number; ms: number };
+  /** Last time gold left this purse. */
+  lost?: { at: number; gold: number };
 };
 
 export type FarmLootRow = {
@@ -138,6 +145,49 @@ function countItems(snapshot: PurseSnapshot): Record<string, number> {
   return counts;
 }
 
+/**
+ * A gain close to what the other fighter lost, with slack for what both farmed or spent meanwhile.
+ * A far larger gain is farming next to someone who bought potions.
+ */
+function looksLikeTransfer(
+  lost: { at: number; gold: number },
+  gain: { at: number; gold: number },
+): boolean {
+  return (
+    Math.abs(gain.at - lost.at) <= TRANSFER_MS &&
+    gain.gold >= lost.gold * 0.9 &&
+    gain.gold <= lost.gold * 2
+  );
+}
+
+/** The sender can be read after the receiver, whose gain is then already booked. */
+function takeBackTransfer(sender: string, lost: { at: number; gold: number }): boolean {
+  for (const name in purses) {
+    const purse = purses[name];
+    if (name === sender || !purse.booked) continue;
+    if (!looksLikeTransfer(lost, purse.booked)) continue;
+    goldGained -= purse.booked.gold;
+    purse.measuredMs -= purse.booked.ms;
+    purse.rate = 0;
+    if (goldSeriesAt >= purse.booked.at) goldSeries = goldSeries.slice(0, -1);
+    purse.booked = undefined;
+    return true;
+  }
+  return false;
+}
+
+/** True when another own fighter just lost what this one gained. */
+function receivedTransfer(receiver: string, gain: { at: number; gold: number }): boolean {
+  for (const name in purses) {
+    const purse = purses[name];
+    if (name === receiver || !purse.lost) continue;
+    if (!looksLikeTransfer(purse.lost, gain)) continue;
+    purse.lost = undefined;
+    return true;
+  }
+  return false;
+}
+
 /** Book what a fighter gained since its previous snapshot. */
 export function recordPurse(snapshot: PurseSnapshot): void {
   const { name, gold, at } = snapshot;
@@ -149,14 +199,24 @@ export function recordPurse(snapshot: PurseSnapshot): void {
     counts,
     measuredMs: prev?.measuredMs || 0,
     rate: prev?.rate || 0,
+    banked: snapshot.banked,
+    lost: prev?.lost,
   };
   purses[name] = next;
   // Gold sent away or spent hides what came in, so that interval counts for nothing, time included.
-  if (!prev || at <= prev.at || at - prev.at > PURSE_GAP_MS || gold < prev.gold) {
+  if (!prev || at <= prev.at || at - prev.at > PURSE_GAP_MS) return;
+  // The same goes for the bank: a withdrawal is not income.
+  if (snapshot.banked || prev.banked) return;
+  if (gold < prev.gold) {
+    const lost = { at, gold: prev.gold - gold };
+    if (!takeBackTransfer(name, lost)) next.lost = lost;
     return;
   }
   const ms = at - prev.at;
-  goldGained += gold - prev.gold;
+  const gain = { at, gold: gold - prev.gold, ms };
+  if (receivedTransfer(name, gain)) return;
+  next.booked = gain;
+  goldGained += gain.gold;
   next.measuredMs += ms;
   next.rate = ((gold - prev.gold) / ms) * 60_000;
 

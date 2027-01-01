@@ -179,6 +179,11 @@ export type CommUiSettings = {
   /** Farm glance rows (0 = unlimited). */
   farmGlanceRows: number;
   /**
+   * Farm gold and loot. Off by default: the server sends them only to a new
+   * connection, so this opens a short extra one every 20 s per fighter.
+   */
+  farmPurseSampling: boolean;
+  /**
    * Threat meter rows: watched = subject's in-game party; visible = everyone
    * with aggro in vision. `"all"` is treated as visible (no session history).
    */
@@ -414,6 +419,7 @@ const DEFAULTS: CommUiSettings = {
   farmGlanceGrow: "right",
   farmGlanceCols: 2,
   farmGlanceRows: 2,
+  farmPurseSampling: false,
   threatScope: "visible",
   combatView: "table",
   combatChannels: ["dps", "base", "blast", "burn", "hps"],
@@ -725,6 +731,7 @@ function migrate(parsed: any): CommUiSettings {
     farmGlanceGrow: normalizeFarmGlanceGrow(parsed.farmGlanceGrow),
     farmGlanceCols: normalizeFarmGlanceCols(parsed.farmGlanceCols),
     farmGlanceRows: normalizeFarmGlanceRows(parsed.farmGlanceRows),
+    farmPurseSampling: parsed.farmPurseSampling === true,
     combatChannels: normalizeChannels(parsed.combatChannels),
     barChannel: normalizeBarChannel(parsed.barChannel),
     panelLayout,

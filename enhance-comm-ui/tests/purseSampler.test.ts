@@ -78,3 +78,43 @@ it("closes its connection when the panel closes, and opens none when nobody of o
   wait(30);
   assert.equal(sockets.length, 1);
 });
+
+it("waits while another tab samples, and frees the lock afterwards", async () => {
+  let busy = true;
+  let held = 0;
+  host.window.navigator = {
+    locks: {
+      request: async (_name: string, _options: unknown, run: (lock: unknown) => unknown) => {
+        if (busy) return run(null);
+        held++;
+        await run({});
+        held--;
+      },
+    },
+  };
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  wait(1);
+  await flush();
+  assert.equal(sockets.length, 0);
+  busy = false;
+  wait(1);
+  await flush();
+  assert.equal(sockets.length, 1);
+  assert.equal(held, 1);
+  welcome(sockets[0], "Tank", 70);
+  await flush();
+  assert.equal(held, 0);
+  assert.equal(seen.length, 1);
+});
+
+it("marks a snapshot after a bank visit, even when the visit fell between two reads", () => {
+  wait(1);
+  welcome(sockets[0], "Tank", 70);
+  host.window.current_map = "bank";
+  wait(1);
+  host.window.current_map = "main";
+  welcome(sockets[1], "Healer", 80);
+  wait(20);
+  welcome(sockets[2], "Tank", 90);
+  assert.deepEqual(seen.map((s) => !!s.banked), [false, false, true]);
+});

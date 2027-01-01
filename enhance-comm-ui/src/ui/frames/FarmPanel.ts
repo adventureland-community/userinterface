@@ -163,8 +163,12 @@ export function FarmPanel(): any {
     const id = window.setInterval(() => bump((n: number) => n + 1), 1000);
     return () => window.clearInterval(id);
   }, []);
-  React.useEffect(() => startPurseSampler(recordPurse), []);
   const settings = loadSettings();
+  const sampling = settings.farmPurseSampling;
+  React.useEffect(
+    () => (sampling ? startPurseSampler(recordPurse) : undefined),
+    [sampling],
+  );
   const grow = (settings.farmGlanceGrow || "right") as FarmGlanceGrow;
   const cols = settings.farmGlanceCols || 2;
   const rows =
@@ -176,7 +180,8 @@ export function FarmPanel(): any {
   const shown = nearby.slice(0, cap);
   const overflow = nearby.length - shown.length;
 
-  const goldLabel = `${fmtCompact(stats.goldGained)} g`;
+  const goldLabel =
+    sampling || stats.goldGained ? `${fmtCompact(stats.goldGained)} g` : "— g";
   const goldRate =
     stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "—";
 
@@ -409,6 +414,26 @@ export function FarmPanel(): any {
       e("div", { className: "ecu-farm__kpi-l", style: PIXEL_TEXT }, l),
     );
 
+  // Gold and loot are off until the viewer accepts the extra connection.
+  const samplingOffer = e(
+    "div",
+    { className: "ecu-farm__sub", style: PIXEL_TEXT },
+    "Gold and loot are off. Reading them opens a short extra connection every 20 seconds per fighter. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected. ",
+    e(
+      "button",
+      {
+        type: "button",
+        className: "ecu-farm__btn",
+        style: PIXEL_TEXT,
+        onClick: () => {
+          saveSettings({ farmPurseSampling: true });
+          bump((n: number) => n + 1);
+        },
+      },
+      "Turn on",
+    ),
+  );
+
   let body: any = null;
   if (tab === "overview") {
     body = e(
@@ -598,15 +623,19 @@ export function FarmPanel(): any {
             e("h3", null, "Gold / min trend"),
             chartSvg(stats.goldSeries, "#e8c96a"),
           )
-        : e(
-            "div",
-            { className: "ecu-farm__sub", style: PIXEL_TEXT },
-            "Needs two looks at your fighters' purses, 20 seconds apart.",
-          ),
+        : !sampling
+          ? samplingOffer
+          : e(
+              "div",
+              { className: "ecu-farm__sub", style: PIXEL_TEXT },
+              "Needs two looks at your fighters' purses, 20 seconds apart.",
+            ),
     );
   } else {
     body =
-      stats.loot.length === 0
+      stats.loot.length === 0 && !sampling
+        ? samplingOffer
+        : stats.loot.length === 0
         ? e(
             "div",
             { className: "ecu-farm__sub", style: PIXEL_TEXT },

@@ -115,6 +115,42 @@ describe("farmSession", () => {
     );
   });
 
+  it("does not book gold sent between own fighters, whichever is read first", () => {
+    purse("Sender", 0, 5_000_000);
+    purse("Farmer", 1_000, 0);
+    purse("Sender", 20_000, 0);
+    purse("Farmer", 21_000, 5_000_100);
+    assert.equal(getFarmStats().goldGained, 0);
+    resetFarmSession();
+    purse("Farmer", 0, 0);
+    purse("Sender", 1_000, 5_000_000);
+    purse("Farmer", 20_000, 5_000_100);
+    purse("Sender", 21_000, 0);
+    assert.equal(getFarmStats().goldGained, 0);
+    assert.equal(getFarmStats().goldPerMinute, null);
+    assert.deepEqual(getFarmStats().goldSeries.filter((rate) => rate > 0), []);
+  });
+
+  it("keeps farmed gold when another fighter buys potions", () => {
+    purse("Buyer", 0, 1_000);
+    purse("Farmer", 1_000, 0);
+    purse("Buyer", 20_000, 0);
+    purse("Farmer", 21_000, 6_000);
+    assert.equal(getFarmStats().goldGained, 6_000);
+  });
+
+  it("does not book bank withdrawals", () => {
+    const bank = (at: number, gold: number, banked: boolean, items: unknown[] = []) =>
+      recordPurse({ name: "Farmer", at, gold, items, slots: {}, banked });
+    bank(0, 0, false);
+    bank(20_000, 10_000_000, true, [{ name: "ornamentstaff" }]);
+    bank(40_000, 20_000_000, false, [{ name: "ornamentstaff" }, { name: "gem0" }]);
+    assert.equal(getFarmStats().goldGained, 0);
+    assert.equal(getFarmStats().loot.length, 0);
+    bank(60_000, 20_000_500, false, [{ name: "ornamentstaff" }, { name: "gem0" }]);
+    assert.equal(getFarmStats().goldGained, 500);
+  });
+
   it("reset clears loot and gold", () => {
     startFarmSession();
     ingestFarmLoot({

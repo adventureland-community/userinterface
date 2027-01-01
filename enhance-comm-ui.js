@@ -9736,8 +9736,8 @@ ${fightHoverTip(src)}`
       ],
       items: [
         {
-          label: "Farm gold and loot work",
-          detail: "They stayed empty, because viewers are never told about opened chests. Farm now compares your own fighters' purses and bags every 20 seconds.",
+          label: "Farm gold and loot work (opt-in)",
+          detail: "They stayed empty, because viewers are never told about opened chests. Turn on Gold and loot in Farm details or Settings, and Farm compares your own fighters' purses and bags every 20 seconds over a short extra connection.",
           kind: "fix"
         },
         {
@@ -13673,6 +13673,7 @@ ${fightHoverTip(src)}`
     farmGlanceGrow: "right",
     farmGlanceCols: 2,
     farmGlanceRows: 2,
+    farmPurseSampling: false,
     threatScope: "visible",
     combatView: "table",
     combatChannels: ["dps", "base", "blast", "burn", "hps"],
@@ -13930,6 +13931,7 @@ ${fightHoverTip(src)}`
       farmGlanceGrow: normalizeFarmGlanceGrow(parsed.farmGlanceGrow),
       farmGlanceCols: normalizeFarmGlanceCols(parsed.farmGlanceCols),
       farmGlanceRows: normalizeFarmGlanceRows(parsed.farmGlanceRows),
+      farmPurseSampling: parsed.farmPurseSampling === true,
       combatChannels: normalizeChannels(parsed.combatChannels),
       barChannel: normalizeBarChannel(parsed.barChannel),
       panelLayout,
@@ -15334,6 +15336,7 @@ ${fightHoverTip(src)}`
     totalKills = 0;
     sessionStartedAt = 0;
     firstKillAt = 0;
+    lastHitAt = 0;
     recentKillMtypes.length = 0;
   }
   function getRecentKillMtype(withinMs = 45e3) {
@@ -15722,6 +15725,7 @@ ${fightHoverTip(src)}`
   var GOLD_SERIES_MAX = 24;
   var GOLD_SERIES_MS = 2e4;
   var PURSE_GAP_MS = 18e4;
+  var TRANSFER_MS = 6e4;
   var goldGained = 0;
   var purses = {};
   var goldSeriesAt = 0;
@@ -15768,6 +15772,33 @@ ${fightHoverTip(src)}`
     }
     return counts;
   }
+  function looksLikeTransfer(lost, gain) {
+    return Math.abs(gain.at - lost.at) <= TRANSFER_MS && gain.gold >= lost.gold * 0.9 && gain.gold <= lost.gold * 2;
+  }
+  function takeBackTransfer(sender, lost) {
+    for (const name in purses) {
+      const purse = purses[name];
+      if (name === sender || !purse.booked) continue;
+      if (!looksLikeTransfer(lost, purse.booked)) continue;
+      goldGained -= purse.booked.gold;
+      purse.measuredMs -= purse.booked.ms;
+      purse.rate = 0;
+      if (goldSeriesAt >= purse.booked.at) goldSeries = goldSeries.slice(0, -1);
+      purse.booked = void 0;
+      return true;
+    }
+    return false;
+  }
+  function receivedTransfer(receiver, gain) {
+    for (const name in purses) {
+      const purse = purses[name];
+      if (name === receiver || !purse.lost) continue;
+      if (!looksLikeTransfer(purse.lost, gain)) continue;
+      purse.lost = void 0;
+      return true;
+    }
+    return false;
+  }
   function recordPurse(snapshot) {
     const { name, gold, at } = snapshot;
     const counts = countItems(snapshot);
@@ -15777,14 +15808,23 @@ ${fightHoverTip(src)}`
       gold,
       counts,
       measuredMs: (prev == null ? void 0 : prev.measuredMs) || 0,
-      rate: (prev == null ? void 0 : prev.rate) || 0
+      rate: (prev == null ? void 0 : prev.rate) || 0,
+      banked: snapshot.banked,
+      lost: prev == null ? void 0 : prev.lost
     };
     purses[name] = next;
-    if (!prev || at <= prev.at || at - prev.at > PURSE_GAP_MS || gold < prev.gold) {
+    if (!prev || at <= prev.at || at - prev.at > PURSE_GAP_MS) return;
+    if (snapshot.banked || prev.banked) return;
+    if (gold < prev.gold) {
+      const lost = { at, gold: prev.gold - gold };
+      if (!takeBackTransfer(name, lost)) next.lost = lost;
       return;
     }
     const ms = at - prev.at;
-    goldGained += gold - prev.gold;
+    const gain = { at, gold: gold - prev.gold, ms };
+    if (receivedTransfer(name, gain)) return;
+    next.booked = gain;
+    goldGained += gain.gold;
     next.measuredMs += ms;
     next.rate = (gold - prev.gold) / ms * 6e4;
     const items = [];
@@ -41051,7 +41091,7 @@ button.comm-mail__stack-u {
   // src/buildMeta.ts
   function getEcuBuildInfo() {
     const version = true ? "0.22.1" : "unknown";
-    const builtAt = true ? "2026-12-29T06:42:41.912Z" : "unknown";
+    const builtAt = true ? "2027-01-01T14:21:02.602Z" : "unknown";
     const builtAtMs = Date.parse(builtAt);
     return {
       version,
@@ -73731,7 +73771,7 @@ html.ecu-phone-dock-on body {
   }
   function farmGlanceMatches(query) {
     return matchesQuery2(
-      "farm glance chips kills gold loot grow columns rows grid nearby",
+      "farm glance chips kills gold loot grow columns rows grid nearby connection",
       query
     );
   }
@@ -73954,6 +73994,28 @@ html.ecu-phone-dock-on body {
               setTick((n2) => n2 + 1);
             }
           })
+        ),
+        e(
+          "label",
+          {
+            key: "farm-purse",
+            className: "ecu-settings-row",
+            style: { display: "flex", gap: "10px", alignItems: "center" }
+          },
+          e("span", { className: "ecu-settings-row-label" }, "Gold and loot"),
+          e("input", {
+            type: "checkbox",
+            checked: settings.farmPurseSampling,
+            onChange: (ev) => {
+              patchSettings({ farmPurseSampling: ev.target.checked });
+              setTick((n) => n + 1);
+            }
+          })
+        ),
+        e(
+          "p",
+          { key: "farm-purse-help", className: "ecu-settings-help" },
+          "Opens a short extra connection every 20 seconds per fighter. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected."
         )
       );
     }
@@ -84567,7 +84629,28 @@ ${ESTIMATE_HINT}`,
   var EVERY_MS = 2e4;
   var RETRY_MS = 6e4;
   var TIMEOUT_MS2 = 1e4;
+  var LOCK_NAME = "ecu-farm-purse";
   var nextAt = /* @__PURE__ */ new Map();
+  var bankVisits = /* @__PURE__ */ new Set();
+  function isBankMap2(map) {
+    return typeof map === "string" && /^bank(_|$)/.test(map);
+  }
+  function withTabLock(task, onBusy) {
+    var _a;
+    const locks = (_a = window.navigator) == null ? void 0 : _a.locks;
+    if (!locks) {
+      task(() => {
+      });
+      return;
+    }
+    locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => {
+      if (!lock) {
+        onBusy();
+        return void 0;
+      }
+      return new Promise((release) => task(release));
+    }).catch(onBusy);
+  }
   function purseTargets() {
     var _a;
     const observing = getObserving();
@@ -84613,7 +84696,8 @@ ${ESTIMATE_HINT}`,
           gold: ch.gold,
           items: ch.items || [],
           slots: ch.slots || {},
-          at: Date.now()
+          at: Date.now(),
+          banked: isBankMap2(ch.map)
         } : null
       );
     });
@@ -84622,18 +84706,37 @@ ${ESTIMATE_HINT}`,
   function startPurseSampler(onSnapshot) {
     let cancel = null;
     let stopped = false;
+    let waiting = false;
     const tick3 = () => {
-      if (cancel || typeof window.io !== "function") return;
+      var _a;
+      const watchedName = (_a = getObserving()) == null ? void 0 : _a.name;
+      if (watchedName && isBankMap2(getCurrentMap())) bankVisits.add(watchedName);
+      if (cancel || waiting || typeof window.io !== "function") return;
       const now = Date.now();
       const target = purseTargets().filter((ch) => (nextAt.get(ch.name) || 0) <= now).sort((a, b) => (nextAt.get(a.name) || 0) - (nextAt.get(b.name) || 0))[0];
       if (!target) return;
-      nextAt.set(target.name, now + RETRY_MS);
-      cancel = readPurse(target, (snapshot) => {
-        cancel = null;
-        if (!snapshot || stopped) return;
-        nextAt.set(snapshot.name, now + EVERY_MS);
-        onSnapshot(snapshot);
-      });
+      waiting = true;
+      withTabLock(
+        (release) => {
+          waiting = false;
+          if (stopped) {
+            release();
+            return;
+          }
+          nextAt.set(target.name, now + RETRY_MS);
+          cancel = readPurse(target, (snapshot) => {
+            cancel = null;
+            release();
+            if (!snapshot || stopped) return;
+            nextAt.set(snapshot.name, now + EVERY_MS);
+            const visited = bankVisits.delete(snapshot.name);
+            onSnapshot({ ...snapshot, banked: snapshot.banked || visited });
+          });
+        },
+        () => {
+          waiting = false;
+        }
+      );
     };
     const timer = window.setInterval(tick3, 1e3);
     return () => {
@@ -84641,6 +84744,7 @@ ${ESTIMATE_HINT}`,
       window.clearInterval(timer);
       cancel == null ? void 0 : cancel();
       nextAt.clear();
+      bankVisits.clear();
     };
   }
 
@@ -85203,8 +85307,12 @@ ${ESTIMATE_HINT}`,
       const id = window.setInterval(() => bump((n) => n + 1), 1e3);
       return () => window.clearInterval(id);
     }, []);
-    React.useEffect(() => startPurseSampler(recordPurse), []);
     const settings = loadSettings();
+    const sampling = settings.farmPurseSampling;
+    React.useEffect(
+      () => sampling ? startPurseSampler(recordPurse) : void 0,
+      [sampling]
+    );
     const grow = settings.farmGlanceGrow || "right";
     const cols = settings.farmGlanceCols || 2;
     const rows = typeof settings.farmGlanceRows === "number" ? settings.farmGlanceRows : 2;
@@ -85213,7 +85321,7 @@ ${ESTIMATE_HINT}`,
     const cap = chipCap(cols, rows);
     const shown = nearby.slice(0, cap);
     const overflow = nearby.length - shown.length;
-    const goldLabel = `${fmtCompact(stats.goldGained)} g`;
+    const goldLabel = sampling || stats.goldGained ? `${fmtCompact(stats.goldGained)} g` : "\u2014 g";
     const goldRate = stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "\u2014";
     const detailsTitle = e(
       "div",
@@ -85421,6 +85529,24 @@ ${ESTIMATE_HINT}`,
       ),
       e("div", { className: "ecu-farm__kpi-l", style: PIXEL_TEXT }, l)
     );
+    const samplingOffer = e(
+      "div",
+      { className: "ecu-farm__sub", style: PIXEL_TEXT },
+      "Gold and loot are off. Reading them opens a short extra connection every 20 seconds per fighter. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected. ",
+      e(
+        "button",
+        {
+          type: "button",
+          className: "ecu-farm__btn",
+          style: PIXEL_TEXT,
+          onClick: () => {
+            saveSettings({ farmPurseSampling: true });
+            bump((n) => n + 1);
+          }
+        },
+        "Turn on"
+      )
+    );
     let body = null;
     if (tab === "overview") {
       body = e(
@@ -85592,14 +85718,14 @@ ${ESTIMATE_HINT}`,
           { className: "ecu-farm__chart ecu-farm__chart--gold" },
           e("h3", null, "Gold / min trend"),
           chartSvg(stats.goldSeries, "#e8c96a")
-        ) : e(
+        ) : !sampling ? samplingOffer : e(
           "div",
           { className: "ecu-farm__sub", style: PIXEL_TEXT },
           "Needs two looks at your fighters' purses, 20 seconds apart."
         )
       );
     } else {
-      body = stats.loot.length === 0 ? e(
+      body = stats.loot.length === 0 && !sampling ? samplingOffer : stats.loot.length === 0 ? e(
         "div",
         { className: "ecu-farm__sub", style: PIXEL_TEXT },
         "No chest loot this session yet."

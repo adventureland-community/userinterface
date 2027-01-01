@@ -4,13 +4,17 @@
  * The server tells a viewer a character's gold and items only in the `welcome` of a new connection,
  * and never sends viewers `chest_opened`. So one short connection at a time takes a fresh snapshot
  * and closes again; the connection that draws the map is left alone.
+ *
+ * The server allows 5 connections per network that are not playing a character, and closes an older
+ * one (a hub tab) above that. So this is opt-in, and only one tab samples at a time.
  */
-import { getEntitiesRecord, getObserving } from "./al";
+import { getCurrentMap, getEntitiesRecord, getObserving } from "./al";
 
 /** Time between two snapshots of the same character. */
 const EVERY_MS = 20_000;
 const RETRY_MS = 60_000;
 const TIMEOUT_MS = 10_000;
+const LOCK_NAME = "ecu-farm-purse";
 
 export type PurseSnapshot = {
   name: string;
@@ -18,6 +22,8 @@ export type PurseSnapshot = {
   items: unknown[];
   slots: Record<string, unknown>;
   at: number;
+  /** In the bank now or since the last snapshot: gold and items may be withdrawals. */
+  banked?: boolean;
 };
 
 type OwnCharacter = {
@@ -28,6 +34,33 @@ type OwnCharacter = {
 };
 
 const nextAt = new Map<string, number>();
+/** Watched characters seen in the bank since their last snapshot. */
+const bankVisits = new Set<string>();
+
+function isBankMap(map: unknown): boolean {
+  return typeof map === "string" && /^bank(_|$)/.test(map);
+}
+
+/** Run `task` while no other tab runs one; it calls `release` when finished. */
+function withTabLock(
+  task: (release: () => void) => void,
+  onBusy: () => void,
+): void {
+  const locks = (window as any).navigator?.locks;
+  if (!locks) {
+    task(() => {});
+    return;
+  }
+  locks
+    .request(LOCK_NAME, { ifAvailable: true }, (lock: unknown) => {
+      if (!lock) {
+        onBusy();
+        return undefined;
+      }
+      return new Promise<void>((release) => task(release));
+    })
+    .catch(onBusy);
+}
 
 /** Own fighters in the watched character's party. Merchants get no share of a mixed party's chests. */
 export function purseTargets(): OwnCharacter[] {
@@ -82,6 +115,7 @@ function readPurse(
             items: ch.items || [],
             slots: ch.slots || {},
             at: Date.now(),
+            banked: isBankMap(ch.map),
           }
         : null,
     );
@@ -95,20 +129,38 @@ export function startPurseSampler(
 ): () => void {
   let cancel: (() => void) | null = null;
   let stopped = false;
+  let waiting = false;
   const tick = (): void => {
-    if (cancel || typeof (window as any).io !== "function") return;
+    const watchedName = getObserving()?.name;
+    if (watchedName && isBankMap(getCurrentMap())) bankVisits.add(watchedName);
+    if (cancel || waiting || typeof (window as any).io !== "function") return;
     const now = Date.now();
     const target = purseTargets()
       .filter((ch) => (nextAt.get(ch.name!) || 0) <= now)
       .sort((a, b) => (nextAt.get(a.name!) || 0) - (nextAt.get(b.name!) || 0))[0];
     if (!target) return;
-    nextAt.set(target.name!, now + RETRY_MS);
-    cancel = readPurse(target, (snapshot) => {
-      cancel = null;
-      if (!snapshot || stopped) return;
-      nextAt.set(snapshot.name, now + EVERY_MS);
-      onSnapshot(snapshot);
-    });
+    waiting = true;
+    withTabLock(
+      (release) => {
+        waiting = false;
+        if (stopped) {
+          release();
+          return;
+        }
+        nextAt.set(target.name!, now + RETRY_MS);
+        cancel = readPurse(target, (snapshot) => {
+          cancel = null;
+          release();
+          if (!snapshot || stopped) return;
+          nextAt.set(snapshot.name, now + EVERY_MS);
+          const visited = bankVisits.delete(snapshot.name);
+          onSnapshot({ ...snapshot, banked: snapshot.banked || visited });
+        });
+      },
+      () => {
+        waiting = false;
+      },
+    );
   };
   const timer = window.setInterval(tick, 1_000);
   return () => {
@@ -116,5 +168,6 @@ export function startPurseSampler(
     window.clearInterval(timer);
     cancel?.();
     nextAt.clear();
+    bankVisits.clear();
   };
 }

@@ -120,6 +120,8 @@ function clearCounts(): void {
   totalKills = 0;
   sessionStartedAt = 0;
   firstKillAt = 0;
+  // An old hit would count the wait before the next fight as downtime.
+  lastHitAt = 0;
   recentKillMtypes.length = 0;
 }
 
@@ -383,11 +385,11 @@ export function resetKillSession(): void {
   countedDeaths.clear();
 }
 
-/** Changes when another character is observed and the counts start over. */
 export function getLastHitAt(): number {
   return lastHitAt;
 }
 
+/** Changes when another character is observed and the counts start over. */
 export function getKillSessionId(): number {
   return sessionId;
 }

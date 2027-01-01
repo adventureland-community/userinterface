@@ -338,3 +338,21 @@ describe("factory defaults", () => {
     );
   });
 });
+
+it("does not count the wait after a Reset as downtime", () => {
+  draw(monster("1", "Me"));
+  tick();
+  hit("Me", "1", { kill: true });
+  die("1");
+  tick();
+  resetFarmSession();
+  for (let i = 0; i < 300; i++) tick(1_000);
+  for (let k = 0; k < 30; k++) {
+    draw(monster(`k${k}`, "Me"));
+    tick(1_000);
+    hit("Me", `k${k}`, { kill: true });
+    die(`k${k}`);
+    tick(1_000);
+  }
+  assert.equal(getFarmStats().downtimePct, 0);
+});
