@@ -139,6 +139,20 @@ describe("farmSession", () => {
     assert.equal(getFarmStats().goldGained, 6_000);
   });
 
+  it("still measures gold and spots transfers at a 10 minute interval", () => {
+    const slow = (name: string, at: number, gold: number) =>
+      recordPurse({ name, at, gold, items: [], slots: {}, everyMs: 600_000 });
+    slow("Sender", 0, 5_000_000);
+    slow("Farmer", 1_000, 0);
+    slow("Farmer", 601_000, 6_000);
+    assert.equal(getFarmStats().goldGained, 6_000);
+    slow("Sender", 1_200_000, 5_000_000);
+    slow("Sender", 1_800_000, 0);
+    slow("Farmer", 1_201_000, 12_000);
+    slow("Farmer", 1_801_000, 5_018_000);
+    assert.equal(getFarmStats().goldGained, 12_000);
+  });
+
   it("does not book bank withdrawals", () => {
     const bank = (at: number, gold: number, banked: boolean, items: unknown[] = []) =>
       recordPurse({ name: "Farmer", at, gold, items, slots: {}, banked });

@@ -165,9 +165,11 @@ export function FarmPanel(): any {
   }, []);
   const settings = loadSettings();
   const sampling = settings.farmPurseSampling;
+  const intervalSec = settings.farmPurseIntervalSec;
   React.useEffect(
-    () => (sampling ? startPurseSampler(recordPurse) : undefined),
-    [sampling],
+    () =>
+      sampling ? startPurseSampler(recordPurse, intervalSec * 1000) : undefined,
+    [sampling, intervalSec],
   );
   const grow = (settings.farmGlanceGrow || "right") as FarmGlanceGrow;
   const cols = settings.farmGlanceCols || 2;
@@ -180,8 +182,9 @@ export function FarmPanel(): any {
   const shown = nearby.slice(0, cap);
   const overflow = nearby.length - shown.length;
 
-  const goldLabel =
-    sampling || stats.goldGained ? `${fmtCompact(stats.goldGained)} g` : "— g";
+  // Without readings a 0 would be wrong, so leave gold and loot out.
+  const showGold = sampling || stats.goldGained > 0 || stats.loot.length > 0;
+  const goldLabel = `${fmtCompact(stats.goldGained)} g`;
   const goldRate =
     stats.goldPerMinute != null ? fmtCompact(stats.goldPerMinute) : "—";
 
@@ -348,7 +351,7 @@ export function FarmPanel(): any {
         e(
           "div",
           { className: "ecu-farm__gold-band" },
-          goldBar,
+          showGold ? goldBar : null,
           e(
             "button",
             {
@@ -418,7 +421,7 @@ export function FarmPanel(): any {
   const samplingOffer = e(
     "div",
     { className: "ecu-farm__sub", style: PIXEL_TEXT },
-    "Gold and loot are off. Reading them opens a short extra connection every 20 seconds per fighter. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected. ",
+    "Gold and loot are off. Reading them opens a short extra connection per fighter, every minute unless changed in Settings. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected. ",
     e(
       "button",
       {
@@ -448,21 +451,27 @@ export function FarmPanel(): any {
             ? `kills · ${fmtRate(stats.killsPerMinute)}/min`
             : "kills",
         ),
-        kpi(
-          goldLabel,
-          stats.goldPerMinute != null
-            ? `gold · ${fmtCompact(stats.goldPerMinute)}/min`
-            : "gold",
-          "gold",
-        ),
-        kpi(
-          stats.lootPerMinute != null ? fmtLootRate(stats.lootPerMinute) : "—",
-          "loot /min",
-        ),
-        kpi(
-          stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "—",
-          "gold / kill",
-        ),
+        ...(showGold
+          ? [
+              kpi(
+                goldLabel,
+                stats.goldPerMinute != null
+                  ? `gold · ${fmtCompact(stats.goldPerMinute)}/min`
+                  : "gold",
+                "gold",
+              ),
+              kpi(
+                stats.lootPerMinute != null
+                  ? fmtLootRate(stats.lootPerMinute)
+                  : "—",
+                "loot /min",
+              ),
+              kpi(
+                stats.goldPerKill != null ? fmtCompact(stats.goldPerKill) : "—",
+                "gold / kill",
+              ),
+            ]
+          : []),
       ),
       e(
         "div",
@@ -506,15 +515,17 @@ export function FarmPanel(): any {
               e("h3", null, "Kills / min"),
               chartSvg(getKillRateSeries(), "#c8c8c8"),
             ),
-            e(
-              "div",
-              { className: "ecu-farm__chart" },
-              e("h3", null, "Gold / min"),
-              chartSvg(
-                stats.goldSeries.length ? stats.goldSeries : [0],
-                "#e8c96a",
-              ),
-            ),
+            showGold
+              ? e(
+                  "div",
+                  { className: "ecu-farm__chart" },
+                  e("h3", null, "Gold / min"),
+                  chartSvg(
+                    stats.goldSeries.length ? stats.goldSeries : [0],
+                    "#e8c96a",
+                  ),
+                )
+              : null,
           )
         : null,
     );
@@ -628,7 +639,7 @@ export function FarmPanel(): any {
           : e(
               "div",
               { className: "ecu-farm__sub", style: PIXEL_TEXT },
-              "Needs two looks at your fighters' purses, 20 seconds apart.",
+              "Needs two looks at your fighters' purses. Gold spent, sent away or banked in between is skipped.",
             ),
     );
   } else {

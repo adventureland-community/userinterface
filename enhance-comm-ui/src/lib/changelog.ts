@@ -141,7 +141,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         label: "Farm gold and loot work (opt-in)",
         detail:
-          "They stayed empty, because viewers are never told about opened chests. Turn on Gold and loot in Farm details or Settings, and Farm compares your own fighters' purses and bags every 20 seconds over a short extra connection.",
+          "They stayed empty, because viewers are never told about opened chests. Turn on Gold and loot in Farm details or Settings, and Farm compares your own fighters' purses and bags over a short extra connection, every minute by default.",
         kind: "fix",
       },
       {

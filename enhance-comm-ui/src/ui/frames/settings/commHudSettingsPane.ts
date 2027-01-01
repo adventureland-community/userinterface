@@ -9,6 +9,7 @@ import {
   getSettings,
   patchSettings,
   type FarmGlanceGrow,
+  FARM_PURSE_INTERVALS_SEC,
 } from "../../../lib/settings";
 import {
   overlayToggleSectionsForPane,
@@ -362,10 +363,40 @@ export function CommHudSettingsPane(props: CommHudSettingsPaneProps): any {
           },
         }),
       ),
+      settings.farmPurseSampling
+        ? e(
+            "label",
+            {
+              key: "farm-purse-interval",
+              className: "ecu-settings-row",
+              style: { display: "flex", gap: "10px", alignItems: "center" },
+            },
+            e("span", { className: "ecu-settings-row-label" }, "Read every"),
+            e(
+              "select",
+              {
+                value: settings.farmPurseIntervalSec,
+                onChange: (ev: { target: { value: string } }) => {
+                  patchSettings({
+                    farmPurseIntervalSec: Number(ev.target.value),
+                  });
+                  setTick((n: number) => n + 1);
+                },
+              },
+              ...FARM_PURSE_INTERVALS_SEC.map((sec) =>
+                e(
+                  "option",
+                  { key: sec, value: sec },
+                  sec < 60 ? `${sec} s` : `${sec / 60} min`,
+                ),
+              ),
+            ),
+          )
+        : null,
       e(
         "p",
         { key: "farm-purse-help", className: "ecu-settings-help" },
-        "Opens a short extra connection every 20 seconds per fighter. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected.",
+        "Opens a short extra connection per fighter at each read. The server allows 5 viewer connections per network, so with many hub tabs open one may be disconnected.",
       ),
     );
   }

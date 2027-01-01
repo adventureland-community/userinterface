@@ -21,9 +21,9 @@ import {
 
 const GOLD_SERIES_MAX = 24;
 const GOLD_SERIES_MS = 20_000;
-/** Older snapshots only set a new starting point. */
+/** Older snapshots only set a new starting point. Grows with the read interval. */
 const PURSE_GAP_MS = 180_000;
-/** One fighter's loss and another's gain this close together can be one transfer. */
+/** One fighter's loss and another's gain this close together can be one transfer. Grows too. */
 const TRANSFER_MS = 60_000;
 
 type FarmLoot = {
@@ -152,20 +152,25 @@ function countItems(snapshot: PurseSnapshot): Record<string, number> {
 function looksLikeTransfer(
   lost: { at: number; gold: number },
   gain: { at: number; gold: number },
+  everyMs: number,
 ): boolean {
   return (
-    Math.abs(gain.at - lost.at) <= TRANSFER_MS &&
+    Math.abs(gain.at - lost.at) <= Math.max(TRANSFER_MS, 1.5 * everyMs) &&
     gain.gold >= lost.gold * 0.9 &&
     gain.gold <= lost.gold * 2
   );
 }
 
 /** The sender can be read after the receiver, whose gain is then already booked. */
-function takeBackTransfer(sender: string, lost: { at: number; gold: number }): boolean {
+function takeBackTransfer(
+  sender: string,
+  lost: { at: number; gold: number },
+  everyMs: number,
+): boolean {
   for (const name in purses) {
     const purse = purses[name];
     if (name === sender || !purse.booked) continue;
-    if (!looksLikeTransfer(lost, purse.booked)) continue;
+    if (!looksLikeTransfer(lost, purse.booked, everyMs)) continue;
     goldGained -= purse.booked.gold;
     purse.measuredMs -= purse.booked.ms;
     purse.rate = 0;
@@ -177,11 +182,15 @@ function takeBackTransfer(sender: string, lost: { at: number; gold: number }): b
 }
 
 /** True when another own fighter just lost what this one gained. */
-function receivedTransfer(receiver: string, gain: { at: number; gold: number }): boolean {
+function receivedTransfer(
+  receiver: string,
+  gain: { at: number; gold: number },
+  everyMs: number,
+): boolean {
   for (const name in purses) {
     const purse = purses[name];
     if (name === receiver || !purse.lost) continue;
-    if (!looksLikeTransfer(purse.lost, gain)) continue;
+    if (!looksLikeTransfer(purse.lost, gain, everyMs)) continue;
     purse.lost = undefined;
     return true;
   }
@@ -190,7 +199,7 @@ function receivedTransfer(receiver: string, gain: { at: number; gold: number }):
 
 /** Book what a fighter gained since its previous snapshot. */
 export function recordPurse(snapshot: PurseSnapshot): void {
-  const { name, gold, at } = snapshot;
+  const { name, gold, at, everyMs = GOLD_SERIES_MS } = snapshot;
   const counts = countItems(snapshot);
   const prev = purses[name];
   const next: Purse = {
@@ -204,17 +213,17 @@ export function recordPurse(snapshot: PurseSnapshot): void {
   };
   purses[name] = next;
   // Gold sent away or spent hides what came in, so that interval counts for nothing, time included.
-  if (!prev || at <= prev.at || at - prev.at > PURSE_GAP_MS) return;
+  if (!prev || at <= prev.at || at - prev.at > Math.max(PURSE_GAP_MS, 2.5 * everyMs)) return;
   // The same goes for the bank: a withdrawal is not income.
   if (snapshot.banked || prev.banked) return;
   if (gold < prev.gold) {
     const lost = { at, gold: prev.gold - gold };
-    if (!takeBackTransfer(name, lost)) next.lost = lost;
+    if (!takeBackTransfer(name, lost, everyMs)) next.lost = lost;
     return;
   }
   const ms = at - prev.at;
   const gain = { at, gold: gold - prev.gold, ms };
-  if (receivedTransfer(name, gain)) return;
+  if (receivedTransfer(name, gain, everyMs)) return;
   next.booked = gain;
   goldGained += gain.gold;
   next.measuredMs += ms;
@@ -230,7 +239,7 @@ export function recordPurse(snapshot: PurseSnapshot): void {
   if (at - goldSeriesAt < GOLD_SERIES_MS) return;
   let rate = 0;
   for (const other in purses) {
-    if (at - purses[other].at > 3 * GOLD_SERIES_MS) continue;
+    if (at - purses[other].at > 3 * Math.max(GOLD_SERIES_MS, everyMs)) continue;
     if (!purses[other].measuredMs) return; // A sum without this fighter would start too low.
     rate += purses[other].rate;
   }

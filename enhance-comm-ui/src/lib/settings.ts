@@ -180,9 +180,11 @@ export type CommUiSettings = {
   farmGlanceRows: number;
   /**
    * Farm gold and loot. Off by default: the server sends them only to a new
-   * connection, so this opens a short extra one every 20 s per fighter.
+   * connection, so this opens a short extra one per fighter.
    */
   farmPurseSampling: boolean;
+  /** Seconds between two reads of the same fighter. */
+  farmPurseIntervalSec: number;
   /**
    * Threat meter rows: watched = subject's in-game party; visible = everyone
    * with aggro in vision. `"all"` is treated as visible (no session history).
@@ -404,6 +406,12 @@ function normalizeFarmGlanceCols(raw: unknown): number {
   return Math.max(1, Math.min(4, Math.floor(n)));
 }
 
+export const FARM_PURSE_INTERVALS_SEC = [20, 60, 120, 300, 600];
+
+function normalizeFarmPurseInterval(raw: unknown): number {
+  return FARM_PURSE_INTERVALS_SEC.indexOf(raw as number) >= 0 ? (raw as number) : 60;
+}
+
 function normalizeFarmGlanceRows(raw: unknown): number {
   const n = typeof raw === "number" ? raw : Number(raw);
   if (!Number.isFinite(n)) return 2;
@@ -420,6 +428,7 @@ const DEFAULTS: CommUiSettings = {
   farmGlanceCols: 2,
   farmGlanceRows: 2,
   farmPurseSampling: false,
+  farmPurseIntervalSec: 60,
   threatScope: "visible",
   combatView: "table",
   combatChannels: ["dps", "base", "blast", "burn", "hps"],
@@ -732,6 +741,7 @@ function migrate(parsed: any): CommUiSettings {
     farmGlanceCols: normalizeFarmGlanceCols(parsed.farmGlanceCols),
     farmGlanceRows: normalizeFarmGlanceRows(parsed.farmGlanceRows),
     farmPurseSampling: parsed.farmPurseSampling === true,
+    farmPurseIntervalSec: normalizeFarmPurseInterval(parsed.farmPurseIntervalSec),
     combatChannels: normalizeChannels(parsed.combatChannels),
     barChannel: normalizeBarChannel(parsed.barChannel),
     panelLayout,

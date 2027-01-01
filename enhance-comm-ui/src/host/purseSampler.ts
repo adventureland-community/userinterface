@@ -10,8 +10,6 @@
  */
 import { getCurrentMap, getEntitiesRecord, getObserving } from "./al";
 
-/** Time between two snapshots of the same character. */
-const EVERY_MS = 20_000;
 const RETRY_MS = 60_000;
 const TIMEOUT_MS = 10_000;
 const LOCK_NAME = "ecu-farm-purse";
@@ -22,6 +20,8 @@ export type PurseSnapshot = {
   items: unknown[];
   slots: Record<string, unknown>;
   at: number;
+  /** Time between two snapshots of the same character. */
+  everyMs?: number;
   /** In the bank now or since the last snapshot: gold and items may be withdrawals. */
   banked?: boolean;
 };
@@ -123,9 +123,10 @@ function readPurse(
   return () => close(null);
 }
 
-/** Sample until the returned function is called. */
+/** Sample each fighter every `everyMs` until the returned function is called. */
 export function startPurseSampler(
   onSnapshot: (snapshot: PurseSnapshot) => void,
+  everyMs: number,
 ): () => void {
   let cancel: (() => void) | null = null;
   let stopped = false;
@@ -152,9 +153,9 @@ export function startPurseSampler(
           cancel = null;
           release();
           if (!snapshot || stopped) return;
-          nextAt.set(snapshot.name, now + EVERY_MS);
+          nextAt.set(snapshot.name, now + everyMs);
           const visited = bankVisits.delete(snapshot.name);
-          onSnapshot({ ...snapshot, banked: snapshot.banked || visited });
+          onSnapshot({ ...snapshot, everyMs, banked: snapshot.banked || visited });
         });
       },
       () => {

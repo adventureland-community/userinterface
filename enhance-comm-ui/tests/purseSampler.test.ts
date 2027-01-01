@@ -34,7 +34,7 @@ beforeEach(() => {
       return Object.assign(Object.create(null), { on: (event: string, fn: any) => (on[event] = fn), disconnect: () => socket.disconnect() });
     },
   };
-  stop = startPurseSampler((s) => seen.push(s));
+  stop = startPurseSampler((s) => seen.push(s), 20_000);
 });
 
 afterEach(() => {
@@ -74,7 +74,7 @@ it("closes its connection when the panel closes, and opens none when nobody of o
   assert.equal(sockets[0].open, false);
   assert.equal(seen.length, 0);
   host.window.observing = { id: "Stranger", name: "Stranger" };
-  stop = startPurseSampler((s) => seen.push(s));
+  stop = startPurseSampler((s) => seen.push(s), 20_000);
   wait(30);
   assert.equal(sockets.length, 1);
 });
@@ -117,4 +117,17 @@ it("marks a snapshot after a bank visit, even when the visit fell between two re
   wait(20);
   welcome(sockets[2], "Tank", 90);
   assert.deepEqual(seen.map((s) => !!s.banked), [false, false, true]);
+});
+
+it("reads at the chosen interval", () => {
+  stop();
+  sockets.length = 0;
+  host.window.X.characters.length = 1;
+  stop = startPurseSampler((s) => seen.push(s), 300_000);
+  wait(1);
+  welcome(sockets[0], "Tank", 70);
+  wait(298);
+  assert.equal(sockets.length, 1);
+  wait(3);
+  assert.equal(sockets.length, 2);
 });
